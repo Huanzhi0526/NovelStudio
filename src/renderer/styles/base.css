@@ -16,7 +16,7 @@ body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -57,6 +57,17 @@ body {
   outline-offset: 2px;
 }
 
+/* Shared animations */
+@keyframes ns-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ns-spin {
+  animation: ns-spin 1s linear infinite;
+}
+
 /* Button primitives */
 .ns-btn {
   display: inline-flex;
@@ -70,8 +81,10 @@ body {
   background-color: var(--bg-surface);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   user-select: none;
   transition:
@@ -95,6 +108,12 @@ body {
   cursor: not-allowed;
 }
 
+.ns-btn.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-primary);
+  color: var(--accent-text);
+}
+
 .ns-btn-primary {
   background-color: var(--accent-primary);
   border-color: var(--accent-primary);
@@ -116,6 +135,122 @@ body {
   border-color: transparent;
 }
 
+.ns-btn-danger {
+  background-color: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--danger-contrast);
+}
+
+.ns-btn-danger:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+/* Shared Chip, Field Label, Badges & Entity Pills */
+.ns-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-chip-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.ns-chip-btn.is-active {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.ns-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.ns-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  background-color: var(--bg-hover);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ns-badge.is-accent {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ns-badge.is-success {
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ns-badge.is-warning {
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.ns-badge.is-danger {
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ns-badge.is-muted {
+  color: var(--text-muted);
+}
+
+.ns-kind-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.ns-kind-pill.is-character {
+  background-color: var(--entity-character-soft);
+  color: var(--entity-character);
+}
+
+.ns-kind-pill.is-setting {
+  background-color: var(--entity-setting-soft);
+  color: var(--entity-setting);
+}
+
+.ns-kind-pill.is-outline {
+  background-color: var(--entity-outline-soft);
+  color: var(--entity-outline);
+}
+
 /* Input primitives */
 .ns-input {
   height: 34px;
@@ -126,7 +261,7 @@ body {
   background-color: var(--bg-surface);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--fs-md);
   transition:
     border-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-standard);
@@ -140,4 +275,15 @@ body {
   outline: none;
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

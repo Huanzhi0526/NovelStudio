@@ -10,6 +10,7 @@ import {
   Pin,
   TrendingUp
 } from "lucide-react";
+import { formatShortcut } from "../../shared/shortcut-label";
 import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
 import { useBoardStore } from "../stores/board-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
@@ -141,13 +142,8 @@ export function BottomBoardDrawer() {
                   {saveStatus === "saving"
                     ? "保存中…"
                     : saveStatus === "saved"
-                      ? "已写入 board.json"
+                      ? "已保存 ✓"
                       : "保存失败"}
-                </span>
-              )}
-              {activeBook && (
-                <span className="ns-drawer-book-hint">
-                  当前作品：《{activeBook.title}》
                 </span>
               )}
               <button
@@ -170,7 +166,7 @@ export function BottomBoardDrawer() {
               <button
                 type="button"
                 className="ns-icon-btn"
-                title="收起故事看板 (Alt+B)"
+                title={`收起故事看板 (${formatShortcut("Alt+B")})`}
                 onClick={toggleBottomDrawer}
               >
                 <ChevronDown size={15} />
@@ -184,6 +180,7 @@ export function BottomBoardDrawer() {
               snapshot={snapshot}
               activeBook={activeBook}
               activeRelPath={activeRelPath}
+              isMaximized={bottomDrawerMaximized}
             />
           </div>
         </section>
@@ -195,10 +192,10 @@ export function BottomBoardDrawer() {
             type="button"
             className={`ns-board-pill ${bottomDrawerOpen ? "is-active" : ""}`}
             onClick={toggleBottomDrawer}
-            title="唤起/收起图形化故事看板 (Alt+B)"
+            title={`唤起/收起图形化故事看板 (${formatShortcut("Alt+B")})`}
           >
             <BarChart3 size={13} />
-            <span>故事看板 (Alt+B)</span>
+            <span>看板</span>
           </button>
 
           {activeRelPath && (

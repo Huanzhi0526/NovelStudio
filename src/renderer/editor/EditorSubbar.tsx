@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sparkles
 } from "lucide-react";
+import { formatShortcut } from "../../shared/shortcut-label";
 
 export interface EditorSubbarProps {
   relPath: string;
@@ -38,6 +39,13 @@ export interface EditorSubbarProps {
   onSave: () => void;
 }
 
+function formatBreadcrumbPath(relPath: string): string {
+  const parts = relPath.split("/").filter(Boolean);
+  if (parts.length <= 1) return relPath;
+  const tail = parts.slice(-2);
+  return tail.join(" › ");
+}
+
 export function EditorSubbar({
   relPath,
   isManuscript,
@@ -62,27 +70,31 @@ export function EditorSubbar({
   onToggleTimeMachine,
   onSave
 }: EditorSubbarProps) {
+  const breadcrumb = formatBreadcrumbPath(relPath);
+
   return (
     <div className="ns-editor-subbar">
       <div className="ns-editor-subbar-left">
-        <BookText size={13} style={{ color: "var(--text-muted)" }} />
+        <BookText size={13} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
         <span className="ns-editor-path" title={relPath}>
-          {relPath}
+          {breadcrumb}
         </span>
         {isManuscript && (
           <span className="ns-zone-badge is-safe" title="AI 创作助手禁止直接改写正文目录">
             <ShieldCheck size={11} />
-            <span>正文保护区</span>
+            <span className="ns-subbar-label">正文保护区</span>
           </span>
         )}
         {localToast && <span className="ns-status-flash">{localToast}</span>}
       </div>
 
       <div className="ns-editor-subbar-right">
-        <div className="ns-editor-toolbar-group">
+        {/* Group 1: View */}
+        <div className="ns-segmented" role="group" aria-label="编辑器视图选项">
           <button
             type="button"
-            className={`ns-icon-btn ${livePreview ? "is-active" : ""}`}
+            aria-pressed={livePreview}
+            className={`ns-seg-btn ns-icon-btn ${livePreview ? "is-active" : ""}`}
             onClick={onToggleLivePreview}
             title={
               livePreview
@@ -94,7 +106,8 @@ export function EditorSubbar({
           </button>
           <button
             type="button"
-            className={`ns-icon-btn ${firstLineIndent ? "is-active" : ""}`}
+            aria-pressed={firstLineIndent}
+            className={`ns-seg-btn ns-icon-btn ${firstLineIndent ? "is-active" : ""}`}
             onClick={onToggleFirstLineIndent}
             title="切换视觉段首空两格（不插入空格污染原稿）"
           >
@@ -102,7 +115,8 @@ export function EditorSubbar({
           </button>
           <button
             type="button"
-            className={`ns-icon-btn ${entityHighlightEnabled ? "is-active" : ""}`}
+            aria-pressed={entityHighlightEnabled}
+            className={`ns-seg-btn ns-icon-btn ${entityHighlightEnabled ? "is-active" : ""}`}
             onClick={onToggleEntityHighlight}
             title="切换免双链防吃书设定词条高亮"
           >
@@ -110,31 +124,43 @@ export function EditorSubbar({
           </button>
           <button
             type="button"
-            className={`ns-icon-btn ${typewriterMode ? "is-active" : ""}`}
+            aria-pressed={typewriterMode}
+            className={`ns-seg-btn ns-icon-btn ${typewriterMode ? "is-active" : ""}`}
             onClick={onToggleTypewriterMode}
             title="切换打字机居中滚动"
           >
             <AlignCenterVertical size={13} />
           </button>
-          <button
-            type="button"
-            className="ns-icon-btn"
-            onClick={onTriggerExpansion}
-            title="原位括号扩写 (Alt+E / Alt+Shift+E)"
-          >
-            <Sparkles size={13} />
-          </button>
+        </div>
+
+        <div className="ns-divider-v" />
+
+        {/* Group 2: AI */}
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact"
+          onClick={onTriggerExpansion}
+          title={`原位括号扩写 (${formatShortcut("Alt+E")} / ${formatShortcut("Alt+Shift+E")})`}
+        >
+          <Sparkles size={13} />
+          <span className="ns-subbar-label">扩写</span>
+        </button>
+
+        <div className="ns-divider-v" />
+
+        {/* Group 3: Tools */}
+        <div className="ns-editor-toolbar-group">
           <button
             type="button"
             className="ns-icon-btn"
             onClick={onCopyPureManuscript}
-            title="一键复制本章纯净正文 (Ctrl+Shift+C)"
+            title={`一键复制本章纯净正文 (${formatShortcut("Mod+Shift+C")})`}
           >
             <Copy size={13} />
           </button>
           <button
             type="button"
-            className={`ns-btn ns-btn-compact ${backlinksOpen ? "ns-btn-primary" : ""}`}
+            className={`ns-btn ns-btn-compact ${backlinksOpen ? "is-active" : ""}`}
             onClick={onToggleBacklinks}
             title="查看引用当前笔记的反向链接"
           >
@@ -144,27 +170,37 @@ export function EditorSubbar({
           {isManuscript && (
             <button
               type="button"
-              className={`ns-btn ns-btn-compact ${timeMachineOpen ? "ns-btn-primary" : ""}`}
+              className={`ns-btn ns-btn-compact ${timeMachineOpen ? "is-active" : ""}`}
               onClick={onToggleTimeMachine}
               title="打开本章时光机（历史快照与字符级 Diff 恢复）"
             >
               <History size={12} />
-              <span>时光机</span>
+              <span className="ns-subbar-label">时光机</span>
             </button>
           )}
         </div>
 
-        <span className="ns-word-stat">净字数 {netWords.toLocaleString("zh-CN")}</span>
-        <button
-          type="button"
-          className={`ns-btn ns-btn-compact ${dirty ? "ns-btn-primary" : ""}`}
-          disabled={!dirty || saving}
-          onClick={onSave}
-          title="保存当前文件 (Ctrl+S)"
-        >
-          <Save size={12} />
-          <span>{saving ? "保存中…" : dirty ? "保存" : "已保存"}</span>
-        </button>
+        <div className="ns-divider-v" />
+
+        {/* Group 4: Status */}
+        <span className="ns-word-stat">{netWords.toLocaleString("zh-CN")} 字</span>
+        {dirty || saving ? (
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact ns-btn-primary"
+            disabled={saving}
+            onClick={onSave}
+            title={`保存当前文件 (${formatShortcut("Mod+S")})`}
+          >
+            <Save size={12} />
+            <span>{saving ? "保存中…" : "保存"}</span>
+          </button>
+        ) : (
+          <span className="ns-save-status-pill" title={`已保存 (${formatShortcut("Mod+S")})`}>
+            <span className="ns-save-dot" />
+            <span className="ns-subbar-label">已保存</span>
+          </span>
+        )}
       </div>
     </div>
   );

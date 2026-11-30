@@ -29,6 +29,7 @@ export interface EditorCompartments {
   entity: Compartment;
   typewriter: Compartment;
   expHighlight: Compartment;
+  scrollMargins: Compartment;
 }
 
 export function createEditorCompartments(): EditorCompartments {
@@ -37,7 +38,8 @@ export function createEditorCompartments(): EditorCompartments {
     indent: new Compartment(),
     entity: new Compartment(),
     typewriter: new Compartment(),
-    expHighlight: new Compartment()
+    expHighlight: new Compartment(),
+    scrollMargins: new Compartment()
   };
 }
 
@@ -83,6 +85,7 @@ export function createNovelEditorState(params: {
       ),
       compartments.typewriter.of(typewriterExtension(params.typewriterMode)),
       compartments.expHighlight.of(expansionHighlightExtension(expansionOptions)),
+      compartments.scrollMargins.of([]),
       wikiLinkCompletionExtension(params.getNotes),
       wikiLinkClickExtension({
         getNotes: params.getNotes,
@@ -131,6 +134,18 @@ export function reconfigureNovelEditor(
       compartments.typewriter.reconfigure(typewriterExtension(params.typewriterMode)),
       compartments.expHighlight.reconfigure(expansionHighlightExtension(expansionOptions))
     ]
+  });
+}
+
+export function reconfigureExpansionScrollMargins(
+  view: EditorView,
+  compartments: EditorCompartments,
+  active: boolean
+): void {
+  view.dispatch({
+    effects: compartments.scrollMargins.reconfigure(
+      active ? EditorView.scrollMargins.of(() => ({ bottom: 88 })) : []
+    )
   });
 }
 

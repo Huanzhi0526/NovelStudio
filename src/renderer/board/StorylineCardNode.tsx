@@ -39,8 +39,9 @@ export function StorylineCardNode({ data, selected }: NodeProps<StorylineFlowNod
         <span
           className="ns-story-lane-pill"
           style={{
+            ["--lane" as string]: accentColor,
             borderColor: accentColor,
-            color: accentColor
+            color: "color-mix(in srgb, var(--lane) 65%, var(--text-primary))"
           }}
         >
           {data.laneName || "故事线"}

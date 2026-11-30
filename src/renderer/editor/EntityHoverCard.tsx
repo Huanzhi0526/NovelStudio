@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BookOpen, Columns2 } from "lucide-react";
 import type { BookNoteKind } from "../../shared/types";
 
@@ -17,6 +18,7 @@ export interface EntityHoverCardProps {
   onMouseEnterCard: () => void;
   onMouseLeaveCard: () => void;
   onOpenNote: (relPath: string, splitRight: boolean) => void;
+  onClose?: () => void;
 }
 
 const KIND_LABELS: Record<BookNoteKind, string> = {
@@ -33,31 +35,55 @@ export function EntityHoverCard({
   card,
   onMouseEnterCard,
   onMouseLeaveCard,
-  onOpenNote
+  onOpenNote,
+  onClose
 }: EntityHoverCardProps) {
-  if (!card) return null;
-
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const cardWidth = 320;
-  const estHeight = 220;
   const margin = 12;
-  const winW = typeof window !== "undefined" ? window.innerWidth : 1280;
-  const winH = typeof window !== "undefined" ? window.innerHeight : 800;
 
-  let left = card.anchorRect.left;
-  if (left + cardWidth > winW - margin) {
-    left = Math.max(margin, winW - cardWidth - margin);
-  }
-  if (left < margin) left = margin;
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: margin, top: margin });
 
-  let top = card.anchorRect.bottom + 8;
-  if (top + estHeight > winH - margin) {
-    top = Math.max(margin, card.anchorRect.top - estHeight - 8);
-  }
+  useLayoutEffect(() => {
+    if (!card) return;
+    const winW = typeof window !== "undefined" ? window.innerWidth : 1280;
+    const winH = typeof window !== "undefined" ? window.innerHeight : 800;
+    const measuredH = cardRef.current?.getBoundingClientRect().height || 210;
+
+    let left = card.anchorRect.left;
+    if (left + cardWidth > winW - margin) {
+      left = Math.max(margin, winW - cardWidth - margin);
+    }
+    if (left < margin) left = margin;
+
+    const fitsBelow = card.anchorRect.bottom + 8 + measuredH <= winH - margin;
+    const top = fitsBelow
+      ? card.anchorRect.bottom + 8
+      : Math.max(margin, card.anchorRect.top - measuredH - 8);
+
+    setPos({ left, top });
+  }, [card]);
+
+  useEffect(() => {
+    if (!card || !onClose) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [card, onClose]);
+
+  if (!card) return null;
 
   return (
     <div
+      ref={cardRef}
       className="ns-hover-card"
-      style={{ left: `${left}px`, top: `${top}px`, width: `${cardWidth}px` }}
+      style={{ left: `${pos.left}px`, top: `${pos.top}px`, width: `${cardWidth}px` }}
       role="dialog"
       aria-label={`设定预览：${card.title}`}
       onMouseEnter={onMouseEnterCard}

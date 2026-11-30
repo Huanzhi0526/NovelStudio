@@ -33,17 +33,18 @@
 
 /* Live Preview typography */
 .ns-cm-h1 {
-  font-family: var(--font-sans);
+  font-family: var(--font-editor);
   font-size: 1.65em;
   font-weight: 700;
   line-height: 1.45;
+  letter-spacing: 0.06em;
   padding-top: 0.45em;
   padding-bottom: 0.2em;
   text-indent: 0 !important;
 }
 
 .ns-cm-h2 {
-  font-family: var(--font-sans);
+  font-family: var(--font-editor);
   font-size: 1.38em;
   font-weight: 700;
   line-height: 1.45;
@@ -53,7 +54,7 @@
 }
 
 .ns-cm-h3 {
-  font-family: var(--font-sans);
+  font-family: var(--font-editor);
   font-size: 1.18em;
   font-weight: 600;
   line-height: 1.5;
@@ -192,12 +193,6 @@
   animation: ns-spin 0.8s linear infinite;
 }
 
-@keyframes ns-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* Floating bottom capsule review bar */
 .ns-review-bar {
   position: absolute;
@@ -207,7 +202,7 @@
   z-index: 60;
   max-width: calc(100% - 28px);
   padding: 6px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
@@ -223,8 +218,20 @@
 .ns-review-bar-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 6px;
+}
+
+.ns-review-bar-row::-webkit-scrollbar {
+  display: none;
+}
+
+.ns-btn-primary .ns-kbd-hint {
+  background-color: color-mix(in srgb, var(--accent-contrast) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent-contrast) 28%, transparent);
+  color: var(--accent-contrast);
 }
 
 .ns-review-status {
@@ -332,15 +339,6 @@
   white-space: nowrap;
 }
 
-.ns-kind-pill {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background-color: var(--accent-soft);
-  color: var(--accent-text);
-}
-
 .ns-hover-card-aliases {
   display: flex;
   flex-wrap: wrap;
@@ -348,7 +346,7 @@
 }
 
 .ns-alias-chip {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   padding: 1px 6px;
   border-radius: var(--radius-xs);
   background-color: var(--bg-elevated);
@@ -360,8 +358,10 @@
   font-size: 12px;
   line-height: 1.55;
   color: var(--text-secondary);
-  max-height: 96px;
-  overflow-y: auto;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .ns-hover-card-actions {
@@ -373,34 +373,10 @@
 }
 
 /* Expansion Modal */
-.ns-expansion-modal-card {
-  max-width: 560px;
-}
-
-.ns-expansion-header-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.ns-expansion-modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: 72vh;
-  overflow-y: auto;
-}
-
 .ns-field-block {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.ns-field-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
 }
 
 .ns-exp-textarea {
@@ -425,24 +401,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.ns-chip-btn {
-  height: 28px;
-  padding: 0 11px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-default);
-  background-color: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.ns-chip-btn.is-active {
-  border-color: var(--accent-primary);
-  background-color: var(--accent-soft);
-  color: var(--accent-text);
-  font-weight: 600;
 }
 
 .ns-materials-top {
@@ -478,7 +436,7 @@
 }
 
 .ns-pill-kind {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   padding: 0 5px;
   border-radius: var(--radius-xs);
   background-color: var(--bg-surface);

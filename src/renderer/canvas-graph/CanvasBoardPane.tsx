@@ -31,6 +31,7 @@ import {
   type JsonCanvasEdge,
   type JsonCanvasNode
 } from "../../shared/canvas-graph-types";
+import { formatShortcut } from "../../shared/shortcut-label";
 import { collectBookMdChoices, createBoardItemId } from "../board/board-utils";
 import type { StandaloneEditorBuffer } from "../editor/NovelEditorPane";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
@@ -66,6 +67,7 @@ const NODE_TYPES: NodeTypes = {
 };
 
 function CanvasBoardInner({ relPath, standaloneBuffer }: CanvasBoardPaneProps) {
+  const theme = useWorkspaceStore((s) => s.theme);
   const storeBuffer = useWorkspaceStore((s) => s.openFiles[relPath]);
   const updateFileContent = useWorkspaceStore((s) => s.updateFileContent);
   const saveFile = useWorkspaceStore((s) => s.saveFile);
@@ -317,10 +319,16 @@ function CanvasBoardInner({ relPath, standaloneBuffer }: CanvasBoardPaneProps) {
             className={`ns-btn ns-btn-compact ${buffer.dirty ? "ns-btn-primary" : ""}`}
             disabled={!buffer.dirty || buffer.saving}
             onClick={() => void triggerSave()}
-            title="保存白板 (Ctrl+S)"
+            title={`保存白板 (${formatShortcut("Mod+S")})`}
           >
             <Save size={12} />
-            <span>{buffer.saving ? "保存中…" : buffer.dirty ? "保存 (Ctrl+S)" : "已保存"}</span>
+            <span>
+              {buffer.saving
+                ? "保存中…"
+                : buffer.dirty
+                  ? `保存 (${formatShortcut("Mod+S")})`
+                  : "已保存"}
+            </span>
           </button>
         </div>
       </div>
@@ -350,6 +358,7 @@ function CanvasBoardInner({ relPath, standaloneBuffer }: CanvasBoardPaneProps) {
       ) : (
         <div className="ns-canvas-flow-host">
           <ReactFlow
+            className={theme === "dark" ? "dark" : "light"}
             nodes={nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
@@ -378,7 +387,7 @@ function CanvasBoardInner({ relPath, standaloneBuffer }: CanvasBoardPaneProps) {
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
             <Controls />
-            <MiniMap zoomable pannable />
+            <MiniMap zoomable pannable style={{ width: 132, height: 88 }} />
           </ReactFlow>
         </div>
       )}

@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   Cpu,
   FileText,
   Paperclip,
   Send,
-  Settings2,
   Slash,
   Square,
   Trash2,
@@ -61,6 +60,17 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const [popupQuery, setPopupQuery] = useState("");
   const [popupIdx, setPopupIdx] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const minH = 44; // ~2 rows
+    const maxH = 160; // ~8 rows
+    el.style.height = "auto";
+    const nextH = Math.min(maxH, Math.max(minH, el.scrollHeight));
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = el.scrollHeight > maxH ? "auto" : "hidden";
+  }, [draftPrompt]);
 
   const bookFiles = useMemo(() => {
     const idx = activeBookId ? bookIndexById[activeBookId] : undefined;
@@ -197,63 +207,65 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   return (
     <div className="ns-asst-composer">
       {attachments.length > 0 && (
-        <div className="ns-asst-att-bar">
-          <div className="ns-asst-att-bar-head">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <Paperclip size={11} />
-              <span>已附选区 ({attachments.length})</span>
-            </span>
-            <button
-              type="button"
-              className="ns-icon-btn"
-              style={{ width: 20, height: 20 }}
-              onClick={clearAttachments}
-              title="清空选区胶囊"
-            >
-              <Trash2 size={11} />
-            </button>
-          </div>
-          <div className="ns-att-capsule-list">
-            {attachments.map((att) => (
-              <div key={att.id} className="ns-att-capsule">
-                <div className="ns-att-capsule-top">
-                  <span className="ns-ellipsis" title={att.relPath}>
-                    {att.relPath.split("/").pop()} · L{att.startLine}
-                    {att.endLine > att.startLine ? `-${att.endLine}` : ""}
-                  </span>
-                  <button
-                    type="button"
-                    className="ns-icon-btn"
-                    style={{ width: 18, height: 18 }}
-                    onClick={() => removeAttachment(att.id)}
-                    aria-label="移除选区胶囊"
-                  >
-                    <X size={11} />
-                  </button>
+        <>
+          <div className="ns-asst-att-bar">
+            <div className="ns-asst-att-bar-head">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Paperclip size={11} />
+                <span>已附选区 ({attachments.length})</span>
+              </span>
+              <button
+                type="button"
+                className="ns-icon-btn"
+                style={{ width: 20, height: 20 }}
+                onClick={clearAttachments}
+                title="清空选区胶囊"
+              >
+                <Trash2 size={11} />
+              </button>
+            </div>
+            <div className="ns-att-capsule-list">
+              {attachments.map((att) => (
+                <div key={att.id} className="ns-att-capsule">
+                  <div className="ns-att-capsule-top">
+                    <span className="ns-ellipsis" title={att.relPath}>
+                      {att.relPath.split("/").pop()} · L{att.startLine}
+                      {att.endLine > att.startLine ? `-${att.endLine}` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      className="ns-icon-btn"
+                      style={{ width: 18, height: 18 }}
+                      onClick={() => removeAttachment(att.id)}
+                      aria-label="移除选区胶囊"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                  <div className="ns-att-capsule-text">{att.text}</div>
                 </div>
-                <div className="ns-att-capsule-text">{att.text}</div>
-              </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="ns-quick-actions-grid">
+            {selectionQuickActions.map((act) => (
+              <button
+                key={act.id}
+                type="button"
+                className="ns-btn ns-btn-compact"
+                onClick={() => {
+                  applyQuickAction(act);
+                  textareaRef.current?.focus();
+                }}
+                title={act.prompt}
+              >
+                {act.label}
+              </button>
             ))}
           </div>
-        </div>
+        </>
       )}
-
-      <div className="ns-quick-actions-grid">
-        {selectionQuickActions.map((act) => (
-          <button
-            key={act.id}
-            type="button"
-            className="ns-btn ns-btn-compact"
-            onClick={() => {
-              applyQuickAction(act);
-              textareaRef.current?.focus();
-            }}
-            title={act.prompt}
-          >
-            {act.label}
-          </button>
-        ))}
-      </div>
 
       <div className="ns-asst-input-wrap">
         {popupKind === "slash" && slashCandidates.length > 0 && (
@@ -295,8 +307,8 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         <textarea
           ref={textareaRef}
           className="ns-asst-textarea"
-          rows={3}
-          placeholder="输入创作问题（Enter 发送，Shift+Enter 换行，/ 指令，@ 引用文件，Alt+L 投递选区）…"
+          rows={2}
+          placeholder="向创作助手提问…（/ 指令 · @ 引用）"
           value={draftPrompt}
           onChange={(e) => {
             setDraftPrompt(e.target.value);
@@ -310,7 +322,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
             type="button"
             className="ns-asst-model-pill"
             onClick={() => void openSettingsModal("providers", runtime?.bookKey)}
-            title="切换模型平台、API Key 或 Agent Harness"
+            title="切换模型平台、API Key 或 AI 引擎"
           >
             <Cpu size={12} />
             <span className="ns-ellipsis">
@@ -319,15 +331,6 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
           </button>
 
           <div className="ns-asst-composer-actions">
-            <button
-              type="button"
-              className="ns-icon-btn"
-              onClick={() => void openSettingsModal("harnesses", runtime?.bookKey)}
-              title="打开模型与 Harness 设置中心"
-            >
-              <Settings2 size={14} />
-            </button>
-
             {runtime?.busy ? (
               <button
                 type="button"

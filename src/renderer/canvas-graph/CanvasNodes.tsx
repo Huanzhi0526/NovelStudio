@@ -11,12 +11,12 @@ import {
 import { ExternalLink, FileImage, FileText, FolderKanban, Globe } from "lucide-react";
 
 const CANVAS_PRESET_COLORS: Record<string, string> = {
-  "1": "#d9534f",
-  "2": "#e68a2e",
-  "3": "#d9b236",
-  "4": "#2f9e62",
-  "5": "#239bb5",
-  "6": "#8b5cf6"
+  "1": "var(--canvas-color-1)",
+  "2": "var(--canvas-color-2)",
+  "3": "var(--canvas-color-3)",
+  "4": "var(--canvas-color-4)",
+  "5": "var(--canvas-color-5)",
+  "6": "var(--canvas-color-6)"
 };
 
 export function resolveCanvasColor(color?: string): string | undefined {

@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3、Milestone 4、Milestone 5、Milestone 6（全项目开发阶段全部完成）
-- **下一步**：进入 **Opus 5.5 前端视觉与交互体验审阅** 及 **GPT 6.2 Sol 全项目综合验收**
+- **已完成**：Milestone 0 ~ Milestone 6 全量开发，以及 **Claude Opus 5.5 前端视觉与交互体验审阅** 的全部 P0 + P1 + 高收益 P2 优化落地
+- **下一步**：进入 **Codex GPT 6.2 Sol 全项目验收与找 Bug**（建议 2 轮，最多 3 轮），随后最终校验并推送至 GitHub 仓库
 
 ## 已完成里程碑记录
 
@@ -62,6 +62,15 @@
 - **跨平台打包与 GitHub Actions CI/Release**：落地 `electron-builder.yml`（配置 `appId: com.novelstudio.app`、`extraResources` 将 `resources/bin` 映射到 `bin` 与 `HarnessRegistry` 对齐、Linux `AppImage`/`deb`、Windows x64 `nsis` 顶层配置、macOS `arm64`/`x64` `dmg`），补充 `package.json` 打包脚本与仓库元信息；新增 `.github/workflows/ci.yml`（三端 Node 22 全门禁 + `fetch-opencode --dry-run`）与 `.github/workflows/release.yml`（`v*` 标签及手动触发四目标拉取 OpenCode 并发布 GitHub Release）。
 - **全仓工程卫生测试与文档闭环**：新增 `tests/repo-hygiene.test.ts` 自动化审计零私料/私有路径残留、零 Windows 独占硬编码、必备开源配置与 PNG 魔数/512×512 IHDR 校验；全面更新 `README.md`、`AGENTS.md` 与 `HANDOFF.md`。
 - **验证结果**：`check-licenses`（508 包 0 违规）、`typecheck`（0 errors）、`vitest`（17 套件全绿）、`electron-vite build`、`npm run package:dir`（成功生成 `release/linux-unpacked/novel-studio-app` 与 `resources/app.asar`）、`ELECTRON_RUN_AS_NODE=1` 原生 `node:sqlite` 验证（Electron 35.7.5 / `DatabaseSync: function`）、unset `ELECTRON_RUN_AS_NODE` 后 GUI `--no-sandbox` 短时启动无崩溃退出、以及 `node scripts/fetch-opencode.mjs --dry-run` 均验证通过。
+
+### 前端设计与交互体验专项打磨（Opus 5.5 审阅落地，2026-12-01）
+- **P0 关键体验与可访问性修复**：
+  - 彻底解除 `Ctrl+Shift+Z` 与 CodeMirror 重做冲突，专注模式快捷键更新为 `F11` / `Ctrl(⌘)+Shift+Enter`，全局快捷键处理器尊重 `e.defaultPrevented` 并新增 `src/shared/shortcut-label.ts` 平台感知展示。
+  - 新增 `src/renderer/layout/useLayoutBudget.ts` 响应式布局预算：保障中央写作区保底 ≥ 560px（窄屏优先将右侧助手转为浮层，其次非破坏性自动收起左侧栏，编辑区 `< 720px` 时时光机转为浮层）。
+  - 重组 `TopHeaderBar` 为三区响应式顶栏（`@container` 容器查询、居中命令框、单按钮主题浮层、删除助手栏重复锁定按钮），在 960px–1280px 宽度下零折行溢出。
+  - ReactFlow（`StorylineFlowTab` / `CanvasBoardPane`）接入原生 `colorMode` 与 `--xy-*` 主题变量映射，小窗隐藏冗余 MiniMap；`MessageTimeline` 接入 MIT 协议 `react-markdown` + `remark-gfm`（零 `rehype-raw`，`useDeferredValue` 节流）渲染助手回复；新增基于原生 `<dialog>` + `showModal()` 的 `ModalShell.tsx` 统一弹窗栈与焦点归还（并由主控修复卸载时焦点归还竞态）；命令面板补齐 `scrollIntoView` 与 `listbox`/`option` ARIA；全面消除硬编码色值并将三套主题 `--text-muted` 与危险按钮提升至 WCAG AA 对比度。
+- **P1/P2 文学质感与细节打磨**：
+  - 稿纸排版参数化（`--editor-font-size/line-height/measure/letter-spacing`，紧凑/标准/宽松三档预设，衬线章节标题与 `40vh` 底部留白）；`EditorSubbar` 面包屑路径与四组清晰分区；`InlineReviewBar` 去除工程遗留文案并注入底部 `scrollMargins` 防遮挡；沉浸式专注模式（隐藏标签栏、淡隐退出胶囊、2.8s 入场提示、无弹层时 `Esc` 退出与右下角微弱浮动字数）；温暖欢迎页；助手智能粘底滚动 + 文档流样式 + 自动增高输入区；看板交互式空状态卡片与去术语化文案；`EntityHoverCard` 实测高度定位与 `TimeMachineDrawer` 衬线字 Diff + 按天分组；公共 CSS 去重收敛并补齐缺失状态样式与 `prefers-reduced-motion` 降级。
 
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板

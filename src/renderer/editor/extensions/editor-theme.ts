@@ -8,7 +8,7 @@ const novelEditorBaseTheme = EditorView.theme({
     height: "100%",
     backgroundColor: "transparent",
     color: "var(--text-primary)",
-    fontSize: "16px"
+    fontSize: "var(--editor-font-size)"
   },
   "&.cm-focused": {
     outline: "none"
@@ -16,13 +16,14 @@ const novelEditorBaseTheme = EditorView.theme({
   ".cm-scroller": {
     overflow: "auto",
     fontFamily: "var(--font-editor)",
-    lineHeight: "1.85"
+    lineHeight: "var(--editor-line-height)",
+    letterSpacing: "var(--editor-letter-spacing)"
   },
   ".cm-content": {
     width: "100%",
-    maxWidth: "760px",
+    maxWidth: "calc(var(--editor-measure) + 96px)",
     margin: "0 auto",
-    padding: "28px 32px 140px",
+    padding: "48px 48px 40vh",
     caretColor: "var(--accent-primary)",
     minHeight: "100%"
   },
@@ -36,7 +37,7 @@ const novelEditorBaseTheme = EditorView.theme({
   },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
     {
-      backgroundColor: "var(--bg-active)"
+      backgroundColor: "var(--selection-bg)"
     },
   ".cm-activeLine": {
     backgroundColor: "transparent"

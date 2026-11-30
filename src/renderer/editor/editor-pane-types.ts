@@ -1,0 +1,18 @@
+export interface StandaloneEditorBuffer {
+  relPath: string;
+  name: string;
+  content: string;
+  savedContent: string;
+  dirty: boolean;
+  loading: boolean;
+  saving: boolean;
+  error?: string;
+  onChange: (nextContent: string) => void;
+  onSave: () => Promise<void> | void;
+  onNotify?: (msg: string) => void;
+}
+
+export interface NovelEditorPaneProps {
+  relPath: string;
+  standaloneBuffer?: StandaloneEditorBuffer;
+}

@@ -7,34 +7,25 @@ import type {
   ExpansionTriggerSyntax,
   SelectionQuickAction
 } from "../../shared/types";
+import {
+  applyEditorComfortCssVars,
+  DEFAULT_SELECTION_QUICK_ACTIONS,
+  EDITOR_COMFORT_PRESETS,
+  type EditorComfortPreset
+} from "./editor-comfort-presets";
+
+export {
+  applyEditorComfortCssVars,
+  DEFAULT_SELECTION_QUICK_ACTIONS,
+  EDITOR_COMFORT_PRESETS,
+  type EditorComfortPreset
+};
 
 const PREFS_STORAGE_KEY = "novel-studio:editor-prefs:v1";
 
-export const DEFAULT_SELECTION_QUICK_ACTIONS: SelectionQuickAction[] = [
-  {
-    id: "polish",
-    label: "润色文笔",
-    prompt: "请在不改变原剧情事实与人设的前提下，润色所选片段的画面感、节奏与对话张力。"
-  },
-  {
-    id: "continuity",
-    label: "排查设定冲突",
-    prompt: "请结合本书人物卡、世界观设定与时间线，检查所选片段是否存在吃书、战力或称呼矛盾。"
-  },
-  {
-    id: "tighten",
-    label: "压缩提炼",
-    prompt: "请评估所选片段是否存在冗余水字或重复描写，给出更紧凑有力的改写建议。"
-  },
-  {
-    id: "continue",
-    label: "推演后续",
-    prompt: "请基于所选片段与当前卷纲，推演接下来 2~3 个自然衔接的场景推进方向。"
-  }
-];
-
 interface PersistedGlobalPrefs {
   livePreview: boolean;
+  editorComfort: EditorComfortPreset;
   expansionSyntax: ExpansionTriggerSyntax;
   expansionPrefix: string;
   expansionQuickMode: boolean;
@@ -46,6 +37,7 @@ interface PersistedGlobalPrefs {
 function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
   const fallback: PersistedGlobalPrefs = {
     livePreview: true,
+    editorComfort: "standard",
     expansionSyntax: "prefixed",
     expansionPrefix: "AI",
     expansionQuickMode: true,
@@ -60,6 +52,12 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
     const parsed = JSON.parse(raw) as Partial<PersistedGlobalPrefs>;
     return {
       livePreview: typeof parsed.livePreview === "boolean" ? parsed.livePreview : fallback.livePreview,
+      editorComfort:
+        parsed.editorComfort === "compact" ||
+        parsed.editorComfort === "standard" ||
+        parsed.editorComfort === "relaxed"
+          ? parsed.editorComfort
+          : fallback.editorComfort,
       expansionSyntax:
         parsed.expansionSyntax === "paren" ||
         parsed.expansionSyntax === "double" ||
@@ -133,6 +131,7 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
   refreshBookIndex(bookId: string, bookRoot?: string): Promise<void>;
   refreshWritingStats(bookId: string, bookRoot?: string): Promise<void>;
   toggleLivePreview(): void;
+  setEditorComfort(preset: EditorComfortPreset): void;
   toggleFirstLineIndent(bookId?: string | null, bookRoot?: string): Promise<void>;
   toggleEntityHighlight(bookId?: string | null, bookRoot?: string): Promise<void>;
   toggleTypewriterMode(bookId?: string | null, bookRoot?: string): Promise<void>;
@@ -148,10 +147,12 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
 }
 
 const initialGlobal = loadPersistedGlobalPrefs();
+applyEditorComfortCssVars(initialGlobal.editorComfort);
 
 function persistFromState(s: EditorPrefsState): void {
   savePersistedGlobalPrefs({
     livePreview: s.livePreview,
+    editorComfort: s.editorComfort,
     expansionSyntax: s.expansionSyntax,
     expansionPrefix: s.expansionPrefix,
     expansionQuickMode: s.expansionQuickMode,
@@ -251,6 +252,15 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
       const next = { ...s, livePreview: !s.livePreview };
       persistFromState(next);
       return { livePreview: next.livePreview };
+    });
+  },
+
+  setEditorComfort: (editorComfort) => {
+    applyEditorComfortCssVars(editorComfort);
+    set((s) => {
+      const next = { ...s, editorComfort };
+      persistFromState(next);
+      return { editorComfort };
     });
   },
 
@@ -396,6 +406,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
       };
       savePersistedGlobalPrefs({
         livePreview: next.livePreview,
+        editorComfort: next.editorComfort,
         expansionSyntax: next.expansionSyntax,
         expansionPrefix: next.expansionPrefix,
         expansionQuickMode: next.expansionQuickMode,

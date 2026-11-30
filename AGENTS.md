@@ -17,6 +17,7 @@
 6. **零原生 C++ 编译依赖（`node:sqlite`）**：参考书架 FTS5 与正文本地时光机统一使用 Node 22 / Electron 35 原生内置的 `node:sqlite`（`DatabaseSync`），严禁引入需 `node-gyp` / Python 编译的 `better-sqlite3` 等原生模块，保障三端纯 JS 打包稳定性。
 7. **打包资源路径对齐**：`electron-builder.yml` 通过 `extraResources` 将 `resources/bin`（排除 `.gitkeep`）映射到应用包 `bin` 目录，与 `src/main/agent/harness-registry.ts` 中 `join(process.resourcesPath, "bin")` 严格对齐；`release/` 与 `resources/bin/*` 二进制严禁进入 Git 跟踪。
 8. **品牌解耦与防屎山约束**：应用名称、ID、数据目录名统一定义在 `src/shared/brand.ts`；职责单一、类型严格（`strict: true`），单源码文件原则上控制在 `200 ~ 450` 行以内，杜绝巨石组件与上帝类。
+9. **视觉 Token 与公共组件约定**：除 `src/renderer/styles/tokens.css` 外严禁在其他样式或 TSX 中硬编码主题色值；全局按钮、徽标、输入框、原生 `<dialog>` 弹窗外壳（`src/renderer/layout/ModalShell.tsx`）与平台快捷键格式化（`src/shared/shortcut-label.ts`）统一复用公共实现，禁止在业务模块重复定义同名样式或 window 级全局 `Esc` 监听；布局预算由 `useLayoutBudget.ts` 保障写作区保底宽度 ≥ 560px。
 
 ## 3. 目录与模块职责
 ```text

@@ -279,9 +279,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen, focusMode: false })),
-  setLeftSidebarWidth: (width) => set({ leftSidebarWidth: Math.min(460, Math.max(200, width)) }),
+  setLeftSidebarWidth: (width) => {
+    const viewportCap =
+      typeof window !== "undefined" ? Math.floor(window.innerWidth * 0.28) : 460;
+    const maxWidth = Math.max(200, Math.min(460, viewportCap));
+    set({ leftSidebarWidth: Math.min(maxWidth, Math.max(200, width)) });
+  },
   toggleRightSidebar: () => set((s) => ({ rightSidebarOpen: !s.rightSidebarOpen, focusMode: false })),
-  setRightSidebarWidth: (width) => set({ rightSidebarWidth: Math.min(540, Math.max(250, width)) }),
+  setRightSidebarWidth: (width) => {
+    const viewportCap =
+      typeof window !== "undefined" ? Math.floor(window.innerWidth * 0.34) : 540;
+    const maxWidth = Math.max(250, Math.min(540, viewportCap));
+    set({ rightSidebarWidth: Math.min(maxWidth, Math.max(250, width)) });
+  },
   toggleBottomDrawer: () => set((s) => ({ bottomDrawerOpen: !s.bottomDrawerOpen, focusMode: false })),
   setBottomDrawerOpen: (open) => set({ bottomDrawerOpen: open }),
   setBottomDrawerHeight: (height) => set({ bottomDrawerHeight: Math.min(680, Math.max(180, height)) }),

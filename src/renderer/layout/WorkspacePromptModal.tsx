@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { ModalShell } from "./ModalShell";
+
+const PROMPT_FORM_ID = "ns-workspace-prompt-form";
 
 export function WorkspacePromptModal() {
   const promptDialog = useWorkspaceStore((s) => s.promptDialog);
@@ -14,27 +17,16 @@ export function WorkspacePromptModal() {
     setBusy(false);
     if (promptDialog.kind === "input") {
       setValue(promptDialog.defaultValue);
-      const timer = setTimeout(() => {
+      requestAnimationFrame(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
-      }, 20);
-      return () => clearTimeout(timer);
+      });
     }
   }, [promptDialog]);
 
-  useEffect(() => {
-    if (!promptDialog) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setPromptDialog(null);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [promptDialog, setPromptDialog]);
-
   if (!promptDialog) return null;
+
+  const handleClose = () => setPromptDialog(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -58,54 +50,25 @@ export function WorkspacePromptModal() {
   };
 
   return (
-    <div
-      className="ns-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={promptDialog.title}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) setPromptDialog(null);
-      }}
-    >
-      <form className="ns-modal-card" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="ns-modal-header">
-          <div className="ns-modal-title-row">
-            {promptDialog.kind === "confirm" && promptDialog.danger && (
-              <AlertTriangle size={16} style={{ color: "var(--color-danger)" }} />
-            )}
-            <span>{promptDialog.title}</span>
-          </div>
-          <button
-            type="button"
-            className="ns-icon-btn"
-            aria-label="关闭弹窗"
-            onClick={() => setPromptDialog(null)}
-          >
-            <X size={15} />
-          </button>
-        </div>
-
-        <div className="ns-modal-body">
-          {promptDialog.kind === "input" ? (
-            <input
-              ref={inputRef}
-              type="text"
-              className="ns-input"
-              value={value}
-              placeholder={promptDialog.placeholder}
-              onChange={(e) => setValue(e.target.value)}
-            />
-          ) : (
-            <p className="ns-modal-message">{promptDialog.message}</p>
-          )}
-        </div>
-
-        <div className="ns-modal-footer">
-          <button type="button" className="ns-btn" onClick={() => setPromptDialog(null)}>
+    <ModalShell
+      open={Boolean(promptDialog)}
+      onClose={handleClose}
+      title={promptDialog.title}
+      size="sm"
+      icon={
+        promptDialog.kind === "confirm" && promptDialog.danger ? (
+          <AlertTriangle size={16} style={{ color: "var(--color-danger)" }} />
+        ) : undefined
+      }
+      footer={
+        <>
+          <button type="button" className="ns-btn" onClick={handleClose}>
             取消
           </button>
           <button
             type="submit"
+            form={PROMPT_FORM_ID}
+            data-autofocus={promptDialog.kind === "confirm" ? "true" : undefined}
             className={`ns-btn ${
               promptDialog.kind === "confirm" && promptDialog.danger
                 ? "ns-btn-danger"
@@ -115,8 +78,24 @@ export function WorkspacePromptModal() {
           >
             {promptDialog.confirmLabel}
           </button>
-        </div>
+        </>
+      }
+    >
+      <form id={PROMPT_FORM_ID} onSubmit={(e) => void handleSubmit(e)}>
+        {promptDialog.kind === "input" ? (
+          <input
+            ref={inputRef}
+            data-autofocus="true"
+            type="text"
+            className="ns-input"
+            value={value}
+            placeholder={promptDialog.placeholder}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        ) : (
+          <p className="ns-modal-message">{promptDialog.message}</p>
+        )}
       </form>
-    </div>
+    </ModalShell>
   );
 }

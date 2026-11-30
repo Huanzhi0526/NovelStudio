@@ -12,6 +12,7 @@ export interface BoardDrawerPanelProps {
   activeBook: BookContextInfo | null;
   activeRelPath: string | null;
   isPopout?: boolean;
+  isMaximized?: boolean;
 }
 
 export function BoardDrawerPanel({
@@ -19,7 +20,8 @@ export function BoardDrawerPanel({
   snapshot,
   activeBook,
   activeRelPath,
-  isPopout = false
+  isPopout = false,
+  isMaximized = false
 }: BoardDrawerPanelProps) {
   const board = useBoardStore((s) => s.board);
   const autoOutline = useBoardStore((s) => s.autoOutline);
@@ -64,6 +66,7 @@ export function BoardDrawerPanel({
           activeBook={activeBook}
           activeRelPath={activeRelPath}
           isPopout={isPopout}
+          isMaximized={isMaximized}
         />
       )}
 

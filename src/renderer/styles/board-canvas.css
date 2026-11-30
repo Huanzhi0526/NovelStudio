@@ -204,16 +204,42 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  font-size: 13px;
-  color: var(--text-muted);
   text-align: center;
+  z-index: 5;
+}
+
+.ns-flow-empty-card {
+  pointer-events: auto;
+  max-width: 340px;
+  padding: 18px 22px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ns-flow-empty-card h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.ns-flow-empty-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
 }
 
 .ns-flow-empty-overlay code {
-  margin: 0 4px;
+  margin: 0 3px;
   padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
 }
 
@@ -260,7 +286,7 @@
 }
 
 .ns-story-lane-pill {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
@@ -469,7 +495,7 @@
 
 .ns-curve-tick-text {
   fill: var(--text-muted);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -511,7 +537,7 @@
 
 .ns-curve-link-hint {
   fill: var(--accent-text) !important;
-  font-size: 10px !important;
+  font-size: var(--fs-2xs) !important;
 }
 
 .ns-curve-tooltip {
@@ -656,7 +682,7 @@
 }
 
 .ns-canvas-node.is-group {
-  background-color: rgba(128, 128, 128, 0.06);
+  background-color: var(--group-bg);
   border-style: dashed;
   border-width: 1.5px;
   box-shadow: none;
@@ -779,29 +805,34 @@
   font-size: 11px;
 }
 
-/* ReactFlow Theme Overrides */
-.react-flow__controls {
-  box-shadow: var(--shadow-sm) !important;
-  border: 1px solid var(--border-default) !important;
-  border-radius: var(--radius-sm) !important;
-  overflow: hidden;
+/* ReactFlow Standard --xy-* Theme Mapping */
+.ns-flow-canvas-wrap .react-flow,
+.ns-canvas-flow-host .react-flow {
+  --xy-background-color: var(--bg-canvas);
+  --xy-background-pattern-dots-color: var(--border-strong);
+  --xy-edge-stroke: var(--accent-primary);
+  --xy-edge-stroke-selected: var(--accent-hover);
+  --xy-connectionline-stroke: var(--accent-primary);
+  --xy-controls-button-background-color: var(--bg-surface);
+  --xy-controls-button-background-color-hover: var(--bg-hover);
+  --xy-controls-button-color: var(--text-primary);
+  --xy-controls-button-color-hover: var(--accent-text);
+  --xy-controls-button-border-color: var(--border-subtle);
+  --xy-controls-box-shadow: var(--shadow-sm);
+  --xy-minimap-background-color: var(--bg-surface);
+  --xy-minimap-mask-background-color: var(--overlay-backdrop);
+  --xy-minimap-node-background-color: var(--bg-elevated);
+  --xy-minimap-node-stroke-color: var(--border-default);
+  --xy-selection-background-color: var(--accent-soft);
+  --xy-selection-border: 1px solid var(--accent-primary);
+  --xy-attribution-background-color: var(--bg-surface);
+  --xy-edge-label-background-color: var(--bg-surface);
+  --xy-edge-label-color: var(--text-primary);
 }
 
-.react-flow__controls-button {
-  background-color: var(--bg-surface) !important;
-  color: var(--text-primary) !important;
-  border-bottom: 1px solid var(--border-subtle) !important;
-}
-
-.react-flow__controls-button:hover {
-  background-color: var(--bg-hover) !important;
-}
-
-.react-flow__minimap {
-  background-color: var(--bg-surface) !important;
-  border: 1px solid var(--border-default) !important;
-  border-radius: var(--radius-sm) !important;
-}
+.ns-legend-dot.is-character { background-color: var(--entity-character); }
+.ns-legend-dot.is-setting { background-color: var(--entity-setting); }
+.ns-legend-dot.is-outline { background-color: var(--entity-outline); }
 
 /* Entity Graph Pane */
 .ns-graph-toolbar {

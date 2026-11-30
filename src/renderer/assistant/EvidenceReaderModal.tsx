@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpen, Quote, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Quote } from "lucide-react";
 import type { ReferenceParagraphItem, ReferenceReadRangeResult } from "../../shared/types";
+import { ModalShell } from "../layout/ModalShell";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
@@ -68,18 +69,6 @@ export function EvidenceReaderModal() {
       cancelled = true;
     };
   }, [target]);
-
-  useEffect(() => {
-    if (!target) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeEvidenceReader();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [target, closeEvidenceReader]);
 
   const loadMoreBefore = useCallback(async () => {
     const api = window.novelApi;
@@ -201,99 +190,20 @@ export function EvidenceReaderModal() {
 
   if (!target) return null;
 
+  const title = `《${data?.workTitle ?? target.workTitle ?? "参考书架"}》${
+    data?.volumeTitle ? ` · ${data.volumeTitle}` : ""
+  }`;
+
   return (
-    <div
-      className="ns-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="参考书架证据精读"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) closeEvidenceReader();
-      }}
-    >
-      <div className="ns-evidence-modal">
-        <div className="ns-settings-modal-header">
-          <div className="ns-modal-title-row">
-            <BookOpen size={16} style={{ color: "var(--accent-primary)" }} />
-            <span>
-              《{data?.workTitle ?? target.workTitle ?? "参考书架"}》
-              {data?.volumeTitle ? ` · ${data.volumeTitle}` : ""}
-            </span>
-            {target.chapterTitle && <span className="ns-badge">{target.chapterTitle}</span>}
-          </div>
-          <button
-            type="button"
-            className="ns-icon-btn"
-            onClick={closeEvidenceReader}
-            aria-label="关闭证据精读"
-          >
-            <X size={15} />
-          </button>
-        </div>
-
-        <div ref={scrollRef} className="ns-evidence-body" onScroll={handleScroll}>
-          {loading && <div className="ns-evidence-state">正在读取参考原文…</div>}
-          {error && <div className="ns-ref-banner is-error">{error}</div>}
-
-          {data && (
-            <>
-              {data.hasMoreBefore && (
-                <div className="ns-evidence-edge-bar">
-                  <button
-                    type="button"
-                    className="ns-btn ns-btn-compact"
-                    disabled={loadingEdge === "before"}
-                    onClick={() => void loadMoreBefore()}
-                  >
-                    <ArrowUp size={12} />
-                    <span>{loadingEdge === "before" ? "加载前文中…" : "加载前文"}</span>
-                  </button>
-                </div>
-              )}
-
-              <div className="ns-evidence-paras">
-                {data.paragraphs.map((para, idx) => {
-                  const prevChap = idx > 0 ? data.paragraphs[idx - 1].chapterTitle : "";
-                  const showChap = Boolean(para.chapterTitle && para.chapterTitle !== prevChap);
-                  const isTarget =
-                    para.ordinal >= target.startOrdinal && para.ordinal <= target.endOrdinal;
-                  const isSelected = selectedOrdinals.has(para.ordinal);
-                  const isFirstTarget = para.ordinal === target.startOrdinal;
-
-                  return (
-                    <div key={para.ordinal}>
-                      {showChap && <div className="ns-evidence-chap-title">{para.chapterTitle}</div>}
-                      <div
-                        ref={isFirstTarget ? targetParaRef : undefined}
-                        className={`ns-evidence-para ${isTarget ? "is-target" : ""} ${isSelected ? "is-selected" : ""}`}
-                        onClick={() => toggleParagraphSelection(para.ordinal)}
-                        title="点击可选中或取消选中该段用于引用"
-                      >
-                        <span className="ns-evidence-ord">#{para.ordinal}</span>
-                        <span className="ns-evidence-text">{para.text}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {data.hasMoreAfter && (
-                <div className="ns-evidence-edge-bar">
-                  <button
-                    type="button"
-                    className="ns-btn ns-btn-compact"
-                    disabled={loadingEdge === "after"}
-                    onClick={() => void loadMoreAfter()}
-                  >
-                    <ArrowDown size={12} />
-                    <span>{loadingEdge === "after" ? "加载后文中…" : "加载后文"}</span>
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
+    <ModalShell
+      open={Boolean(target)}
+      onClose={closeEvidenceReader}
+      title={title}
+      icon={<BookOpen size={16} style={{ color: "var(--accent-primary)" }} />}
+      headerExtra={target.chapterTitle ? <span className="ns-badge">{target.chapterTitle}</span> : undefined}
+      size="lg"
+      bodyClassName="ns-settings-dialog-body"
+      footer={
         <div className="ns-evidence-footer">
           <span className="ns-muted-text">
             {selectedOrdinals.size > 0
@@ -306,6 +216,7 @@ export function EvidenceReaderModal() {
             </button>
             <button
               type="button"
+              data-autofocus="true"
               className="ns-btn ns-btn-compact ns-btn-primary"
               disabled={!data || quotedParagraphs.length === 0}
               onClick={handleQuoteToAssistant}
@@ -315,7 +226,70 @@ export function EvidenceReaderModal() {
             </button>
           </div>
         </div>
+      }
+    >
+      <div ref={scrollRef} className="ns-evidence-body" onScroll={handleScroll}>
+        {loading && <div className="ns-evidence-state">正在读取参考原文…</div>}
+        {error && <div className="ns-ref-banner is-error">{error}</div>}
+
+        {data && (
+          <>
+            {data.hasMoreBefore && (
+              <div className="ns-evidence-edge-bar">
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact"
+                  disabled={loadingEdge === "before"}
+                  onClick={() => void loadMoreBefore()}
+                >
+                  <ArrowUp size={12} />
+                  <span>{loadingEdge === "before" ? "加载前文中…" : "加载前文"}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="ns-evidence-paras">
+              {data.paragraphs.map((para, idx) => {
+                const prevChap = idx > 0 ? data.paragraphs[idx - 1].chapterTitle : "";
+                const showChap = Boolean(para.chapterTitle && para.chapterTitle !== prevChap);
+                const isTarget =
+                  para.ordinal >= target.startOrdinal && para.ordinal <= target.endOrdinal;
+                const isSelected = selectedOrdinals.has(para.ordinal);
+                const isFirstTarget = para.ordinal === target.startOrdinal;
+
+                return (
+                  <div key={para.ordinal}>
+                    {showChap && <div className="ns-evidence-chap-title">{para.chapterTitle}</div>}
+                    <div
+                      ref={isFirstTarget ? targetParaRef : undefined}
+                      className={`ns-evidence-para ${isTarget ? "is-target" : ""} ${isSelected ? "is-selected" : ""}`}
+                      onClick={() => toggleParagraphSelection(para.ordinal)}
+                      title="点击可选中或取消选中该段用于引用"
+                    >
+                      <span className="ns-evidence-ord">#{para.ordinal}</span>
+                      <span className="ns-evidence-text">{para.text}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {data.hasMoreAfter && (
+              <div className="ns-evidence-edge-bar">
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact"
+                  disabled={loadingEdge === "after"}
+                  onClick={() => void loadMoreAfter()}
+                >
+                  <ArrowDown size={12} />
+                  <span>{loadingEdge === "after" ? "加载后文中…" : "加载后文"}</span>
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

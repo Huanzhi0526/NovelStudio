@@ -2,18 +2,6 @@
  * Built strictly on tokens.css variables for Light / Dark / Sepia themes.
  */
 
-.ns-evidence-modal {
-  width: min(760px, 92vw);
-  max-height: 86vh;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-default);
-  background-color: var(--bg-surface);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
-}
-
 .ns-evidence-body {
   flex: 1;
   min-height: 240px;
@@ -93,25 +81,11 @@
 }
 
 .ns-evidence-footer {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-subtle);
-  background-color: var(--bg-elevated);
-}
-
-.ns-export-modal {
-  width: min(620px, 92vw);
-  max-height: 86vh;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-default);
-  background-color: var(--bg-surface);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
 }
 
 .ns-export-body {

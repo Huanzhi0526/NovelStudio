@@ -90,6 +90,7 @@ export function useChapterTimeMachine({
 
 export interface TimeMachineDrawerProps {
   open: boolean;
+  overlay?: boolean;
   bookId?: string;
   bookRoot?: string;
   relPath: string;
@@ -107,8 +108,19 @@ const TRIGGER_LABELS: Record<TimeMachineTrigger, string> = {
   manual: "手动快照"
 };
 
+function getDayGroupLabel(isoTime: string, now: Date): "今天" | "昨天" | "更早" {
+  const date = new Date(isoTime);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+  const ts = date.getTime();
+  if (ts >= startOfToday) return "今天";
+  if (ts >= startOfYesterday) return "昨天";
+  return "更早";
+}
+
 export function TimeMachineDrawer({
   open,
+  overlay = false,
   bookId,
   bookRoot,
   relPath,
@@ -146,6 +158,19 @@ export function TimeMachineDrawer({
   }, [open, loadList]);
 
   useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [open, onClose]);
+
+  useEffect(() => {
     if (!open || !selectedId || !bookRoot) {
       setDetail(null);
       return;
@@ -162,9 +187,22 @@ export function TimeMachineDrawer({
     };
   }, [open, selectedId, bookId, bookRoot]);
 
+  const groupedSnapshots = useMemo(() => {
+    const now = new Date();
+    const groups: Array<{ label: "今天" | "昨天" | "更早"; items: TimeMachineSnapshotMeta[] }> = [
+      { label: "今天", items: [] },
+      { label: "昨天", items: [] },
+      { label: "更早", items: [] }
+    ];
+    for (const snap of snapshots) {
+      const label = getDayGroupLabel(snap.createdAt, now);
+      groups.find((g) => g.label === label)?.items.push(snap);
+    }
+    return groups.filter((g) => g.items.length > 0);
+  }, [snapshots]);
+
   const diffRows = useMemo(() => {
     if (!detail) return null;
-    // Compare current manuscript -> target snapshot so deletions show current lines removed, additions show restored lines
     const lineDiff = computeLineDiff(currentContent, detail.content, {
       contextLines: 2,
       maxLines: 240
@@ -226,14 +264,14 @@ export function TimeMachineDrawer({
   if (!open) return null;
 
   return (
-    <aside className="ns-tm-drawer" aria-label="本章时光机">
+    <aside className={`ns-tm-drawer ${overlay ? "is-overlay" : ""}`} aria-label="本章时光机">
       <div className="ns-tm-header">
         <div className="ns-modal-title-row">
           <History size={14} style={{ color: "var(--accent-primary)" }} />
           <span>本章时光机</span>
           <span className="ns-badge">{snapshots.length}</span>
         </div>
-        <button type="button" className="ns-icon-btn" onClick={onClose} title="关闭时光机">
+        <button type="button" className="ns-icon-btn" onClick={onClose} title="关闭时光机 (Esc)">
           <X size={14} />
         </button>
       </div>
@@ -246,24 +284,29 @@ export function TimeMachineDrawer({
             暂无历史快照。编辑正文并保存、失焦或每 5 分钟将自动留存去重版本。
           </div>
         ) : (
-          snapshots.map((snap) => (
-            <button
-              key={snap.id}
-              type="button"
-              className={`ns-tm-item ${selectedId === snap.id ? "is-selected" : ""}`}
-              onClick={() => setSelectedId(snap.id)}
-            >
-              <div className="ns-tm-item-top">
-                <span className={`ns-badge ${snap.trigger === "before_restore" ? "is-warning" : ""}`}>
-                  {TRIGGER_LABELS[snap.trigger] ?? snap.trigger}
-                </span>
-                <span className="ns-tm-time">{formatRelativeTime(snap.createdAt)}</span>
-              </div>
-              <div className="ns-tm-item-sub">
-                <span>{snap.wordCount.toLocaleString("zh-CN")} 字</span>
-                <span>{new Date(snap.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
-              </div>
-            </button>
+          groupedSnapshots.map((group) => (
+            <div key={group.label}>
+              <div className="ns-tm-group-label">{group.label}</div>
+              {group.items.map((snap) => (
+                <button
+                  key={snap.id}
+                  type="button"
+                  className={`ns-tm-item ${selectedId === snap.id ? "is-selected" : ""}`}
+                  onClick={() => setSelectedId(snap.id)}
+                >
+                  <div className="ns-tm-item-top">
+                    <span className={`ns-badge ${snap.trigger === "before_restore" ? "is-warning" : ""}`}>
+                      {TRIGGER_LABELS[snap.trigger] ?? snap.trigger}
+                    </span>
+                    <span className="ns-tm-time">{formatRelativeTime(snap.createdAt)}</span>
+                  </div>
+                  <div className="ns-tm-item-sub">
+                    <span>{snap.wordCount.toLocaleString("zh-CN")} 字</span>
+                    <span>{new Date(snap.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
           ))
         )}
       </div>
@@ -299,23 +342,26 @@ export function TimeMachineDrawer({
             )}
           </div>
           <div className="ns-tm-actions">
-            <button
-              type="button"
-              className="ns-btn ns-btn-compact"
-              onClick={() => void handleCopyVersion()}
-            >
-              <Copy size={12} />
-              <span>复制该版本全文</span>
-            </button>
-            <button
-              type="button"
-              className="ns-btn ns-btn-compact ns-btn-primary"
-              disabled={restoring}
-              onClick={() => void handleRestore()}
-            >
-              <RotateCcw size={12} />
-              <span>{restoring ? "恢复中…" : "恢复到此版本（自动备份当前稿）"}</span>
-            </button>
+            <span className="ns-tm-backup-note">将先自动备份当前稿</span>
+            <div className="ns-tm-actions-btns">
+              <button
+                type="button"
+                className="ns-btn ns-btn-compact"
+                onClick={() => void handleCopyVersion()}
+              >
+                <Copy size={12} />
+                <span>复制全文</span>
+              </button>
+              <button
+                type="button"
+                className="ns-btn ns-btn-compact ns-btn-primary"
+                disabled={restoring}
+                onClick={() => void handleRestore()}
+              >
+                <RotateCcw size={12} />
+                <span>{restoring ? "恢复中…" : "恢复此版本"}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

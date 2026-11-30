@@ -1,18 +1,20 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { BookText, FileClock, Lock, Settings2, Sparkles, Unlock } from "lucide-react";
+import { BookText, FileClock, Settings2, Sparkles } from "lucide-react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
 import { AssistantWorkspace } from "../assistant/AssistantWorkspace";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
 
-export function RightAssistantShell() {
+export interface RightAssistantShellProps {
+  overlay?: boolean;
+}
+
+export function RightAssistantShell({ overlay = false }: RightAssistantShellProps) {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
-  const bookLocked = useWorkspaceStore((s) => s.bookLocked);
   const rightSidebarWidth = useWorkspaceStore((s) => s.rightSidebarWidth);
   const setRightSidebarWidth = useWorkspaceStore((s) => s.setRightSidebarWidth);
-  const toggleBookLock = useWorkspaceStore((s) => s.toggleBookLock);
   const openSettingsModal = useSettingsStore((s) => s.openModal);
 
   const dragStartRef = useRef<{ x: number; width: number } | null>(null);
@@ -46,7 +48,7 @@ export function RightAssistantShell() {
 
   return (
     <aside
-      className="ns-right-sidebar"
+      className={`ns-right-sidebar ${overlay ? "is-overlay" : ""}`}
       style={{ width: `${rightSidebarWidth}px` }}
       aria-label="右侧创作助手面板"
     >
@@ -62,27 +64,15 @@ export function RightAssistantShell() {
           <span>创作助手</span>
           {activeBook && <span className="ns-asst-book-pill">《{activeBook.title}》</span>}
         </div>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          {activeBook && (
-            <button
-              type="button"
-              className={`ns-btn ns-btn-compact ${bookLocked ? "ns-btn-primary" : ""}`}
-              onClick={toggleBookLock}
-              title={bookLocked ? "已锁定当前作品上下文" : "自动跟随当前打开文件切换作品"}
-            >
-              {bookLocked ? <Lock size={11} /> : <Unlock size={11} />}
-              <span>{bookLocked ? "锁定" : "跟随"}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="ns-icon-btn"
-            onClick={() => void openSettingsModal("providers")}
-            title="打开模型与助手设置中心"
-          >
-            <Settings2 size={14} />
-          </button>
-        </div>
+        <button
+          type="button"
+          className="ns-icon-btn"
+          onClick={() => void openSettingsModal("providers")}
+          title="打开模型与助手设置中心"
+          aria-label="打开模型与助手设置中心"
+        >
+          <Settings2 size={14} />
+        </button>
       </div>
 
       {activeBook && (

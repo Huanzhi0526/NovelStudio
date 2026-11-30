@@ -8,6 +8,7 @@ import {
   Sparkles,
   Square
 } from "lucide-react";
+import { formatShortcut } from "../../shared/shortcut-label";
 
 export type ReviewBarStatus = "generating" | "ready" | "editing" | "error";
 
@@ -25,6 +26,7 @@ export interface InlineReviewBarProps {
   onSwitchVersion: (delta: -1 | 1) => void;
   onToggleEditing: () => void;
   onReopenSettings: () => void;
+  onOpenProviderSettings: () => void;
   onRegenerate: () => void;
   onDiscard: () => void;
   onCommit: () => void;
@@ -44,6 +46,7 @@ export function InlineReviewBar({
   onSwitchVersion,
   onToggleEditing,
   onReopenSettings,
+  onOpenProviderSettings,
   onRegenerate,
   onDiscard,
   onCommit
@@ -71,19 +74,33 @@ export function InlineReviewBar({
   }
 
   if (status === "error") {
+    const notConfigured = errorCode === "EXPAND_NOT_CONFIGURED";
     return (
       <div className="ns-review-bar is-error" role="region" aria-label="AI 扩写内联预览控制栏">
         <div className="ns-review-bar-row">
           <span className="ns-review-error-text">
-            {errorCode === "EXPAND_NOT_CONFIGURED"
-              ? "尚未配置 AI 扩写模型（Milestone 3 配模向导接入后即可直连流式扩写）"
-              : errorMessage || "扩写失败，请重试。"}
+            {notConfigured ? "尚未配置 AI 模型" : errorMessage || "扩写失败，请重试。"}
           </span>
           <div className="ns-review-actions">
-            <button type="button" className="ns-btn ns-btn-compact ns-btn-primary" onClick={onRegenerate}>
-              <RotateCcw size={11} />
-              <span>重试</span>
-            </button>
+            {notConfigured ? (
+              <button
+                type="button"
+                className="ns-btn ns-btn-compact ns-btn-primary"
+                onClick={onOpenProviderSettings}
+              >
+                <Settings2 size={11} />
+                <span>去配置</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ns-btn ns-btn-compact ns-btn-primary"
+                onClick={onRegenerate}
+              >
+                <RotateCcw size={11} />
+                <span>重试</span>
+              </button>
+            )}
             <button
               type="button"
               className="ns-icon-btn"
@@ -175,7 +192,7 @@ export function InlineReviewBar({
 
         <button type="button" className="ns-btn ns-btn-compact ns-btn-primary" onClick={onCommit}>
           <span>保留</span>
-          <kbd className="ns-kbd-hint">Ctrl+Enter</kbd>
+          <kbd className="ns-kbd-hint">{formatShortcut("Mod+Enter")}</kbd>
         </button>
 
         {escArmed && <span className="ns-review-hint">再按一次 Esc 放弃</span>}

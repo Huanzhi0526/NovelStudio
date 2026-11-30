@@ -1,12 +1,14 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AlertCircle, Files, Minimize2, Search, X } from "lucide-react";
+import { formatShortcut, matchGlobalWorkbenchShortcut } from "../../shared/shortcut-label";
 import { EvidenceReaderModal } from "../assistant/EvidenceReaderModal";
 import { ExportBookModal } from "../settings/ExportBookModal";
 import { SettingsModal } from "../settings/SettingsModal";
 import { useAssistantStore } from "../stores/assistant-store";
 import { useBoardStore } from "../stores/board-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
-import { useWorkspaceStore } from "../stores/workspace-store";
+import { useSettingsStore } from "../stores/settings-store";
+import { getActiveFileNetWords, useWorkspaceStore } from "../stores/workspace-store";
 import { BottomBoardDrawer } from "./BottomBoardDrawer";
 import { CommandPalette } from "./CommandPalette";
 import { openWorkspaceTab } from "./dockview-bridge";
@@ -15,6 +17,7 @@ import { RightAssistantShell } from "./RightAssistantShell";
 import { SidebarFilesTree } from "./SidebarFilesTree";
 import { SidebarSearchPanel } from "./SidebarSearchPanel";
 import { TopHeaderBar } from "./TopHeaderBar";
+import { useLayoutBudget } from "./useLayoutBudget";
 import { WorkspacePromptModal } from "./WorkspacePromptModal";
 
 export function WorkbenchShell() {
@@ -23,13 +26,20 @@ export function WorkbenchShell() {
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const leftSidebarWidth = useWorkspaceStore((s) => s.leftSidebarWidth);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
+  const rightSidebarWidth = useWorkspaceStore((s) => s.rightSidebarWidth);
   const focusMode = useWorkspaceStore((s) => s.focusMode);
   const errorMessage = useWorkspaceStore((s) => s.errorMessage);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const settings = useWorkspaceStore((s) => s.settings);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
+
   const loadBookContextData = useEditorPrefsStore((s) => s.loadBookContextData);
   const syncFromAppSettings = useEditorPrefsStore((s) => s.syncFromAppSettings);
+  const writingStatsById = useEditorPrefsStore((s) => s.writingStatsById);
+  const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
+  const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
   const initAssistantSubscription = useAssistantStore((s) => s.initSubscription);
   const loadBoard = useBoardStore((s) => s.loadBoard);
   const loadAutoOutline = useBoardStore((s) => s.loadAutoOutline);
@@ -47,11 +57,31 @@ export function WorkbenchShell() {
   const saveFile = useWorkspaceStore((s) => s.saveFile);
   const clearError = useWorkspaceStore((s) => s.clearError);
 
+  const mainAreaRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef<{ x: number; width: number } | null>(null);
+  const [focusEnterToast, setFocusEnterToast] = useState(false);
+
+  const layoutBudget = useLayoutBudget({
+    containerRef: mainAreaRef,
+    leftWidth: leftSidebarWidth,
+    rightWidth: rightSidebarWidth,
+    leftOpen: leftSidebarOpen,
+    rightOpen: rightSidebarOpen
+  });
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!focusMode) {
+      setFocusEnterToast(false);
+      return;
+    }
+    setFocusEnterToast(true);
+    const timer = setTimeout(() => setFocusEnterToast(false), 2800);
+    return () => clearTimeout(timer);
+  }, [focusMode]);
 
   useEffect(() => {
     if (!snapshot) {
@@ -109,39 +139,52 @@ export function WorkbenchShell() {
       unsubTheme();
       unsubOpenInMain();
     };
-  }, [init, initAssistantSubscription, initBoardSubscription, handleWorkspaceChanged, applyThemeLocal]);
+  }, [init, initAssistantSubscription, initBoardSubscription, handleWorkspaceChanged, applyThemeLocal, loadAutoOutline]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      const lower = e.key.toLowerCase();
+      if (e.defaultPrevented) return;
+      const action = matchGlobalWorkbenchShortcut(e);
+      if (!action) return;
 
-      if (mod && !e.shiftKey && lower === "p") {
+      if (action === "command-palette") {
         e.preventDefault();
         const cur = useWorkspaceStore.getState().commandPaletteOpen;
         setCommandPaletteOpen(!cur);
         return;
       }
-      if (mod && e.shiftKey && lower === "f") {
+      if (action === "sidebar-search") {
         e.preventDefault();
         setSidebarTab("search");
         return;
       }
-      if (e.altKey && !mod && lower === "b") {
+      if (action === "toggle-board") {
         e.preventDefault();
         toggleBottomDrawer();
         return;
       }
-      if (e.key === "F11" || (mod && e.shiftKey && lower === "z")) {
+      if (action === "toggle-focus") {
         e.preventDefault();
         toggleFocusMode();
         return;
       }
-      if (mod && !e.shiftKey && lower === "s") {
+      if (action === "save-active") {
         const active = useWorkspaceStore.getState().activeRelPath;
         if (active) {
           e.preventDefault();
           void saveFile(active);
+        }
+        return;
+      }
+      if (action === "escape") {
+        const ws = useWorkspaceStore.getState();
+        const settingsOpen = useSettingsStore.getState().modalOpen;
+        const hasFloatingOverlay =
+          Boolean(ws.commandPaletteOpen || ws.promptDialog || ws.exportModalOpen || ws.evidenceReaderTarget || settingsOpen) ||
+          Boolean(document.querySelector("dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer"));
+        if (ws.focusMode && !hasFloatingOverlay) {
+          e.preventDefault();
+          toggleFocusMode();
         }
       }
     };
@@ -167,6 +210,15 @@ export function WorkbenchShell() {
     window.addEventListener("pointerup", onUp);
   };
 
+  const showLeftSidebar = !focusMode && leftSidebarOpen && !layoutBudget.autoCollapsedLeft;
+  const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+  const activeBookStats = activeBook ? writingStatsById[activeBook.id] : undefined;
+  const activeWords = getActiveFileNetWords(
+    { openFiles, activeRelPath },
+    { syntax: expansionSyntax, prefix: expansionPrefix }
+  );
+  const focusShortcutHint = `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`;
+
   return (
     <div className={`ns-workbench-root ${focusMode ? "is-focus-mode" : ""}`}>
       {!focusMode && <TopHeaderBar />}
@@ -186,8 +238,8 @@ export function WorkbenchShell() {
         </div>
       )}
 
-      <div className="ns-workbench-main">
-        {!focusMode && leftSidebarOpen && (
+      <div ref={mainAreaRef} className="ns-workbench-main">
+        {showLeftSidebar && (
           <aside
             className="ns-left-sidebar"
             style={{ width: `${leftSidebarWidth}px` }}
@@ -235,19 +287,40 @@ export function WorkbenchShell() {
           {!focusMode && <BottomBoardDrawer />}
         </div>
 
-        {!focusMode && rightSidebarOpen && <RightAssistantShell />}
+        {!focusMode && rightSidebarOpen && (
+          <RightAssistantShell overlay={layoutBudget.rightOverlay} />
+        )}
       </div>
 
       {focusMode && (
-        <button
-          type="button"
-          className="ns-exit-focus-pill"
-          onClick={toggleFocusMode}
-          title="退出专注模式 (F11 / Ctrl+Shift+Z)"
-        >
-          <Minimize2 size={13} />
-          <span>退出专注模式</span>
-        </button>
+        <>
+          {focusEnterToast && (
+            <div className="ns-focus-enter-toast" role="status">
+              专注模式 · 按 Esc 或 {formatShortcut("F11")} 退出
+            </div>
+          )}
+          <button
+            type="button"
+            className="ns-exit-focus-pill"
+            onClick={toggleFocusMode}
+            title={`退出专注模式 (${focusShortcutHint})`}
+          >
+            <Minimize2 size={13} />
+            <span>退出专注模式</span>
+          </button>
+          {(activeRelPath || activeBookStats) && (
+            <div className="ns-focus-wordcount" aria-live="polite">
+              {activeRelPath && <span>本章 {activeWords.toLocaleString("zh-CN")} 字</span>}
+              {activeRelPath && activeBookStats && <span> · </span>}
+              {activeBookStats && (
+                <span>
+                  今日 +{activeBookStats.todayDelta.toLocaleString("zh-CN")} /{" "}
+                  {activeBookStats.dailyWordGoal.toLocaleString("zh-CN")}
+                </span>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       <CommandPalette />

@@ -8,15 +8,15 @@
 
   /* Background hierarchy */
   --bg-canvas: #f8f6f1;
-  --bg-surface: #ffffff;
-  --bg-elevated: #fcfbf8;
+  --bg-surface: #fffdf9;
+  --bg-elevated: #f9f6ef;
   --bg-hover: rgba(31, 41, 55, 0.05);
   --bg-active: rgba(139, 92, 46, 0.11);
 
   /* Text hierarchy */
   --text-primary: #1f2328;
   --text-secondary: #545d68;
-  --text-muted: #828b96;
+  --text-muted: #6f7781;
 
   /* Borders */
   --border-subtle: rgba(31, 35, 40, 0.07);
@@ -37,8 +37,30 @@
   --color-warning-soft: rgba(180, 105, 14, 0.12);
   --color-danger: #c43b3b;
   --color-danger-soft: rgba(196, 59, 59, 0.12);
+  --danger-contrast: #ffffff;
   --color-info: #2563eb;
   --color-info-soft: rgba(37, 99, 235, 0.11);
+
+  /* Entity & Canvas semantics */
+  --entity-character: #b45309;
+  --entity-character-soft: rgba(180, 83, 9, 0.14);
+  --entity-setting: #0369a1;
+  --entity-setting-soft: rgba(3, 105, 161, 0.13);
+  --entity-outline: #6d28d9;
+  --entity-outline-soft: rgba(109, 40, 217, 0.13);
+  --group-bg: rgba(31, 35, 40, 0.04);
+  --graph-dim-link: rgba(31, 35, 40, 0.12);
+  --canvas-color-1: #d9534f;
+  --canvas-color-2: #d97706;
+  --canvas-color-3: #b48a14;
+  --canvas-color-4: #1f7a4c;
+  --canvas-color-5: #0369a1;
+  --canvas-color-6: #6d28d9;
+
+  /* Overlays & selections */
+  --overlay-backdrop: rgba(20, 20, 18, 0.38);
+  --selection-bg: rgba(139, 92, 46, 0.22);
+  --welcome-glow: radial-gradient(ellipse 75% 48% at 50% 0%, rgba(139, 92, 46, 0.10), transparent 70%);
 
   /* Diff highlights */
   --diff-add-bg: rgba(31, 122, 76, 0.11);
@@ -61,25 +83,25 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg-canvas: #131519;
-  --bg-surface: #1b1e24;
-  --bg-elevated: #232730;
-  --bg-hover: rgba(255, 255, 255, 0.06);
-  --bg-active: rgba(212, 163, 115, 0.16);
+  --bg-canvas: #151412;
+  --bg-surface: #1d1b18;
+  --bg-elevated: #25231f;
+  --bg-hover: rgba(255, 248, 235, 0.06);
+  --bg-active: rgba(212, 163, 115, 0.18);
 
-  --text-primary: #e6e8ec;
-  --text-secondary: #a5adba;
-  --text-muted: #707887;
+  --text-primary: #ebe8e1;
+  --text-secondary: #b5b0a6;
+  --text-muted: #8f96a3;
 
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-default: rgba(255, 255, 255, 0.11);
-  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-subtle: rgba(255, 248, 235, 0.07);
+  --border-default: rgba(255, 248, 235, 0.12);
+  --border-strong: rgba(255, 248, 235, 0.24);
 
   --accent-primary: #d4a373;
   --accent-hover: #e0b589;
   --accent-soft: rgba(212, 163, 115, 0.16);
   --accent-text: #e8c39b;
-  --accent-contrast: #16181c;
+  --accent-contrast: #151412;
 
   --color-success: #4ade80;
   --color-success-soft: rgba(74, 222, 128, 0.14);
@@ -87,8 +109,28 @@
   --color-warning-soft: rgba(251, 191, 36, 0.14);
   --color-danger: #f87171;
   --color-danger-soft: rgba(248, 113, 113, 0.15);
+  --danger-contrast: #1d1b18;
   --color-info: #60a5fa;
   --color-info-soft: rgba(96, 165, 250, 0.14);
+
+  --entity-character: #f59e0b;
+  --entity-character-soft: rgba(245, 158, 11, 0.18);
+  --entity-setting: #38bdf8;
+  --entity-setting-soft: rgba(56, 189, 248, 0.17);
+  --entity-outline: #a78bfa;
+  --entity-outline-soft: rgba(167, 139, 250, 0.18);
+  --group-bg: rgba(255, 248, 235, 0.04);
+  --graph-dim-link: rgba(255, 248, 235, 0.12);
+  --canvas-color-1: #f87171;
+  --canvas-color-2: #fb923c;
+  --canvas-color-3: #facc15;
+  --canvas-color-4: #4ade80;
+  --canvas-color-5: #38bdf8;
+  --canvas-color-6: #a78bfa;
+
+  --overlay-backdrop: rgba(0, 0, 0, 0.62);
+  --selection-bg: rgba(212, 163, 115, 0.30);
+  --welcome-glow: radial-gradient(ellipse 75% 48% at 50% 0%, rgba(212, 163, 115, 0.11), transparent 70%);
 
   --diff-add-bg: rgba(74, 222, 128, 0.11);
   --diff-add-text: #86efac;
@@ -98,11 +140,11 @@
   --diff-del-inline: rgba(248, 113, 113, 0.28);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 8px 22px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 8px 22px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.58);
 
-  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+  --scrollbar-thumb: rgba(255, 248, 235, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 248, 235, 0.28);
 }
 
 [data-theme="sepia"] {
@@ -116,7 +158,7 @@
 
   --text-primary: #3b2f21;
   --text-secondary: #685743;
-  --text-muted: #938068;
+  --text-muted: #78654e;
 
   --border-subtle: rgba(74, 56, 34, 0.08);
   --border-default: rgba(74, 56, 34, 0.15);
@@ -134,8 +176,28 @@
   --color-warning-soft: rgba(168, 94, 10, 0.13);
   --color-danger: #b43636;
   --color-danger-soft: rgba(180, 54, 54, 0.12);
+  --danger-contrast: #fffaf0;
   --color-info: #2d5fa8;
   --color-info-soft: rgba(45, 95, 168, 0.12);
+
+  --entity-character: #a14c0a;
+  --entity-character-soft: rgba(161, 76, 10, 0.14);
+  --entity-setting: #1d5d8c;
+  --entity-setting-soft: rgba(29, 93, 140, 0.13);
+  --entity-outline: #6b35b8;
+  --entity-outline-soft: rgba(107, 53, 184, 0.13);
+  --group-bg: rgba(74, 56, 34, 0.05);
+  --graph-dim-link: rgba(74, 56, 34, 0.14);
+  --canvas-color-1: #c43b3b;
+  --canvas-color-2: #c96f1e;
+  --canvas-color-3: #a67c10;
+  --canvas-color-4: #2a7243;
+  --canvas-color-5: #1d5d8c;
+  --canvas-color-6: #6b35b8;
+
+  --overlay-backdrop: rgba(59, 47, 33, 0.38);
+  --selection-bg: rgba(148, 86, 34, 0.24);
+  --welcome-glow: radial-gradient(ellipse 75% 48% at 50% 0%, rgba(148, 86, 34, 0.11), transparent 70%);
 
   --diff-add-bg: rgba(42, 114, 67, 0.12);
   --diff-add-text: #1f5a34;
@@ -157,6 +219,29 @@
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-editor: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
   --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+
+  /* Font size scale (minimum 11px for legibility) */
+  --fs-2xs: 11px;
+  --fs-xs: 11.5px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 16px;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Literary manuscript defaults (overridable by comfort preset) */
+  --editor-font-size: 17px;
+  --editor-line-height: 1.9;
+  --editor-measure: 36em;
+  --editor-letter-spacing: 0.02em;
 
   /* Radii */
   --radius-xs: 4px;

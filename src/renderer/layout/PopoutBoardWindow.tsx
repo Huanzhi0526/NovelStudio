@@ -120,7 +120,7 @@ export function PopoutBoardWindow({
             {saveStatus === "saving"
               ? "保存中…"
               : saveStatus === "saved"
-                ? "已同步到 board.json"
+                ? "已保存 ✓"
                 : "点击节点可在主窗口打开文档"}
           </span>
           <span className="ns-mode-pill">

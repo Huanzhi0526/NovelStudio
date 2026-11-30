@@ -2,6 +2,7 @@ import { useMemo, type KeyboardEvent } from "react";
 import { AlertCircle, BookText, Save, ShieldCheck } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { countNovelNetWords } from "../../shared/markdown-clean";
+import { formatShortcut } from "../../shared/shortcut-label";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 export interface BasicMarkdownPaneProps {
@@ -81,7 +82,7 @@ export function BasicMarkdownPane({ relPath }: BasicMarkdownPaneProps) {
             className={`ns-btn ns-btn-compact ${buffer.dirty ? "ns-btn-primary" : ""}`}
             disabled={!buffer.dirty || buffer.saving}
             onClick={() => void saveFile(relPath)}
-            title="保存当前文件 (Ctrl+S)"
+            title={`保存当前文件 (${formatShortcut("Mod+S")})`}
           >
             <Save size={12} />
             <span>{buffer.saving ? "保存中…" : buffer.dirty ? "保存" : "已保存"}</span>

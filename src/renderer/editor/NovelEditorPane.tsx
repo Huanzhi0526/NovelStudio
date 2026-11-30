@@ -5,11 +5,13 @@ import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { cleanMarkdownForPureCopy, countNovelNetWords } from "../../shared/markdown-clean";
 import type { BookNoteIndexItem, EntityDictionaryItem } from "../../shared/types";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
+import { useIsNarrowElement } from "../layout/useLayoutBudget";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import {
   registerActiveEditorHandlers,
   useEditorPrefsStore
 } from "../stores/editor-prefs-store";
+import { useSettingsStore } from "../stores/settings-store";
 import { resolveBookIdForRelPath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BacklinksPanel } from "./BacklinksPanel";
@@ -18,6 +20,7 @@ import {
   createEditorCompartments,
   createNovelEditorState,
   externalSyncAnnotation,
+  reconfigureExpansionScrollMargins,
   reconfigureNovelEditor,
   Transaction
 } from "./cm6-setup";
@@ -31,27 +34,11 @@ import {
 } from "./extensions/expansion-targets";
 import { InlineReviewBar } from "./InlineReviewBar";
 import { TimeMachineDrawer, useChapterTimeMachine } from "./TimeMachineDrawer";
+import type { NovelEditorPaneProps, StandaloneEditorBuffer } from "./editor-pane-types";
 import { useEditorHoverCard } from "./useEditorHoverCard";
 import { useInlineExpansion } from "./useInlineExpansion";
 
-export interface StandaloneEditorBuffer {
-  relPath: string;
-  name: string;
-  content: string;
-  savedContent: string;
-  dirty: boolean;
-  loading: boolean;
-  saving: boolean;
-  error?: string;
-  onChange: (nextContent: string) => void;
-  onSave: () => Promise<void> | void;
-  onNotify?: (msg: string) => void;
-}
-
-export interface NovelEditorPaneProps {
-  relPath: string;
-  standaloneBuffer?: StandaloneEditorBuffer;
-}
+export type { NovelEditorPaneProps, StandaloneEditorBuffer };
 
 function isManuscriptRelPath(relPath: string): boolean {
   const parts = relPath.split("/");
@@ -86,10 +73,12 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     toggleTypewriterMode
   } = useEditorPrefsStore();
   const addAttachment = useAssistantDraftStore((s) => s.addAttachment);
+  const openSettingsModal = useSettingsStore((s) => s.openModal);
 
   const [backlinksOpen, setBacklinksOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [localToast, setLocalToast] = useState<string | null>(null);
+  const mainRowRef = useRef<HTMLDivElement | null>(null);
 
   const buffer = standaloneBuffer ?? storeBuffer;
   const isManuscript = isManuscriptRelPath(relPath);
@@ -335,6 +324,16 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     return countNovelNetWords(buffer.content, { syntax: expansionSyntax, prefix: expansionPrefix });
   }, [buffer, expansionPrefix, expansionSyntax]);
 
+  const expSnap = expansion.snapshot;
+  const modalTarget = expansion.modalState.target;
+  const hasExpSession = Boolean(expSnap);
+  const isNarrowEditor = useIsNarrowElement(mainRowRef, 720, isReady ? relPath : "");
+
+  useEffect(() => {
+    if (!viewRef.current) return;
+    reconfigureExpansionScrollMargins(viewRef.current, compartmentsRef.current, hasExpSession);
+  }, [hasExpSession]);
+
   if (!buffer || buffer.loading) {
     return (
       <div className="ns-editor-empty">
@@ -351,9 +350,6 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       </div>
     );
   }
-
-  const expSnap = expansion.snapshot;
-  const modalTarget = expansion.modalState.target;
 
   return (
     <div className="ns-editor-pane" onKeyDownCapture={handleContainerKeyDown}>
@@ -382,7 +378,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         onSave={() => onSaveRef.current()}
       />
 
-      <div className="ns-editor-main-row">
+      <div ref={mainRowRef} className="ns-editor-main-row">
         <div className="ns-cm-wrapper">
           <div ref={hostRef} className="ns-cm-host" />
           {expSnap && (
@@ -400,6 +396,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
               onSwitchVersion={expansion.switchVersion}
               onToggleEditing={expansion.toggleEditing}
               onReopenSettings={expansion.reopenSettingsModal}
+              onOpenProviderSettings={() => void openSettingsModal("providers")}
               onRegenerate={expansion.regenerate}
               onDiscard={expansion.discard}
               onCommit={expansion.commit}
@@ -409,6 +406,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         {isManuscript && (
           <TimeMachineDrawer
             open={timeMachineOpen}
+            overlay={isNarrowEditor}
             bookId={ownerBook?.id}
             bookRoot={ownerBook?.bookRoot}
             relPath={relPath}
@@ -421,7 +419,13 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       </div>
 
       <BacklinksPanel open={backlinksOpen} backlinks={backlinks} onToggle={() => setBacklinksOpen((v) => !v)} onOpenNote={handleOpenLinkedNote} />
-      <EntityHoverCard card={hover.hoverCard} onMouseEnterCard={hover.cancelHideHover} onMouseLeaveCard={hover.scheduleHideHover} onOpenNote={handleOpenLinkedNote} />
+      <EntityHoverCard
+        card={hover.hoverCard}
+        onMouseEnterCard={hover.cancelHideHover}
+        onMouseLeaveCard={hover.scheduleHideHover}
+        onOpenNote={handleOpenLinkedNote}
+        onClose={() => hover.setHoverCard(null)}
+      />
 
       <ExpansionModal
         open={expansion.modalState.open}

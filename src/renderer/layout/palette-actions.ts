@@ -22,6 +22,7 @@ import {
   Sparkles,
   Sun
 } from "lucide-react";
+import { formatShortcut } from "../../shared/shortcut-label";
 import type { ThemeMode, WorkspaceSnapshot } from "../../shared/types";
 import type { SettingsTabId } from "../stores/settings-store";
 import type { PromptDialogState, SidebarTab } from "../stores/workspace-state-types";
@@ -123,7 +124,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "全书全文搜索",
       subtitle: "切换到左侧全文搜索面板",
-      shortcut: "Ctrl+Shift+F",
+      shortcut: formatShortcut("Mod+Shift+F"),
       icon: Search,
       run: () => deps.setSidebarTab("search")
     },
@@ -132,7 +133,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "切换底部故事看板",
       subtitle: "打开或收起图形化故事看板抽屉",
-      shortcut: "Alt+B",
+      shortcut: formatShortcut("Alt+B"),
       icon: BarChart3,
       run: () => deps.toggleBottomDrawer()
     },
@@ -149,7 +150,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "一键复制本章纯净正文",
       subtitle: "剥离 Markdown 标记、双链括号与未采纳扩写提示后写入剪贴板",
-      shortcut: "Ctrl+Shift+C",
+      shortcut: formatShortcut("Mod+Shift+C"),
       icon: ClipboardCopy,
       run: async () => {
         const handlers = deps.getEditorHandlers();
@@ -234,7 +235,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "切换专注模式",
       subtitle: "隐藏周边面板聚焦写作",
-      shortcut: "F11",
+      shortcut: `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`,
       icon: Maximize2,
       run: () => deps.toggleFocusMode()
     },

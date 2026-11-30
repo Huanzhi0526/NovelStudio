@@ -13,12 +13,16 @@ import {
   FileText,
   FolderOpen,
   LayoutGrid,
+  Moon,
+  Palette,
   Share2,
   Sparkles,
+  Sun,
   Trash2,
   X
 } from "lucide-react";
-import { APP_NAME } from "../../shared/brand";
+import { formatShortcut } from "../../shared/shortcut-label";
+import type { ThemeMode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { EntityGraphPane } from "../canvas-graph/EntityGraphPane";
 import { NovelEditorPane } from "../editor/NovelEditorPane";
@@ -33,6 +37,12 @@ const NOVEL_DOCKVIEW_THEME: DockviewTheme = {
   dndPanelOverlay: "group",
   dndTabIndicator: "line"
 };
+
+const QUICK_THEMES: ReadonlyArray<{ id: ThemeMode; label: string; icon: typeof Sun }> = [
+  { id: "light", label: "温润纸墨", icon: Sun },
+  { id: "sepia", label: "护眼微黄", icon: Palette },
+  { id: "dark", label: "深夜墨韵", icon: Moon }
+];
 
 function MarkdownPanelRenderer(props: IDockviewPanelProps<{ relPath: string }>) {
   const relPath = props.params?.relPath ?? props.api.id;
@@ -150,11 +160,11 @@ function WorkspaceWatermark() {
           onClick={() => setCommandPaletteOpen(true)}
         >
           <span>快速跳转文件</span>
-          <kbd>Ctrl+P</kbd>
+          <kbd>{formatShortcut("Mod+P")}</kbd>
         </button>
         <button type="button" className="ns-btn" onClick={toggleBottomDrawer}>
           <span>唤起故事看板</span>
-          <kbd>Alt+B</kbd>
+          <kbd>{formatShortcut("Alt+B")}</kbd>
         </button>
       </div>
     </div>
@@ -171,8 +181,10 @@ const TAB_COMPONENTS = {
 };
 
 export function DockviewWorkspace() {
+  const theme = useWorkspaceStore((s) => s.theme);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const settings = useWorkspaceStore((s) => s.settings);
+  const setTheme = useWorkspaceStore((s) => s.setTheme);
   const pickAndOpenFolder = useWorkspaceStore((s) => s.pickAndOpenFolder);
   const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
   const createDemoVault = useWorkspaceStore((s) => s.createDemoVault);
@@ -207,10 +219,8 @@ export function DockviewWorkspace() {
               <BookOpen size={22} />
             </span>
             <div>
-              <h1>{APP_NAME}</h1>
-              <p>
-                本地纯文本 Markdown 小说工作台 · 兼容 Obsidian 书库与单书目录 · 正文区硬性只读守护
-              </p>
+              <h1>开始写你的长篇</h1>
+              <p>本地 Markdown 书稿 · 兼容 Obsidian · AI 只读正文、只改设定</p>
             </div>
           </div>
 
@@ -263,8 +273,9 @@ export function DockviewWorkspace() {
                     </button>
                     <button
                       type="button"
-                      className="ns-icon-btn"
+                      className="ns-icon-btn ns-recent-remove-btn"
                       title="从最近记录移除"
+                      aria-label={`从最近记录移除 ${item.name}`}
                       onClick={() => void removeRecentWorkspace(item.path)}
                     >
                       <Trash2 size={13} />
@@ -273,6 +284,42 @@ export function DockviewWorkspace() {
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="ns-welcome-footer">
+            <div className="ns-welcome-shortcuts">
+              <span className="ns-welcome-shortcut-item">
+                <kbd className="ns-kbd-hint">{formatShortcut("Mod+P")}</kbd>
+                <span>全局跳转</span>
+              </span>
+              <span className="ns-welcome-shortcut-item">
+                <kbd className="ns-kbd-hint">{formatShortcut("Alt+E")}</kbd>
+                <span>原位扩写</span>
+              </span>
+              <span className="ns-welcome-shortcut-item">
+                <kbd className="ns-kbd-hint">{formatShortcut("F11")}</kbd>
+                <span>专注写作</span>
+              </span>
+            </div>
+
+            <div className="ns-segmented" role="group" aria-label="快捷切换主题">
+              {QUICK_THEMES.map((item) => {
+                const Icon = item.icon;
+                const active = theme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`ns-seg-btn ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => void setTheme(item.id)}
+                  >
+                    <Icon size={12} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
       </div>

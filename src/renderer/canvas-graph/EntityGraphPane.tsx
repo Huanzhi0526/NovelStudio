@@ -13,16 +13,17 @@ type ForceLink = LinkObject<ForceNode> & Omit<EntityGraphLink, "source" | "targe
 
 function getThemePalette() {
   const cs = getComputedStyle(document.documentElement);
-  const readVar = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
+  const readVar = (name: string) => cs.getPropertyValue(name).trim();
   return {
-    bgCanvas: readVar("--bg-canvas", "#f8f6f1"),
-    bgSurface: readVar("--bg-surface", "#ffffff"),
-    textPrimary: readVar("--text-primary", "#1f2328"),
-    textSecondary: readVar("--text-secondary", "#545d68"),
-    borderDefault: readVar("--border-default", "rgba(31,35,40,0.16)"),
-    character: "#d97706",
-    setting: "#0284c7",
-    outline: "#7c3aed"
+    bgCanvas: readVar("--bg-canvas"),
+    bgSurface: readVar("--bg-surface"),
+    textPrimary: readVar("--text-primary"),
+    textSecondary: readVar("--text-secondary"),
+    borderDefault: readVar("--border-default"),
+    dimLink: readVar("--graph-dim-link"),
+    character: readVar("--entity-character"),
+    setting: readVar("--entity-setting"),
+    outline: readVar("--entity-outline")
   };
 }
 
@@ -141,7 +142,7 @@ export function EntityGraphPane() {
           const sId = getEndpointId(link.source);
           const tId = getEndpointId(link.target);
           if (sId !== hId && tId !== hId) {
-            return "rgba(128,128,128,0.12)";
+            return pal.dimLink;
           }
           return link.origin === "yaml_relation" ? pal.character : pal.setting;
         }
@@ -303,14 +304,14 @@ export function EntityGraphPane() {
           <span className="ns-pane-title">《{activeBook.title}》人物与设定关系图谱</span>
           <div className="ns-graph-legend">
             <span className="ns-legend-item">
-              <i style={{ backgroundColor: "#d97706" }} /> 人物
+              <i className="ns-legend-dot is-character" /> 人物
             </span>
             <span className="ns-legend-item">
-              <i style={{ backgroundColor: "#0284c7" }} /> 设定
+              <i className="ns-legend-dot is-setting" /> 设定
             </span>
             {includeOutline && (
               <span className="ns-legend-item">
-                <i style={{ backgroundColor: "#7c3aed" }} /> 大纲
+                <i className="ns-legend-dot is-outline" /> 大纲
               </span>
             )}
           </div>
@@ -379,21 +380,13 @@ export function EntityGraphPane() {
           <div className="ns-graph-hover-card">
             <div className="ns-graph-hover-head">
               <span
-                className="ns-mode-pill"
-                style={{
-                  backgroundColor:
-                    hoveredNode.kind === "character"
-                      ? "rgba(217, 119, 6, 0.16)"
-                      : hoveredNode.kind === "outline"
-                        ? "rgba(124, 58, 237, 0.16)"
-                        : "rgba(2, 132, 199, 0.16)",
-                  color:
-                    hoveredNode.kind === "character"
-                      ? "#d97706"
-                      : hoveredNode.kind === "outline"
-                        ? "#7c3aed"
-                        : "#0284c7"
-                }}
+                className={`ns-kind-pill ${
+                  hoveredNode.kind === "character"
+                    ? "is-character"
+                    : hoveredNode.kind === "outline"
+                      ? "is-outline"
+                      : "is-setting"
+                }`}
               >
                 {hoveredNode.kind === "character"
                   ? "人物"

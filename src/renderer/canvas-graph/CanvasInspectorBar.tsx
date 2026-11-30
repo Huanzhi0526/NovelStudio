@@ -50,12 +50,12 @@ import {
 } from "./CanvasNodes";
 
 export const CANVAS_COLOR_SWATCHES: ReadonlyArray<{ id: JsonCanvasColor; label: string; hex: string }> = [
-  { id: "1", label: "红", hex: "#d9534f" },
-  { id: "2", label: "橙", hex: "#e68a2e" },
-  { id: "3", label: "黄", hex: "#d9b236" },
-  { id: "4", label: "绿", hex: "#2f9e62" },
-  { id: "5", label: "青", hex: "#239bb5" },
-  { id: "6", label: "紫", hex: "#8b5cf6" }
+  { id: "1", label: "红", hex: "var(--canvas-color-1)" },
+  { id: "2", label: "橙", hex: "var(--canvas-color-2)" },
+  { id: "3", label: "黄", hex: "var(--canvas-color-3)" },
+  { id: "4", label: "绿", hex: "var(--canvas-color-4)" },
+  { id: "5", label: "青", hex: "var(--canvas-color-5)" },
+  { id: "6", label: "紫", hex: "var(--canvas-color-6)" }
 ];
 
 export function buildCanvasFlowNodes(

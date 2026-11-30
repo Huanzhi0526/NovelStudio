@@ -2,16 +2,6 @@
  * Built strictly on tokens.css variables for Light / Dark / Sepia themes.
  */
 
-@keyframes ns-spin-anim {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.ns-spin {
-  animation: ns-spin-anim 1s linear infinite;
-}
-
 .ns-asst-book-pill {
   font-size: 11px;
   font-weight: 500;
@@ -83,6 +73,14 @@
   min-width: 0;
 }
 
+.ns-asst-timeline-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .ns-asst-timeline {
   flex: 1;
   min-height: 0;
@@ -90,7 +88,33 @@
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+}
+
+.ns-asst-scroll-bottom-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.ns-asst-scroll-bottom-btn:hover {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-primary);
 }
 
 .ns-asst-welcome {
@@ -167,8 +191,17 @@
 }
 
 .ns-asst-msg.is-user {
+  align-self: flex-end;
+  max-width: 88%;
   background-color: var(--accent-soft);
   border-color: transparent;
+}
+
+.ns-asst-msg.is-assistant {
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
+  border-radius: 0;
 }
 
 .ns-asst-msg.is-compact,
@@ -182,9 +215,21 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.ns-asst-msg-copy {
+  opacity: 0;
+  width: 22px;
+  height: 22px;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.ns-asst-msg.is-assistant:hover .ns-asst-msg-copy,
+.ns-asst-msg-copy:focus-visible {
+  opacity: 1;
 }
 
 .ns-asst-msg-time {
@@ -193,11 +238,23 @@
   color: var(--text-muted);
 }
 
+@keyframes ns-pulse-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
 .ns-asst-live-dot {
   width: 7px;
   height: 7px;
   border-radius: var(--radius-pill);
   background-color: var(--accent-primary);
+  animation: ns-pulse-dot 1.4s ease-in-out infinite;
 }
 
 .ns-asst-msg-chips {
@@ -219,10 +276,130 @@
 }
 
 .ns-asst-msg-text {
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* Assistant Markdown Typography */
+.ns-md {
+  font-size: var(--fs-md);
+  line-height: 1.7;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.ns-md > *:first-child {
+  margin-top: 0;
+}
+
+.ns-md > *:last-child {
+  margin-bottom: 0;
+}
+
+.ns-md h1,
+.ns-md h2,
+.ns-md h3,
+.ns-md h4 {
+  margin: 0.9em 0 0.4em;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.ns-md h1 { font-size: 1.2em; }
+.ns-md h2 { font-size: 1.12em; }
+.ns-md h3 { font-size: 1.05em; }
+
+.ns-md p {
+  margin: 0.5em 0;
+}
+
+.ns-md ul,
+.ns-md ol {
+  margin: 0.45em 0;
+  padding-left: 1.45em;
+}
+
+.ns-md li + li {
+  margin-top: 0.22em;
+}
+
+.ns-md strong {
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.ns-md blockquote {
+  margin: 0.6em 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--accent-primary);
+  background-color: var(--bg-hover);
+  color: var(--text-secondary);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+}
+
+.ns-md code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.ns-md pre {
+  margin: 0.6em 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+}
+
+.ns-md pre code {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+.ns-md a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ns-md-table-wrap {
+  margin: 0.6em 0;
+  overflow-x: auto;
+}
+
+.ns-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.ns-md th,
+.ns-md td {
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  text-align: left;
+}
+
+.ns-md th {
+  background-color: var(--bg-elevated);
+  font-weight: 600;
+}
+
+.ns-stream-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--accent-primary);
+  animation: ns-pulse-dot 1s ease-in-out infinite;
 }
 
 .ns-asst-system-text {
@@ -318,7 +495,7 @@
 }
 
 .ns-asst-tool-count {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   padding: 0 5px;
   border-radius: var(--radius-pill);
   background-color: var(--accent-soft);
@@ -327,13 +504,13 @@
 
 .ns-asst-tool-ms {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   color: var(--text-muted);
 }
 
 .ns-asst-tool-path {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   color: var(--text-muted);
 }
 
@@ -642,35 +819,13 @@
   white-space: nowrap;
 }
 
-/* Settings Modal */
-.ns-settings-modal {
-  width: min(860px, 92vw);
-  height: min(680px, 88vh);
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-lg);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
-}
-
-.ns-settings-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  font-weight: 600;
-  font-size: 14px;
-}
-
 .ns-settings-tabs {
   display: flex;
   gap: 4px;
   padding: 6px 14px 0;
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
+  flex-shrink: 0;
 }
 
 .ns-settings-tab {
@@ -691,6 +846,12 @@
 .ns-settings-tab.is-active {
   color: var(--accent-text);
   border-bottom-color: var(--accent-primary);
+}
+
+.ns-settings-dialog-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .ns-settings-modal-body {
@@ -767,31 +928,6 @@
   margin-top: auto;
 }
 
-.ns-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  font-size: 10.5px;
-  background-color: var(--bg-hover);
-  color: var(--text-secondary);
-}
-
-.ns-badge.is-accent {
-  background-color: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.ns-badge.is-success {
-  background-color: var(--color-success-soft);
-  color: var(--color-success);
-}
-
-.ns-badge.is-muted {
-  color: var(--text-muted);
-}
-
 .ns-settings-form-card {
   padding: 14px;
   border-radius: var(--radius-md);
@@ -826,14 +962,6 @@
   gap: 4px;
 }
 
-.ns-field-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
 .ns-field-input-row {
   display: flex;
   align-items: center;
@@ -851,22 +979,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-}
-
-.ns-chip-btn {
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-default);
-  background-color: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.ns-chip-btn.is-active {
-  border-color: var(--accent-primary);
-  background-color: var(--accent-soft);
-  color: var(--accent-text);
 }
 
 .ns-test-feedback {
@@ -982,7 +1094,7 @@
 
 .ns-skill-file-chip {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   padding: 1px 6px;
   border-radius: var(--radius-xs);
   background-color: var(--bg-surface);

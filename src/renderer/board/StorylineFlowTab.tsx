@@ -32,6 +32,7 @@ import type {
   WorkspaceSnapshot
 } from "../../shared/types";
 import { useBoardStore } from "../stores/board-store";
+import { useWorkspaceStore } from "../stores/workspace-store";
 import {
   BOARD_PALETTE_COLORS,
   collectBookMdChoices,
@@ -55,6 +56,7 @@ export interface StorylineFlowTabProps {
   activeBook: BookContextInfo;
   activeRelPath: string | null;
   isPopout?: boolean;
+  isMaximized?: boolean;
 }
 
 const NODE_TYPES: NodeTypes = {
@@ -66,8 +68,10 @@ function StorylineFlowInner({
   snapshot,
   activeBook,
   activeRelPath,
-  isPopout = false
+  isPopout = false,
+  isMaximized = false
 }: StorylineFlowTabProps) {
+  const theme = useWorkspaceStore((s) => s.theme);
   const patchBoard = useBoardStore((s) => s.patchBoard);
   const { screenToFlowPosition } = useReactFlow();
 
@@ -320,7 +324,11 @@ function StorylineFlowInner({
             <span
               key={lane.id}
               className="ns-lane-chip"
-              style={{ borderColor: lane.color, color: lane.color }}
+              style={{
+                ["--lane" as string]: lane.color,
+                borderColor: lane.color,
+                color: "color-mix(in srgb, var(--lane) 65%, var(--text-primary))"
+              }}
             >
               <span className="ns-lane-dot" style={{ backgroundColor: lane.color }} />
               {lane.name}
@@ -352,6 +360,7 @@ function StorylineFlowInner({
         onDrop={handleDrop}
       >
         <ReactFlow
+          className={theme === "dark" ? "dark" : "light"}
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}
@@ -380,12 +389,27 @@ function StorylineFlowInner({
         >
           <Background variant={BackgroundVariant.Dots} gap={18} size={1.1} />
           <Controls showInteractive={false} />
-          <MiniMap zoomable pannable />
+          {(isMaximized || isPopout) && (
+            <MiniMap zoomable pannable style={{ width: 132, height: 88 }} />
+          )}
         </ReactFlow>
 
         {board.storylineBoard.cards.length === 0 && (
           <div className="ns-flow-empty-overlay">
-            双击空白处新建故事线卡片，或从左侧目录树拖拽 <code>.md</code> 文件到此生成绑定节点
+            <div className="ns-flow-empty-card">
+              <h4>开始编排故事线</h4>
+              <p>
+                双击空白处新建卡片，或从左侧目录树拖拽 <code>.md</code> 文件到此生成绑定节点
+              </p>
+              <button
+                type="button"
+                className="ns-btn ns-btn-compact ns-btn-primary"
+                onClick={() => createCardAt({ x: 80, y: 60 })}
+              >
+                <Plus size={13} />
+                <span>新增卡片</span>
+              </button>
+            </div>
           </div>
         )}
       </div>

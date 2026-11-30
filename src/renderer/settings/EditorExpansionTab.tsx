@@ -1,12 +1,19 @@
 import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
-import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import {
+  EDITOR_COMFORT_PRESETS,
+  useEditorPrefsStore,
+  type EditorComfortPreset
+} from "../stores/editor-prefs-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+
+const COMFORT_ORDER: readonly EditorComfortPreset[] = ["compact", "standard", "relaxed"];
 
 export function EditorExpansionTab() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
 
+  const editorComfort = useEditorPrefsStore((s) => s.editorComfort);
   const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
   const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
   const expansionQuickMode = useEditorPrefsStore((s) => s.expansionQuickMode);
@@ -15,6 +22,7 @@ export function EditorExpansionTab() {
   const dailyWordGoal = useEditorPrefsStore((s) => s.dailyWordGoal);
   const selectionQuickActions = useEditorPrefsStore((s) => s.selectionQuickActions);
 
+  const setEditorComfort = useEditorPrefsStore((s) => s.setEditorComfort);
   const setExpansionSyntax = useEditorPrefsStore((s) => s.setExpansionSyntax);
   const setExpansionQuickMode = useEditorPrefsStore((s) => s.setExpansionQuickMode);
   const setExpansionDefaultLength = useEditorPrefsStore((s) => s.setExpansionDefaultLength);
@@ -24,6 +32,36 @@ export function EditorExpansionTab() {
 
   return (
     <div className="ns-settings-pane">
+      <div className="ns-settings-form-card">
+        <div className="ns-settings-form-head">
+          <div>
+            <h4>稿纸排版舒适度</h4>
+            <p>调整中央稿纸的字号、行距、字距与最佳行宽（即时生效）。</p>
+          </div>
+        </div>
+        <div className="ns-length-chips" role="radiogroup" aria-label="稿纸排版舒适度">
+          {COMFORT_ORDER.map((preset) => {
+            const spec = EDITOR_COMFORT_PRESETS[preset];
+            return (
+              <button
+                key={preset}
+                type="button"
+                role="radio"
+                aria-checked={editorComfort === preset}
+                className={`ns-chip-btn ${editorComfort === preset ? "is-active" : ""}`}
+                onClick={() => setEditorComfort(preset)}
+                title={spec.desc}
+              >
+                <span>{spec.label}</span>
+                <span className="ns-muted-text" style={{ fontSize: 11 }}>
+                  ({spec.desc})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="ns-settings-form-card">
         <div className="ns-settings-form-head">
           <div>

@@ -39,6 +39,7 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -130,6 +131,11 @@ export function CommandPalette() {
     setSelectedIdx((idx) => (filtered.length === 0 ? 0 : Math.min(idx, filtered.length - 1)));
   }, [filtered.length]);
 
+  useEffect(() => {
+    if (!open) return;
+    itemRefs.current[selectedIdx]?.scrollIntoView({ block: "nearest" });
+  }, [open, selectedIdx, filtered.length]);
+
   if (!open) return null;
 
   const executeItem = (item: PaletteItem | undefined) => {
@@ -154,6 +160,9 @@ export function CommandPalette() {
     }
   };
 
+  const activeItem = filtered[selectedIdx];
+  const activeOptionId = activeItem ? `ns-palette-opt-${activeItem.id}` : undefined;
+
   return (
     <div
       className="ns-palette-backdrop"
@@ -170,6 +179,10 @@ export function CommandPalette() {
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-expanded={true}
+            aria-controls="ns-palette-listbox"
+            aria-activedescendant={activeOptionId}
             className="ns-palette-input"
             placeholder="输入文件名、路径或指令名称（↑/↓ 选择，Enter 打开）…"
             value={query}
@@ -182,7 +195,7 @@ export function CommandPalette() {
           <kbd className="ns-kbd-hint">Esc</kbd>
         </div>
 
-        <div className="ns-palette-list">
+        <div id="ns-palette-listbox" className="ns-palette-list" role="listbox" aria-label="匹配结果">
           {filtered.length === 0 ? (
             <div className="ns-palette-empty">未匹配到相关文件或指令</div>
           ) : (
@@ -192,7 +205,13 @@ export function CommandPalette() {
               return (
                 <button
                   key={item.id}
+                  id={`ns-palette-opt-${item.id}`}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
                   type="button"
+                  role="option"
+                  aria-selected={selected}
                   className={`ns-palette-item ${selected ? "is-selected" : ""}`}
                   onMouseEnter={() => setSelectedIdx(idx)}
                   onClick={() => executeItem(item)}

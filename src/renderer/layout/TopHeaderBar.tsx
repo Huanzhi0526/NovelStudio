@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
+  Check,
   Command,
   Download,
   FolderOpen,
@@ -18,15 +20,16 @@ import {
   Sun
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
+import { formatShortcut } from "../../shared/shortcut-label";
 import type { ThemeMode } from "../../shared/types";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openEntityGraphTab } from "./dockview-bridge";
 
-const THEME_ITEMS: ReadonlyArray<{ id: ThemeMode; label: string; icon: typeof Sun }> = [
-  { id: "light", label: "日间", icon: Sun },
-  { id: "sepia", label: "护眼", icon: Palette },
-  { id: "dark", label: "夜间", icon: Moon }
+const THEME_ITEMS: ReadonlyArray<{ id: ThemeMode; label: string; desc: string; icon: typeof Sun }> = [
+  { id: "light", label: "日间", desc: "温润纸墨", icon: Sun },
+  { id: "sepia", label: "护眼", desc: "护眼微黄", icon: Palette },
+  { id: "dark", label: "夜间", desc: "深夜墨韵", icon: Moon }
 ];
 
 export function TopHeaderBar() {
@@ -51,13 +54,41 @@ export function TopHeaderBar() {
   const setExportModalOpen = useWorkspaceStore((s) => s.setExportModalOpen);
   const openSettingsModal = useSettingsStore((s) => s.openModal);
 
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setThemeMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [themeMenuOpen]);
+
   const books = snapshot?.books ?? [];
+  const activeThemeItem = THEME_ITEMS.find((t) => t.id === theme) ?? THEME_ITEMS[0];
+  const ActiveThemeIcon = activeThemeItem.icon;
+  const cmdShortcut = formatShortcut("Mod+P");
+  const focusShortcutLabel = `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`;
 
   return (
     <header className="ns-topbar">
-      <div className="ns-topbar-group">
+      <div className="ns-topbar-group ns-topbar-left">
         <div className="ns-brand-badge">
-          <BookOpen size={15} style={{ color: "var(--accent-primary)" }} />
+          <BookOpen size={15} style={{ color: "var(--accent-primary)", flexShrink: 0 }} />
           <span className="ns-brand-name">{snapshot ? snapshot.workspaceName : APP_NAME}</span>
           {snapshot && (
             <span className="ns-mode-pill">
@@ -73,7 +104,7 @@ export function TopHeaderBar() {
           title="打开小说工作区或单书文件夹"
         >
           <FolderOpen size={13} />
-          <span>打开文件夹</span>
+          <span className="ns-btn-label">打开文件夹</span>
         </button>
 
         {snapshot && books.length > 0 && (
@@ -107,6 +138,23 @@ export function TopHeaderBar() {
         )}
       </div>
 
+      <div className="ns-topbar-center">
+        {snapshot && (
+          <button
+            type="button"
+            className="ns-cmd-trigger"
+            onClick={() => setCommandPaletteOpen(true)}
+            title={`打开命令与跳转面板 (${cmdShortcut})`}
+          >
+            <span className="ns-cmd-trigger-main">
+              <Command size={12} />
+              <span>搜索章节、设定或指令…</span>
+            </span>
+            <kbd>{cmdShortcut}</kbd>
+          </button>
+        )}
+      </div>
+
       <div className="ns-topbar-group">
         {snapshot && (
           <button
@@ -116,7 +164,7 @@ export function TopHeaderBar() {
             title="打开人物与设定关系图谱"
           >
             <Share2 size={13} />
-            <span>关系图谱</span>
+            <span className="ns-btn-label">关系图谱</span>
           </button>
         )}
 
@@ -128,7 +176,7 @@ export function TopHeaderBar() {
             title="顺序感知多格式导出（TXT / EPUB3 / DOCX）"
           >
             <Download size={13} />
-            <span>导出</span>
+            <span className="ns-btn-label">导出</span>
           </button>
         )}
 
@@ -139,40 +187,47 @@ export function TopHeaderBar() {
           title="打开本地参考书架（FTS5 + 外部只读挂载）"
         >
           <Library size={13} />
-          <span>参考书架</span>
+          <span className="ns-btn-label">参考书架</span>
         </button>
 
-        {snapshot && (
+        <div className="ns-theme-menu-wrap" ref={themeMenuRef}>
           <button
             type="button"
-            className="ns-cmd-trigger"
-            onClick={() => setCommandPaletteOpen(true)}
-            title="打开全局命令与文件跳转面板 (Ctrl+P)"
+            className={`ns-icon-btn ${themeMenuOpen ? "is-active" : ""}`}
+            aria-haspopup="menu"
+            aria-expanded={themeMenuOpen}
+            aria-label={`切换主题（当前：${activeThemeItem.desc}）`}
+            title={`主题：${activeThemeItem.desc}（点击切换）`}
+            onClick={() => setThemeMenuOpen((v) => !v)}
           >
-            <Command size={12} />
-            <span>跳转文件或指令…</span>
-            <kbd>Ctrl+P</kbd>
+            <ActiveThemeIcon size={15} />
           </button>
-        )}
 
-        <div className="ns-segmented" role="group" aria-label="主题切换">
-          {THEME_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = theme === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`ns-seg-btn ${active ? "is-active" : ""}`}
-                onClick={() => void setTheme(item.id)}
-                aria-pressed={active}
-                title={item.label}
-              >
-                <Icon size={12} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+          {themeMenuOpen && (
+            <div className="ns-theme-popover" role="menu" aria-label="选择界面主题">
+              {THEME_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = theme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    className={`ns-theme-option ${active ? "is-active" : ""}`}
+                    onClick={() => {
+                      void setTheme(item.id);
+                      setThemeMenuOpen(false);
+                    }}
+                  >
+                    <Icon size={13} />
+                    <span>{item.desc}</span>
+                    {active && <Check size={12} style={{ marginLeft: "auto" }} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="ns-divider-v" />
@@ -190,7 +245,7 @@ export function TopHeaderBar() {
             type="button"
             className={`ns-icon-btn ${bottomDrawerOpen && !focusMode ? "is-active" : ""}`}
             onClick={toggleBottomDrawer}
-            title="切换底部故事看板 (Alt+B)"
+            title={`切换底部故事看板 (${formatShortcut("Alt+B")})`}
           >
             <PanelBottom size={15} />
           </button>
@@ -206,7 +261,7 @@ export function TopHeaderBar() {
             type="button"
             className={`ns-icon-btn ${focusMode ? "is-active" : ""}`}
             onClick={toggleFocusMode}
-            title="专注模式 (F11 / Ctrl+Shift+Z)"
+            title={`专注模式 (${focusShortcutLabel})`}
           >
             {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
@@ -214,7 +269,7 @@ export function TopHeaderBar() {
             type="button"
             className="ns-icon-btn"
             onClick={() => void openSettingsModal("providers")}
-            title="打开模型、Harness 与设置中心"
+            title="打开创作设置中心"
             aria-label="打开设置中心"
           >
             <Settings size={15} />
