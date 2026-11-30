@@ -5,6 +5,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/workbench.css";
 import "./styles/editor.css";
+import "./styles/assistant-settings.css";
 import { App } from "./App";
 
 const rootEl = document.getElementById("root");

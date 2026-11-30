@@ -139,8 +139,11 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
   setExpansionSyntax(syntax: ExpansionTriggerSyntax, prefix?: string): void;
   setExpansionQuickMode(enabled: boolean): void;
   setExpansionDefaultLength(length: ExpansionTargetLength): void;
+  setAutoIncludeMaterials(enabled: boolean): void;
+  setDailyWordGoal(goal: number, bookId?: string | null, bookRoot?: string): Promise<void>;
   setLastLostDraft(draft: string | null): void;
   updateSelectionQuickAction(id: string, patch: Partial<SelectionQuickAction>): void;
+  syncFromAppSettings(expansionPrefs?: import("../../shared/types").ExpansionGlobalPreferences): void;
   clearBookCaches(): void;
 }
 
@@ -156,6 +159,19 @@ function persistFromState(s: EditorPrefsState): void {
     autoIncludeMaterials: s.autoIncludeMaterials,
     selectionQuickActions: s.selectionQuickActions
   });
+  const api = typeof window !== "undefined" ? window.novelApi : undefined;
+  if (api?.settings?.updateApp) {
+    void api.settings.updateApp({
+      expansionPrefs: {
+        syntax: s.expansionSyntax,
+        prefix: s.expansionPrefix,
+        quickMode: s.expansionQuickMode,
+        defaultLength: s.expansionDefaultLength,
+        autoIncludeMaterials: s.autoIncludeMaterials,
+        selectionQuickActions: s.selectionQuickActions
+      }
+    });
+  }
 }
 
 async function persistBookPrefs(
@@ -323,6 +339,35 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     });
   },
 
+  setAutoIncludeMaterials: (enabled) => {
+    set((s) => {
+      const next = { ...s, autoIncludeMaterials: enabled };
+      persistFromState(next);
+      return { autoIncludeMaterials: enabled };
+    });
+  },
+
+  setDailyWordGoal: async (goal, bookId, bookRoot) => {
+    const safeGoal = Math.max(100, Math.min(200_000, Math.round(goal)));
+    const cur = get();
+    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+      version: 1 as const,
+      dailyWordGoal: cur.dailyWordGoal,
+      firstLineIndent: cur.firstLineIndent,
+      entityHighlightEnabled: cur.entityHighlightEnabled,
+      typewriterMode: cur.typewriterMode
+    };
+    const updated: BookPreferences = { ...existing, dailyWordGoal: safeGoal };
+    set((s) => ({
+      dailyWordGoal: safeGoal,
+      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+    }));
+    await persistBookPrefs(bookId, bookRoot, updated);
+    if (bookId) {
+      await get().refreshWritingStats(bookId, bookRoot);
+    }
+  },
+
   setLastLostDraft: (draft) => set({ lastLostDraft: draft }),
 
   updateSelectionQuickAction: (id, patch) => {
@@ -331,6 +376,41 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
       const next = { ...s, selectionQuickActions: updated };
       persistFromState(next);
       return { selectionQuickActions: updated };
+    });
+  },
+
+  syncFromAppSettings: (ep) => {
+    if (!ep) return;
+    set((s) => {
+      const next: EditorPrefsState = {
+        ...s,
+        expansionSyntax: ep.syntax,
+        expansionPrefix: ep.prefix,
+        expansionQuickMode: ep.quickMode,
+        expansionDefaultLength: ep.defaultLength,
+        autoIncludeMaterials: ep.autoIncludeMaterials,
+        selectionQuickActions:
+          ep.selectionQuickActions && ep.selectionQuickActions.length === 4
+            ? ep.selectionQuickActions
+            : s.selectionQuickActions
+      };
+      savePersistedGlobalPrefs({
+        livePreview: next.livePreview,
+        expansionSyntax: next.expansionSyntax,
+        expansionPrefix: next.expansionPrefix,
+        expansionQuickMode: next.expansionQuickMode,
+        expansionDefaultLength: next.expansionDefaultLength,
+        autoIncludeMaterials: next.autoIncludeMaterials,
+        selectionQuickActions: next.selectionQuickActions
+      });
+      return {
+        expansionSyntax: next.expansionSyntax,
+        expansionPrefix: next.expansionPrefix,
+        expansionQuickMode: next.expansionQuickMode,
+        expansionDefaultLength: next.expansionDefaultLength,
+        autoIncludeMaterials: next.autoIncludeMaterials,
+        selectionQuickActions: next.selectionQuickActions
+      };
     });
   },
 

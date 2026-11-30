@@ -1,0 +1,125 @@
+import { useEffect } from "react";
+import { AlertCircle, Lock, MessageSquarePlus, Trash2, X } from "lucide-react";
+import type { BookContextInfo } from "../../shared/types";
+import { useAssistantDraftStore } from "../stores/assistant-draft-store";
+import { useAssistantStore } from "../stores/assistant-store";
+import { AssistantComposer } from "./AssistantComposer";
+import { MessageTimeline } from "./MessageTimeline";
+
+export interface AssistantWorkspaceProps {
+  activeBook: BookContextInfo | null;
+}
+
+export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
+  const runtime = useAssistantStore((s) => s.runtime);
+  const errorMessage = useAssistantStore((s) => s.errorMessage);
+  const syncBookScope = useAssistantStore((s) => s.syncBookScope);
+  const send = useAssistantStore((s) => s.send);
+  const stop = useAssistantStore((s) => s.stop);
+  const newThread = useAssistantStore((s) => s.newThread);
+  const selectThread = useAssistantStore((s) => s.selectThread);
+  const deleteThread = useAssistantStore((s) => s.deleteThread);
+  const respondPermission = useAssistantStore((s) => s.respondPermission);
+  const clearError = useAssistantStore((s) => s.clearError);
+  const setDraftPrompt = useAssistantDraftStore((s) => s.setDraftPrompt);
+
+  useEffect(() => {
+    void syncBookScope(
+      activeBook
+        ? { bookId: activeBook.id, bookRoot: activeBook.bookRoot, bookTitle: activeBook.title }
+        : { bookId: "__global__", bookRoot: null, bookTitle: "通用创作助手" }
+    );
+  }, [activeBook, syncBookScope]);
+
+  const handleSend = async (params: {
+    text: string;
+    mentions: string[];
+    attachments: Array<{ relPath: string; startLine: number; endLine: number; text: string }>;
+  }) => {
+    return send({
+      ...(activeBook
+        ? { bookId: activeBook.id, bookRoot: activeBook.bookRoot, bookTitle: activeBook.title }
+        : {}),
+      text: params.text,
+      mentions: params.mentions,
+      attachments: params.attachments
+    });
+  };
+
+  return (
+    <div className="ns-asst-workspace">
+      <div className="ns-asst-thread-bar">
+        <select
+          aria-label="切换助手对话线程"
+          className="ns-select-compact ns-asst-thread-select"
+          value={runtime?.activeThreadId ?? ""}
+          disabled={!runtime || runtime.busy}
+          onChange={(e) => void selectThread(e.target.value)}
+        >
+          {(runtime?.threads ?? []).map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.title} ({t.messageCount})
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          className="ns-icon-btn"
+          disabled={!runtime || runtime.busy}
+          onClick={() => void newThread()}
+          title="新建对话线程"
+        >
+          <MessageSquarePlus size={14} />
+        </button>
+
+        <button
+          type="button"
+          className="ns-icon-btn"
+          disabled={!runtime || runtime.busy || (runtime.threads.length <= 1 && runtime.activeThread.messages.length === 0)}
+          onClick={() => runtime && void deleteThread(runtime.activeThreadId)}
+          title="删除当前对话线程"
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
+
+      {runtime?.pendingScopeSync && (
+        <div className="ns-asst-freeze-banner">
+          <Lock size={12} />
+          <span>回复生成中，已冻结切书上下文以防止串书；完成后将自动同步到新作品。</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="ns-asst-error-banner" role="alert">
+          <AlertCircle size={13} />
+          <span className="ns-ellipsis" title={errorMessage}>
+            {errorMessage}
+          </span>
+          <button
+            type="button"
+            className="ns-icon-btn"
+            style={{ width: 20, height: 20 }}
+            onClick={clearError}
+            aria-label="关闭助手错误提示"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      {runtime ? (
+        <MessageTimeline
+          runtime={runtime}
+          onSelectStarterPrompt={(text) => setDraftPrompt(text)}
+          onRespondPermission={(id, optionId) => void respondPermission(id, optionId)}
+        />
+      ) : (
+        <div className="ns-sidebar-empty">正在初始化创作助手…</div>
+      )}
+
+      <AssistantComposer runtime={runtime} onSend={handleSend} onStop={stop} />
+    </div>
+  );
+}

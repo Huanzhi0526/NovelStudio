@@ -1,18 +1,31 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type {
+  ActiveHarnessConfig,
   AppInfo,
   AppSettings,
+  AssistantBookScopePayload,
+  AssistantRuntimeState,
+  AssistantSendPayload,
+  AssistantStreamEvent,
   BookContextInfo,
   BookIndexData,
   BookPreferences,
   BookWritingStats,
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
+  ExpansionStreamEvent,
+  HarnessId,
   IpcResult,
   NormalizeChaptersResult,
+  ProviderPresetId,
+  ProviderProfileState,
+  ProviderSavePayload,
+  ProviderTestResult,
   ReadWorkspaceFileResult,
   RenameWorkspaceEntryResult,
   ResolvedMaterial,
+  SkillPackageInfo,
+  SkillsOverviewState,
   ThemeMode,
   WorkspaceChangeEvent,
   WorkspaceSearchMatch,
@@ -88,11 +101,76 @@ export interface NovelBridgeApi {
     generate(payload: ExpansionGenerateRequest): Promise<IpcResult<ExpansionGenerateResponse>>;
     cancel(requestId: string): Promise<IpcResult<{ cancelled: boolean }>>;
   };
+  settings: {
+    getApp(): Promise<IpcResult<AppSettings>>;
+    updateApp(patch: Partial<AppSettings>): Promise<IpcResult<AppSettings>>;
+    getProviders(): Promise<IpcResult<ProviderProfileState[]>>;
+    saveProvider(payload: ProviderSavePayload): Promise<IpcResult<ProviderProfileState[]>>;
+    testProvider(payload: {
+      providerId: ProviderPresetId;
+      apiKey?: string;
+      baseUrl?: string;
+      model?: string;
+    }): Promise<IpcResult<ProviderTestResult>>;
+    getHarnesses(): Promise<IpcResult<ActiveHarnessConfig>>;
+    refreshHarnesses(): Promise<IpcResult<ActiveHarnessConfig>>;
+    setActiveHarness(harnessId: HarnessId): Promise<IpcResult<ActiveHarnessConfig>>;
+  };
+  skills: {
+    list(bookKey?: string): Promise<IpcResult<SkillsOverviewState>>;
+    importFolder(
+      bookKey?: string
+    ): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>>;
+    importZip(
+      bookKey?: string
+    ): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>>;
+    delete(payload: { skillId: string; bookKey?: string }): Promise<IpcResult<SkillsOverviewState>>;
+    setGlobalEnabled(payload: {
+      skillId: string;
+      enabled: boolean;
+      bookKey?: string;
+    }): Promise<IpcResult<SkillsOverviewState>>;
+    setBookEnabled(payload: {
+      bookKey: string;
+      skillId: string;
+      enabled: boolean | null;
+    }): Promise<IpcResult<SkillsOverviewState>>;
+    openFolder(): Promise<IpcResult<{ path: string }>>;
+  };
+  assistant: {
+    getState(scope?: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>>;
+    setBookScope(scope: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>>;
+    send(payload: AssistantSendPayload): Promise<IpcResult<AssistantRuntimeState>>;
+    stop(scope?: AssistantBookScopePayload): Promise<IpcResult<{ stopped: boolean }>>;
+    newThread(
+      payload?: AssistantBookScopePayload & { title?: string }
+    ): Promise<IpcResult<AssistantRuntimeState>>;
+    selectThread(
+      payload: AssistantBookScopePayload & { threadId: string }
+    ): Promise<IpcResult<AssistantRuntimeState>>;
+    renameThread(
+      payload: AssistantBookScopePayload & { threadId: string; title: string }
+    ): Promise<IpcResult<AssistantRuntimeState>>;
+    deleteThread(
+      payload: AssistantBookScopePayload & { threadId: string }
+    ): Promise<IpcResult<AssistantRuntimeState>>;
+    countLaterChanges(
+      payload: AssistantBookScopePayload & { changeId: string }
+    ): Promise<IpcResult<{ count: number }>>;
+    undoCheckpoint(
+      payload: AssistantBookScopePayload & { changeId: string; includeLater: boolean }
+    ): Promise<IpcResult<AssistantRuntimeState>>;
+    respondPermission(
+      payload: AssistantBookScopePayload & { id: string; optionId: string }
+    ): Promise<IpcResult<{ ok: boolean }>>;
+  };
   window: {
     openPopout(payload: { relPath: string; title?: string }): Promise<IpcResult<{ windowId: number }>>;
   };
   onWorkspaceChanged(listener: (events: WorkspaceChangeEvent[]) => void): () => void;
   onThemeChanged(listener: (theme: ThemeMode) => void): () => void;
+  onAssistantEvent(listener: (event: AssistantStreamEvent) => void): () => void;
+  onExpansionChunk(listener: (event: ExpansionStreamEvent) => void): () => void;
 }
 
 const novelApi: NovelBridgeApi = {
@@ -133,6 +211,38 @@ const novelApi: NovelBridgeApi = {
     generate: (payload) => ipcRenderer.invoke("expansion:generate", payload),
     cancel: (requestId) => ipcRenderer.invoke("expansion:cancel", requestId)
   },
+  settings: {
+    getApp: () => ipcRenderer.invoke("settings:getApp"),
+    updateApp: (patch) => ipcRenderer.invoke("settings:updateApp", patch),
+    getProviders: () => ipcRenderer.invoke("settings:getProviders"),
+    saveProvider: (payload) => ipcRenderer.invoke("settings:saveProvider", payload),
+    testProvider: (payload) => ipcRenderer.invoke("settings:testProvider", payload),
+    getHarnesses: () => ipcRenderer.invoke("settings:getHarnesses"),
+    refreshHarnesses: () => ipcRenderer.invoke("settings:refreshHarnesses"),
+    setActiveHarness: (harnessId) => ipcRenderer.invoke("settings:setActiveHarness", harnessId)
+  },
+  skills: {
+    list: (bookKey) => ipcRenderer.invoke("skills:list", bookKey),
+    importFolder: (bookKey) => ipcRenderer.invoke("skills:importFolder", bookKey),
+    importZip: (bookKey) => ipcRenderer.invoke("skills:importZip", bookKey),
+    delete: (payload) => ipcRenderer.invoke("skills:delete", payload),
+    setGlobalEnabled: (payload) => ipcRenderer.invoke("skills:setGlobalEnabled", payload),
+    setBookEnabled: (payload) => ipcRenderer.invoke("skills:setBookEnabled", payload),
+    openFolder: () => ipcRenderer.invoke("skills:openFolder")
+  },
+  assistant: {
+    getState: (scope) => ipcRenderer.invoke("assistant:getState", scope),
+    setBookScope: (scope) => ipcRenderer.invoke("assistant:setBookScope", scope),
+    send: (payload) => ipcRenderer.invoke("assistant:send", payload),
+    stop: (scope) => ipcRenderer.invoke("assistant:stop", scope),
+    newThread: (payload) => ipcRenderer.invoke("assistant:newThread", payload),
+    selectThread: (payload) => ipcRenderer.invoke("assistant:selectThread", payload),
+    renameThread: (payload) => ipcRenderer.invoke("assistant:renameThread", payload),
+    deleteThread: (payload) => ipcRenderer.invoke("assistant:deleteThread", payload),
+    countLaterChanges: (payload) => ipcRenderer.invoke("assistant:countLaterChanges", payload),
+    undoCheckpoint: (payload) => ipcRenderer.invoke("assistant:undoCheckpoint", payload),
+    respondPermission: (payload) => ipcRenderer.invoke("assistant:respondPermission", payload)
+  },
   window: {
     openPopout: (payload) => ipcRenderer.invoke("window:openPopout", payload)
   },
@@ -152,6 +262,24 @@ const novelApi: NovelBridgeApi = {
     ipcRenderer.on("workspace:themeChanged", handler);
     return () => {
       ipcRenderer.removeListener("workspace:themeChanged", handler);
+    };
+  },
+  onAssistantEvent: (listener) => {
+    const handler = (_event: IpcRendererEvent, event: AssistantStreamEvent) => {
+      listener(event);
+    };
+    ipcRenderer.on("assistant:event", handler);
+    return () => {
+      ipcRenderer.removeListener("assistant:event", handler);
+    };
+  },
+  onExpansionChunk: (listener) => {
+    const handler = (_event: IpcRendererEvent, event: ExpansionStreamEvent) => {
+      listener(event);
+    };
+    ipcRenderer.on("expansion:chunk", handler);
+    return () => {
+      ipcRenderer.removeListener("expansion:chunk", handler);
     };
   }
 };

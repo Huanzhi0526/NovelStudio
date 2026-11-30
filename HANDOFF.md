@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0、Milestone 1、Milestone 2（CodeMirror 6 小说增强编辑器与 `Alt+E` 非破坏性原位扩写）
-- **下一步**：Milestone 3（内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手）
+- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3（多通道 Agent Harness、十大平台一键填 Key 向导与右侧创作助手）
+- **下一步**：Milestone 4（底部图形化故事看板、`Alt+B` 三视图、JSON Canvas 1.0 `.canvas` 白板与轻量人物设定关系图谱）
 
 ## 已完成里程碑记录
 
@@ -35,10 +35,17 @@
 - **主控边界修复**：为 `editor-ipc.ts` 补齐 `vault` 模式未选定作品时的 `NO_BOOK_SELECTED` 防御；统一底部状态栏字数统计遵循当前扩写语法/前缀设置；为 `NovelEditorPane` 外部磁盘同步 dispatch 添加 `externalSyncAnnotation` + `addToHistory: false`，避免外部重载误标脏状态或污染撤销栈。
 - **验证结果**：`check-licenses`（212 包 0 违规）、`typecheck`（0 errors）、`vitest`（10 套件 43 用例全绿）、`electron-vite build` 全通过。
 
+### Milestone 3（2026-11-30）
+- **MIT 内置引擎拉取与隔离配置**：新增 `scripts/fetch-opencode.mjs` 支持三端 6 架构自动拉取/解压 `anomalyco/opencode`（MIT）与 SHA256 校验；`HarnessRegistry` 支持内置 `opencode` + 本机 `opencode`/`gemini`/`claude`/`codex`/`agy` 跨平台探测及 `<userData>/opencode-config/opencode.json` 隔离生成（密钥与 MCP Token 全程走 `{env:...}` 占位符，绝不明文落盘）。
+- **十大平台配模向导与双模流式扩写**：落地 `provider-presets.ts`（DeepSeek/Kimi/硅基流动/通义千问/智谱/OpenRouter/OpenAI/Anthropic/Gemini/Ollama，API Key 加密存入 `SecretVault`），`DirectExpansionEngine`（OpenAI + Anthropic SSE 实时流式扩写、首尾重复裁剪、取消及无 Key 时自动回退本机 ACP CLI），前端 `useInlineExpansion` 已接入 `onExpansionChunk` 实时上屏。
+- **16 工具受控 HTTP MCP Server、开放 Skills 与模块化右侧助手**：实现本地回环 Bearer 鉴权 MCP Server 暴露 16 工具（严守 `正文/` 禁写红线、`board_write`/`board_patch` 校验与快照）、滚动 60 条 Checkpoint + 严格逆序批量撤回、基于 `jszip` 的中立 `SKILL.md` 容器（文件夹/`.zip` 导入、按书启停、`realpathSync` 只读零弹窗放行）、以及模块化右侧助手（`/` 斜杠菜单、`@` 文件补全、`Alt+L` 胶囊、折叠工具轨迹、中文 `charDiff` 审阅卡、忙时切书冻结与设置中心弹窗）。
+- **主控边界修复**：为隔离 `opencode.json` 的远程 HTTP MCP 补齐 `oauth: false`；`claude`/`codex` 优先探测 `claude-agent-acp`/`codex-acp` 适配器；放宽 `evaluateAcpPermission` MCP 工具名前缀匹配；支持 RFC1918 局域网 Ollama `http://` 地址；设置变更时自动重置空闲 ACP 会话并刷新前端快照；优化 `web_search` RSS CDATA/实体清洗。
+- **验证结果**：`check-licenses`（225 包 0 违规）、`typecheck`（0 errors）、`vitest`（13 套件 51 用例全绿）、`electron-vite build` 全通过。
+
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
 - [x] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
-- [ ] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
+- [x] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
 - [ ] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱
 - [ ] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
 - [ ] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布

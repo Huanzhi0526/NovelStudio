@@ -5,6 +5,7 @@ import type {
   BookWritingStats,
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
+  ExpansionStreamEvent,
   IpcResult,
   ResolvedMaterial
 } from "../../shared/types";
@@ -28,6 +29,7 @@ import {
 export interface EditorIpcDeps {
   getActiveRoot: () => string | null;
   statsDir: string;
+  broadcastExpansionChunk?: (event: ExpansionStreamEvent) => void;
 }
 
 interface BookScopePayload {
@@ -190,7 +192,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
   ipcMain.handle(
     "expansion:generate",
     (_event, payload: ExpansionGenerateRequest): Promise<IpcResult<ExpansionGenerateResponse>> =>
-      wrapIpc(() => runExpansionGeneration(payload))
+      wrapIpc(() => runExpansionGeneration(payload, deps.broadcastExpansionChunk))
   );
 
   ipcMain.handle(

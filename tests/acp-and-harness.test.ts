@@ -1,0 +1,199 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AcpClient } from "../src/main/agent/acp-client";
+import { HarnessRegistry } from "../src/main/agent/harness-registry";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("ACP Client & Cross-Platform Harness Registry", () => {
+  it("completes ACP handshake, streaming text/thought/tool updates, permission routing, and cancellation", async () => {
+    const dir = makeTempDir("ns-m3-acp-");
+    const mockScript = join(dir, "mock-acp.mjs");
+    writeFileSync(
+      mockScript,
+      `
+import { createInterface } from "node:readline";
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+let activeCancel = false;
+
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  } else if (msg.method === "session/new") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-1" } });
+  } else if (msg.method === "session/cancel") {
+    activeCancel = true;
+  } else if (msg.method === "session/prompt") {
+    const text = msg.params?.prompt?.[0]?.text || "";
+    if (text.includes("SLOW_TURN")) {
+      activeCancel = false;
+      const timer = setInterval(() => {
+        if (activeCancel) {
+          clearInterval(timer);
+          send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "cancelled" } });
+        }
+      }, 20);
+      return;
+    }
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "sess-1", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "思考中..." } } }
+    });
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "sess-1", update: { sessionUpdate: "tool_call", toolCallId: "tc-1", title: "读取设定", kind: "read", status: "in_progress" } }
+    });
+    send({
+      jsonrpc: "2.0",
+      id: 9001,
+      method: "session/request_permission",
+      params: {
+        sessionId: "sess-1",
+        toolCall: { toolCallId: "tc-1", name: "book_read_file", kind: "read" },
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }]
+      }
+    });
+    // Wait briefly then inspect permission reply via global listener
+    process._pendingPromptId = msg.id;
+  } else if (!msg.method && msg.id === 9001) {
+    const promptId = process._pendingPromptId;
+    const outcome = msg.result?.outcome?.outcome;
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "sess-1", update: { sessionUpdate: "tool_call_update", toolCallId: "tc-1", title: "读取设定", status: outcome === "selected" ? "completed" : "failed" } }
+    });
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "sess-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "结果:" + outcome } } }
+    });
+    send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
+  }
+});
+`,
+      "utf8"
+    );
+
+    const updates: string[] = [];
+    let allowPermission = true;
+
+    const client = new AcpClient({
+      command: process.execPath,
+      args: [mockScript],
+      cwd: join(dir, "cwd"),
+      onUpdate: (_sid, upd) => {
+        if (upd.sessionUpdate) updates.push(upd.sessionUpdate);
+      },
+      onPermissionRequest: async (params) => {
+        const opt = allowPermission
+          ? params.options?.find((o) => o.kind === "allow_once")
+          : params.options?.find((o) => o.kind === "reject_once");
+        return opt ? { outcome: "selected", optionId: opt.optionId } : { outcome: "cancelled" };
+      }
+    });
+
+    try {
+      await client.initialize();
+      expect(client.capabilities.loadSession).toBe(true);
+      const { sessionId } = await client.newSession({});
+      expect(sessionId).toBe("sess-1");
+
+      const res1 = await client.prompt(sessionId, "Hello");
+      expect(res1.thought).toBe("思考中...");
+      expect(res1.text).toBe("结果:selected");
+      expect(updates).toContain("agent_thought_chunk");
+      expect(updates).toContain("tool_call");
+      expect(updates).toContain("tool_call_update");
+      expect(updates).toContain("agent_message_chunk");
+
+      allowPermission = false;
+      const res2 = await client.prompt(sessionId, "Hello again");
+      expect(res2.text).toBe("结果:selected");
+
+      // Test AbortSignal cancellation on slow turn
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 50);
+      await expect(client.prompt(sessionId, "SLOW_TURN", { signal: ac.signal })).rejects.toThrow();
+    } finally {
+      await client.close();
+      expect(client.isRunning).toBe(false);
+    }
+  });
+
+  it("generates isolated opencode.json with env placeholders and probes PATH + bundled binaries", () => {
+    const dir = makeTempDir("ns-m3-harness-");
+    const userDataDir = join(dir, "userData");
+    const bundledDir = join(dir, "bundled");
+    const pathBinDir = join(dir, "path-bin");
+    mkdirSync(bundledDir, { recursive: true });
+    mkdirSync(pathBinDir, { recursive: true });
+
+    const makeExec = (folder: string, name: string) => {
+      const file = join(folder, process.platform === "win32" ? `${name}.cmd` : name);
+      writeFileSync(file, "#!/bin/sh\necho ok\n", "utf8");
+      if (process.platform !== "win32") chmodSync(file, 0o755);
+      return file;
+    };
+
+    const bundledOpencode = makeExec(bundledDir, "opencode");
+    const geminiBin = makeExec(pathBinDir, "gemini");
+    const claudeBin = makeExec(pathBinDir, "claude");
+    const codexBin = makeExec(pathBinDir, "codex");
+    const agyBin = makeExec(pathBinDir, "agy");
+
+    const registry = new HarnessRegistry({
+      userDataDir,
+      bundledBinDir: bundledDir,
+      env: { PATH: pathBinDir, HOME: dir }
+    });
+
+    const detected = registry.detectAll(true);
+    expect(detected.find((d) => d.id === "opencode-bundled")?.commandPath).toBe(bundledOpencode);
+    expect(detected.find((d) => d.id === "gemini")?.commandPath).toBe(geminiBin);
+    expect(detected.find((d) => d.id === "claude")?.commandPath).toBe(claudeBin);
+    expect(detected.find((d) => d.id === "codex")?.commandPath).toBe(codexBin);
+    expect(detected.find((d) => d.id === "agy")?.commandPath).toBe(agyBin);
+
+    const isolated = registry.writeIsolatedOpencodeConfig({
+      providerId: "deepseek",
+      protocol: "openai",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      hasApiKey: true,
+      apiKey: "sk-super-secret-plaintext",
+      mcpUrl: "http://127.0.0.1:45678",
+      mcpToken: "secret-mcp-token"
+    });
+
+    expect(existsSync(isolated.configPath)).toBe(true);
+    const configRaw = readFileSync(isolated.configPath, "utf8");
+    expect(configRaw).toContain("{env:NOVEL_STUDIO_PROVIDER_KEY}");
+    expect(configRaw).toContain("{env:NOVEL_STUDIO_MCP_TOKEN}");
+    expect(configRaw).not.toContain("sk-super-secret-plaintext");
+    expect(configRaw).not.toContain("secret-mcp-token");
+    expect(isolated.envVars.OPENCODE_CONFIG_DIR).toBe(isolated.configDir);
+    expect(isolated.envVars.NOVEL_STUDIO_PROVIDER_KEY).toBe("sk-super-secret-plaintext");
+    expect(isolated.envVars.NOVEL_STUDIO_MCP_TOKEN).toBe("secret-mcp-token");
+  });
+});

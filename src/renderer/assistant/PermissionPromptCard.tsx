@@ -1,0 +1,46 @@
+import { ShieldAlert } from "lucide-react";
+import type { AssistantPermissionPrompt } from "../../shared/types";
+
+export interface PermissionPromptCardProps {
+  prompt: AssistantPermissionPrompt;
+  onRespond: (id: string, optionId: string) => void;
+}
+
+export function PermissionPromptCard({ prompt, onRespond }: PermissionPromptCardProps) {
+  const allowOption =
+    prompt.options.find((o) => o.kind === "allow_once") ??
+    prompt.options.find((o) => o.kind.startsWith("allow")) ??
+    prompt.options[0];
+  const rejectOption =
+    prompt.options.find((o) => o.kind === "reject_once") ??
+    prompt.options.find((o) => o.kind.startsWith("reject"));
+
+  return (
+    <div className="ns-asst-perm-card" role="alertdialog" aria-label="Agent 权限确认">
+      <div className="ns-asst-perm-header">
+        <ShieldAlert size={14} style={{ color: "var(--color-warning)" }} />
+        <span>工具权限请求：{prompt.title}</span>
+      </div>
+      {prompt.targetPath && <div className="ns-asst-perm-path">目标路径：{prompt.targetPath}</div>}
+      {prompt.inputPreview && <pre className="ns-asst-perm-preview">{prompt.inputPreview}</pre>}
+      <div className="ns-asst-perm-actions">
+        {allowOption && (
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact ns-btn-primary"
+            onClick={() => onRespond(prompt.id, allowOption.optionId)}
+          >
+            允许一次
+          </button>
+        )}
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact"
+          onClick={() => onRespond(prompt.id, rejectOption?.optionId ?? "")}
+        >
+          拒绝
+        </button>
+      </div>
+    </div>
+  );
+}

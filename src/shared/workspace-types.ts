@@ -1,3 +1,9 @@
+import type {
+  ExpansionGlobalPreferences,
+  HarnessId,
+  ProviderCustomConfig,
+  ProviderPresetId
+} from "./agent-types";
 import type { BookContextInfo, ThemeMode, WorkspaceMode } from "./types";
 
 export interface FileTreeNode {
@@ -47,6 +53,11 @@ export interface AppSettings {
   theme: ThemeMode;
   lastWorkspacePath: string | null;
   recentWorkspaces: RecentWorkspaceEntry[];
+  activeProviderId: ProviderPresetId;
+  providerConfigs: Partial<Record<ProviderPresetId, ProviderCustomConfig>>;
+  activeHarnessId: HarnessId;
+  webSearchEnabled: boolean;
+  expansionPrefs?: ExpansionGlobalPreferences;
 }
 
 export interface ReadWorkspaceFileResult {

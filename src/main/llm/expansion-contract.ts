@@ -1,6 +1,7 @@
 import type {
   ExpansionGenerateRequest,
-  ExpansionGenerateResponse
+  ExpansionGenerateResponse,
+  ExpansionStreamEvent
 } from "../../shared/types";
 
 export class ExpansionContractError extends Error {
@@ -13,9 +14,12 @@ export class ExpansionContractError extends Error {
   }
 }
 
+export type ExpansionChunkCallback = (event: ExpansionStreamEvent) => void;
+
 export type ExpansionEngineHandler = (
   request: ExpansionGenerateRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onChunk?: ExpansionChunkCallback
 ) => Promise<ExpansionGenerateResponse>;
 
 let registeredEngine: ExpansionEngineHandler | null = null;
@@ -33,12 +37,13 @@ export function getRegisteredExpansionEngine(): ExpansionEngineHandler | null {
 }
 
 export async function runExpansionGeneration(
-  request: ExpansionGenerateRequest
+  request: ExpansionGenerateRequest,
+  onChunk?: ExpansionChunkCallback
 ): Promise<ExpansionGenerateResponse> {
   if (!registeredEngine) {
     throw new ExpansionContractError(
       "EXPAND_NOT_CONFIGURED",
-      "尚未配置 AI 扩写模型，请先在 Milestone 3 配模向导中配置模型或 API Key。"
+      "尚未配置 AI 扩写模型，请先在设置中心配置平台 API Key 或本机 CLI。"
     );
   }
 
@@ -56,7 +61,7 @@ export async function runExpansionGeneration(
   activeControllers.set(requestId, controller);
 
   try {
-    const result = await registeredEngine(request, controller.signal);
+    const result = await registeredEngine(request, controller.signal, onChunk);
     if (controller.signal.aborted) {
       throw new ExpansionContractError("CANCELLED", "扩写请求已取消");
     }

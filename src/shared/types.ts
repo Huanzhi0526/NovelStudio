@@ -225,3 +225,34 @@ export type {
   SelectionAttachment,
   SelectionQuickAction
 } from "./editor-types";
+
+export type {
+  ActiveHarnessConfig,
+  AssistantAttachmentRef,
+  AssistantBookScopePayload,
+  AssistantCheckpoint,
+  AssistantFileChange,
+  AssistantMessage,
+  AssistantPermissionOption,
+  AssistantPermissionPrompt,
+  AssistantRuntimeState,
+  AssistantSendPayload,
+  AssistantStreamEvent,
+  AssistantThreadDetail,
+  AssistantThreadSummary,
+  AssistantToolStep,
+  ExpansionGlobalPreferences,
+  ExpansionStreamEvent,
+  HarnessDetectionInfo,
+  HarnessId,
+  ProviderCustomConfig,
+  ProviderPreset,
+  ProviderPresetId,
+  ProviderProfileState,
+  ProviderProtocol,
+  ProviderSavePayload,
+  ProviderTestResult,
+  ResolvedHarnessId,
+  SkillPackageInfo,
+  SkillsOverviewState
+} from "./agent-types";

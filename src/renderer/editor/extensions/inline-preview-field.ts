@@ -70,7 +70,9 @@ export class InlineExpansionWidget extends WidgetType {
 
   override eq(other: WidgetType): boolean {
     if (!(other instanceof InlineExpansionWidget) || other.status !== this.status) return false;
-    if (this.status === "generating") return other.promptPreview === this.promptPreview;
+    if (this.status === "generating") {
+      return other.promptPreview === this.promptPreview && other.draftText === this.draftText;
+    }
     if (this.status === "editing") return true;
     return other.draftText === this.draftText;
   }
@@ -83,6 +85,17 @@ export class InlineExpansionWidget extends WidgetType {
     const callbacks = viewCallbacks.get(view);
 
     if (this.status === "generating") {
+      if (this.draftText) {
+        const wrap = document.createElement("span");
+        wrap.className = "ns-inline-preview-prose is-streaming";
+        wrap.setAttribute("role", "status");
+        wrap.textContent = this.draftText;
+        const cursor = document.createElement("span");
+        cursor.className = "ns-spinner-xs";
+        cursor.style.marginLeft = "6px";
+        wrap.appendChild(cursor);
+        return wrap;
+      }
       const span = document.createElement("span");
       span.className = "ns-inline-generating";
       span.setAttribute("role", "status");

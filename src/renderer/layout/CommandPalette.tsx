@@ -11,19 +11,23 @@ import {
   FolderOpen,
   LayoutGrid,
   Maximize2,
+  MessageSquarePlus,
   Moon,
   Palette,
   PanelLeft,
   PanelRight,
   Pilcrow,
   Search,
+  Settings,
   Sparkles,
   Sun
 } from "lucide-react";
+import { useAssistantStore } from "../stores/assistant-store";
 import {
   getActiveEditorHandlers,
   useEditorPrefsStore
 } from "../stores/editor-prefs-store";
+import { useSettingsStore } from "../stores/settings-store";
 import { flattenWorkspaceFiles, useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
 
@@ -75,6 +79,8 @@ export function CommandPalette() {
   const toggleEntityHighlight = useEditorPrefsStore((s) => s.toggleEntityHighlight);
   const toggleTypewriterMode = useEditorPrefsStore((s) => s.toggleTypewriterMode);
   const lastLostDraft = useEditorPrefsStore((s) => s.lastLostDraft);
+  const openSettingsModal = useSettingsStore((s) => s.openModal);
+  const newAssistantThread = useAssistantStore((s) => s.newThread);
 
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -261,6 +267,27 @@ export function CommandPalette() {
         run: () => toggleRightSidebar()
       },
       {
+        id: "act:open-settings",
+        kind: "action",
+        title: "打开模型、Harness 与设置中心",
+        subtitle: "配置十大平台 API Key、本机 CLI、Skills 技能包与扩写规则",
+        icon: Settings,
+        run: () => openSettingsModal("providers")
+      },
+      {
+        id: "act:new-assistant-thread",
+        kind: "action",
+        title: "新建 AI 创作助手对话",
+        subtitle: "为当前作品开启一条新的助手对话线程",
+        icon: MessageSquarePlus,
+        run: async () => {
+          if (!useWorkspaceStore.getState().rightSidebarOpen) {
+            toggleRightSidebar();
+          }
+          await newAssistantThread();
+        }
+      },
+      {
         id: "act:theme-light",
         kind: "action",
         title: "切换主题：温润纸墨（日间）",
@@ -315,7 +342,9 @@ export function CommandPalette() {
     toggleLivePreview,
     toggleFirstLineIndent,
     toggleEntityHighlight,
-    toggleTypewriterMode
+    toggleTypewriterMode,
+    openSettingsModal,
+    newAssistantThread
   ]);
 
   const filtered = useMemo(() => {

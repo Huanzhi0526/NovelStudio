@@ -1,0 +1,339 @@
+import { existsSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import type {
+  BoardPatchOp,
+  BookVisualBoard,
+  FileWriteSnapshot
+} from "../../shared/types";
+import { isStrictlyInside } from "../book/book-sandbox-fs";
+import type { VaultBookAdapter } from "../book/vault-book-adapter";
+import {
+  BOOK_MCP_TOOL_NAMES,
+  BOOK_MCP_TOOLS,
+  getToolDisplayMeta,
+  toAnthropicTools,
+  toOpenAiTools,
+  type McpToolSpec
+} from "./mcp-tool-schemas";
+
+export {
+  BOOK_MCP_TOOL_NAMES,
+  BOOK_MCP_TOOLS,
+  getToolDisplayMeta,
+  toAnthropicTools,
+  toOpenAiTools,
+  type McpToolSpec
+};
+
+export interface ReferenceProvider {
+  search(args: {
+    query: string;
+    mode?: string;
+    workIds?: string[];
+    categories?: string[];
+  }): Promise<unknown> | unknown;
+  getResult(args: { jobId: string }): Promise<unknown> | unknown;
+  getCard(args: { workId?: string; cardId: string }): Promise<unknown> | unknown;
+  readRange(args: {
+    workId?: string;
+    volumeId: string;
+    revisionId?: string;
+    start?: string;
+    end?: string;
+  }): Promise<unknown> | unknown;
+}
+
+export interface ToolExecutionContext {
+  adapter: VaultBookAdapter | null;
+  referenceProvider?: ReferenceProvider | null;
+  isWebSearchEnabled?: () => boolean;
+  onWriteSnapshot?: (snapshot: FileWriteSnapshot, summary: string) => { changeId: string };
+}
+
+function collectBoardLinkedWarnings(adapter: VaultBookAdapter, board: BookVisualBoard): string[] {
+  const relPaths = new Set<string>();
+  for (const card of board.storylineBoard.cards) {
+    if (card.linkedRelPath) relPaths.add(card.linkedRelPath);
+  }
+  for (const series of board.curveChart.series) {
+    for (const pt of series.points) {
+      if (pt.linkedRelPath) relPaths.add(pt.linkedRelPath);
+    }
+  }
+  for (const node of board.outlineTree.nodes) {
+    if (node.linkedRelPath) relPaths.add(node.linkedRelPath);
+  }
+
+  const warnings: string[] = [];
+  for (const rel of relPaths) {
+    const clean = rel.replace(/\\/g, "/").trim();
+    if (!clean || clean.includes("..")) {
+      warnings.push(`linkedRelPath 格式不合法: ${rel}`);
+      continue;
+    }
+    const candidate = resolve(adapter.bookRoot, ...clean.split("/").filter(Boolean));
+    if (!existsSync(candidate)) {
+      warnings.push(`linkedRelPath 指向的文件暂不存在: ${clean}`);
+      continue;
+    }
+    try {
+      const real = realpathSync(candidate);
+      if (!isStrictlyInside(adapter.bookRoot, real)) {
+        warnings.push(`linkedRelPath 越界: ${clean}`);
+      }
+    } catch {
+      warnings.push(`linkedRelPath 无法解析: ${clean}`);
+    }
+  }
+  return warnings;
+}
+
+function emptyReferenceNotice(toolName: string): Record<string, unknown> {
+  return {
+    available: false,
+    tool: toolName,
+    hits: [],
+    message:
+      "当前尚未导入本地参考书架资料（Milestone 5 将接入参考书架 FTS5 全文检索；当前可正常使用本书设定、看板及联网搜索工具）。"
+  };
+}
+
+export async function executeBookMcpTool(
+  ctx: ToolExecutionContext,
+  name: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<unknown> {
+  signal?.throwIfAborted();
+  const requireAdapter = (): VaultBookAdapter => {
+    if (!ctx.adapter) {
+      throw new Error("当前未绑定具体作品目录，请先在工作区打开或选择一本小说。");
+    }
+    return ctx.adapter;
+  };
+
+  switch (name) {
+    case "book_list_files":
+      return requireAdapter().listWorkspaceFiles();
+
+    case "book_read_file":
+      return requireAdapter().readBookFile(String(args.path ?? ""));
+
+    case "book_write_file": {
+      const adapter = requireAdapter();
+      const diff = adapter.writeMaterialFile(String(args.path ?? ""), String(args.content ?? ""));
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : `${diff.existedBefore ? "更新" : "新建"} ${diff.relPath}`;
+      const recorded = ctx.onWriteSnapshot?.(diff, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: diff.relPath,
+        existedBefore: diff.existedBefore,
+        addedLines: diff.addedLines,
+        removedLines: diff.removedLines
+      };
+    }
+
+    case "book_patch_file": {
+      const adapter = requireAdapter();
+      const diff = adapter.patchMaterialFile(
+        String(args.path ?? ""),
+        String(args.target ?? ""),
+        String(args.replacement ?? "")
+      );
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : `修补 ${diff.relPath}`;
+      const recorded = ctx.onWriteSnapshot?.(diff, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: diff.relPath,
+        existedBefore: diff.existedBefore,
+        addedLines: diff.addedLines,
+        removedLines: diff.removedLines
+      };
+    }
+
+    case "memory_read":
+      return requireAdapter().readMemory();
+
+    case "memory_write": {
+      const adapter = requireAdapter();
+      const text = String(args.text ?? "");
+      if (!text.trim()) {
+        throw new Error("AGENTS.md 记忆内容不能为空");
+      }
+      const diff = adapter.writeMaterialFile("AGENTS.md", text);
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : "更新 AGENTS.md 长期记忆";
+      const recorded = ctx.onWriteSnapshot?.(diff, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: diff.relPath,
+        addedLines: diff.addedLines,
+        removedLines: diff.removedLines
+      };
+    }
+
+    case "log_read": {
+      const limit =
+        typeof args.limitEntries === "number" && Number.isInteger(args.limitEntries)
+          ? args.limitEntries
+          : undefined;
+      return requireAdapter().readLog({ limitEntries: limit });
+    }
+
+    case "log_append": {
+      const adapter = requireAdapter();
+      const title = String(args.title ?? "");
+      const content = String(args.content ?? "");
+      const res = adapter.appendLog({ title, content });
+      const recorded = ctx.onWriteSnapshot?.(res, `追加创作日志 · ${title.trim()}`);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: res.relPath,
+        addedLines: res.addedLines,
+        entry: res.entry
+      };
+    }
+
+    case "board_read":
+      return requireAdapter().readBoard();
+
+    case "board_write": {
+      const adapter = requireAdapter();
+      const diff = adapter.writeBoard(args.board);
+      const board = adapter.readBoard();
+      const warnings = collectBoardLinkedWarnings(adapter, board);
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : "更新故事看板配置";
+      const recorded = ctx.onWriteSnapshot?.(diff, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: diff.relPath,
+        addedLines: diff.addedLines,
+        removedLines: diff.removedLines,
+        warnings
+      };
+    }
+
+    case "board_patch": {
+      const adapter = requireAdapter();
+      const ops = Array.isArray(args.ops) ? (args.ops as BoardPatchOp[]) : [];
+      const res = adapter.patchBoard(ops);
+      const warnings = collectBoardLinkedWarnings(adapter, res.board);
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : "增量更新故事看板";
+      const recorded = ctx.onWriteSnapshot?.(res, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: res.relPath,
+        addedLines: res.addedLines,
+        removedLines: res.removedLines,
+        warnings
+      };
+    }
+
+    case "reference_search": {
+      const query = String(args.query ?? "").trim();
+      if (!query || query.length > 1000) throw new Error("检索词无效");
+      if (!ctx.referenceProvider) return emptyReferenceNotice("reference_search");
+      return ctx.referenceProvider.search({
+        query,
+        mode: typeof args.mode === "string" ? args.mode : "local",
+        workIds: Array.isArray(args.workIds) ? args.workIds.map(String) : undefined,
+        categories: Array.isArray(args.categories) ? args.categories.map(String) : undefined
+      });
+    }
+
+    case "reference_result": {
+      const jobId = String(args.jobId ?? "").trim();
+      if (!jobId) throw new Error("缺少 jobId");
+      if (!ctx.referenceProvider) return emptyReferenceNotice("reference_result");
+      return ctx.referenceProvider.getResult({ jobId });
+    }
+
+    case "reference_card": {
+      const cardId = String(args.cardId ?? "").trim();
+      if (!cardId) throw new Error("缺少 cardId");
+      if (!ctx.referenceProvider) return emptyReferenceNotice("reference_card");
+      return ctx.referenceProvider.getCard({
+        workId: typeof args.workId === "string" ? args.workId : undefined,
+        cardId
+      });
+    }
+
+    case "reference_read": {
+      const volumeId = String(args.volumeId ?? "").trim();
+      if (!volumeId) throw new Error("缺少 volumeId");
+      if (!ctx.referenceProvider) return emptyReferenceNotice("reference_read");
+      return ctx.referenceProvider.readRange({
+        workId: typeof args.workId === "string" ? args.workId : undefined,
+        volumeId,
+        revisionId: typeof args.revisionId === "string" ? args.revisionId : undefined,
+        start: typeof args.start === "string" ? args.start : undefined,
+        end: typeof args.end === "string" ? args.end : undefined
+      });
+    }
+
+    case "web_search": {
+      if (ctx.isWebSearchEnabled && !ctx.isWebSearchEnabled()) {
+        return {
+          enabled: false,
+          results: [],
+          message: "联网搜索功能已在设置中关闭。如需使用，请在设置中心开启「允许受控联网搜索」。"
+        };
+      }
+      const query = String(args.query ?? "").trim();
+      if (!query || query.length > 300) {
+        throw new Error("搜索关键词无效（需 1~300 字符）");
+      }
+      const timeoutSignal = AbortSignal.timeout(12_000);
+      const reqSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+      const res = await fetch(
+        `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`,
+        { signal: reqSignal }
+      );
+      if (!res.ok) {
+        return { enabled: true, results: [], message: `联网搜索请求返回 HTTP ${res.status}` };
+      }
+      const xml = await res.text();
+      if (xml.length > 1_000_000) {
+        throw new Error("联网搜索响应体积过大");
+      }
+      const cleanXmlText = (raw: string | undefined): string =>
+        (raw ?? "")
+          .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1")
+          .replace(/&amp;/g, "&")
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;|&apos;/g, "'")
+          .trim();
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map((m) => ({
+        title: cleanXmlText(/<title>([\s\S]*?)<\/title>/.exec(m[1])?.[1]),
+        link: cleanXmlText(/<link>([\s\S]*?)<\/link>/.exec(m[1])?.[1]),
+        description: cleanXmlText(/<description>([\s\S]*?)<\/description>/.exec(m[1])?.[1])
+      }));
+      return { enabled: true, results: items };
+    }
+
+    default:
+      throw new Error(`未知工具: ${name}`);
+  }
+}

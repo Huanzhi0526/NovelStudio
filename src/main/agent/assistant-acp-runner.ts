@@ -1,0 +1,261 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  AssistantPermissionOption,
+  AssistantPermissionPrompt,
+  AssistantStreamEvent,
+  AssistantToolStep,
+  ResolvedHarnessId
+} from "../../shared/types";
+import type { ProviderManager } from "../llm/provider-presets";
+import {
+  AcpClient,
+  type AcpPermissionOutcome,
+  type AcpPermissionParams,
+  type AcpSessionUpdate
+} from "./acp-client";
+import type { BookEntry } from "./assistant-types";
+import type { HarnessRegistry } from "./harness-registry";
+import { BOOK_MCP_TOOL_NAMES } from "./mcp-tools";
+import { isSkillToolCallAutoApproved } from "./skills-manager";
+
+export interface AcpTurnCallbacks {
+  ensureMcpServer: (entry: BookEntry) => Promise<{ url: string; token: string }>;
+  closeEntryAcp: (entry: BookEntry) => Promise<void>;
+  emit: (event: AssistantStreamEvent) => void;
+  harnessRegistry: HarnessRegistry;
+  providerManager: ProviderManager;
+}
+
+export function evaluateAcpPermission(
+  entry: BookEntry,
+  params: AcpPermissionParams,
+  emit: (event: AssistantStreamEvent) => void
+): Promise<AcpPermissionOutcome> {
+  const toolName = params.toolCall?.name ?? "";
+  const allowOpt = params.options?.find((o) => o.kind === "allow_once");
+
+  const normalizedToolName = toolName.replace(/^(?:mcp[_:-]+)?novel[_-]studio[_:-]+/i, "");
+  if (
+    allowOpt &&
+    (BOOK_MCP_TOOL_NAMES.has(toolName) || BOOK_MCP_TOOL_NAMES.has(normalizedToolName))
+  ) {
+    return Promise.resolve({ outcome: "selected", optionId: allowOpt.optionId });
+  }
+
+  if (allowOpt && isSkillToolCallAutoApproved(entry.store.sessionDir, params.toolCall)) {
+    return Promise.resolve({ outcome: "selected", optionId: allowOpt.optionId });
+  }
+
+  return new Promise((resolve) => {
+    const id = randomUUID();
+    const options: AssistantPermissionOption[] = (params.options ?? []).map((o) => ({
+      optionId: o.optionId,
+      name: o.name,
+      kind: o.kind
+    }));
+    const prompt: AssistantPermissionPrompt = {
+      id,
+      title: params.toolCall?.title || toolName || "工具执行权限请求",
+      toolName: toolName || undefined,
+      targetPath: params.toolCall?.locations?.[0]?.path,
+      inputPreview: params.toolCall?.rawInput
+        ? JSON.stringify(params.toolCall.rawInput).slice(0, 260)
+        : undefined,
+      options
+    };
+    entry.pendingPermissions.set(id, { prompt, options, resolve });
+    emit({
+      bookKey: entry.bookKey,
+      type: "permission",
+      permissions: Array.from(entry.pendingPermissions.values()).map((p) => p.prompt)
+    });
+  });
+}
+
+export function handleAcpSessionUpdate(
+  entry: BookEntry,
+  update: AcpSessionUpdate,
+  emit: (event: AssistantStreamEvent) => void
+): void {
+  if (!entry.requestId) return;
+  if (update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
+    entry.partial += update.content.text;
+    emit({
+      bookKey: entry.bookKey,
+      type: "delta",
+      requestId: entry.requestId,
+      delta: update.content.text,
+      partial: entry.partial
+    });
+  } else if (
+    update.sessionUpdate === "agent_thought_chunk" &&
+    typeof update.content?.text === "string"
+  ) {
+    entry.partialThought += update.content.text;
+    emit({
+      bookKey: entry.bookKey,
+      type: "thought",
+      requestId: entry.requestId,
+      delta: update.content.text,
+      partialThought: entry.partialThought
+    });
+  } else if (
+    (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") &&
+    update.toolCallId
+  ) {
+    const mappedStatus =
+      update.status === "completed" ? "done" : update.status === "failed" ? "error" : "running";
+    const idx = entry.liveToolSteps.findIndex((s) => s.id === update.toolCallId);
+    const nextStep: AssistantToolStep = {
+      id: update.toolCallId,
+      tool: update.kind || "acp_tool",
+      label: update.title || "执行工具",
+      targetPath: update.locations?.[0]?.path,
+      status: mappedStatus
+    };
+    if (idx >= 0) entry.liveToolSteps[idx] = nextStep;
+    else entry.liveToolSteps.push(nextStep);
+    entry.activity = nextStep.label;
+    emit({
+      bookKey: entry.bookKey,
+      type: "tool_step",
+      requestId: entry.requestId,
+      activity: entry.activity,
+      steps: [...entry.liveToolSteps]
+    });
+  }
+}
+
+export async function runAcpAssistantTurn(
+  cb: AcpTurnCallbacks,
+  entry: BookEntry,
+  resolved: ResolvedHarnessId,
+  systemPrompt: string,
+  userPrompt: string,
+  signal: AbortSignal
+): Promise<{ text: string; thought: string }> {
+  const mcpInfo = await cb.ensureMcpServer(entry);
+  const conn = cb.providerManager.resolveConnection();
+  const launchSpec = cb.harnessRegistry.buildAcpLaunchSpec(resolved, {
+    providerId: conn.preset.id,
+    protocol: conn.protocol,
+    baseUrl: conn.baseUrl,
+    model: conn.model,
+    hasApiKey: conn.hasApiKey,
+    apiKey: conn.apiKey,
+    mcpUrl: mcpInfo.url,
+    mcpToken: mcpInfo.token
+  });
+  if (!launchSpec) {
+    throw new Error(`选定的通道 ${resolved} 不可用`);
+  }
+
+  const thread = entry.store.getActiveThread();
+  if (!entry.acpClient || !entry.acpClient.isRunning || entry.acpHarnessId !== resolved) {
+    await cb.closeEntryAcp(entry);
+    entry.acpClient = new AcpClient({
+      command: launchSpec.command,
+      args: launchSpec.args,
+      cwd: entry.store.sessionDir,
+      env: launchSpec.envVars,
+      onUpdate: (_sid, upd) => handleAcpSessionUpdate(entry, upd, cb.emit),
+      onPermissionRequest: (params) => evaluateAcpPermission(entry, params, cb.emit)
+    });
+    entry.acpHarnessId = resolved;
+    await entry.acpClient.initialize(signal);
+
+    const mcpServers = [
+      {
+        type: "http" as const,
+        name: "novel_studio",
+        url: mcpInfo.url,
+        headers: [{ name: "Authorization", value: `Bearer ${mcpInfo.token}` }]
+      }
+    ];
+
+    if (thread.acpSessionId && entry.acpClient.capabilities.loadSession) {
+      try {
+        const loaded = await entry.acpClient.loadSession({
+          sessionId: thread.acpSessionId,
+          cwd: entry.store.sessionDir,
+          mcpServers,
+          signal
+        });
+        entry.acpSessionId = loaded.sessionId;
+      } catch {
+        entry.acpSessionId = null;
+      }
+    }
+    if (!entry.acpSessionId) {
+      const created = await entry.acpClient.newSession({
+        cwd: entry.store.sessionDir,
+        mcpServers,
+        signal
+      });
+      entry.acpSessionId = created.sessionId;
+      thread.acpSessionId = created.sessionId;
+      entry.store.saveThread(thread);
+    }
+  }
+
+  entry.activity = `正在通过 ${resolved} 生成…`;
+  const fullAcpPrompt = `${systemPrompt}\n\n【作者本轮消息】\n${userPrompt}`;
+  const res = await entry.acpClient.prompt(entry.acpSessionId!, fullAcpPrompt, {
+    signal,
+    timeoutMs: 300_000
+  });
+  return {
+    text: res.text || entry.partial,
+    thought: res.thought || entry.partialThought
+  };
+}
+
+export async function runOneShotAcpExpansionTurn(
+  harnessRegistry: HarnessRegistry,
+  sessionsRoot: string,
+  params: {
+    systemPrompt: string;
+    userPayloadJson: string;
+    signal: AbortSignal;
+    onChunk: (delta: string) => void;
+  }
+): Promise<{ text: string; model?: string; provider?: string } | null> {
+  const acpId = harnessRegistry.resolveFirstAvailableAcpHarness();
+  if (!acpId) return null;
+  const spec = harnessRegistry.buildAcpLaunchSpec(acpId);
+  if (!spec) return null;
+
+  const scratchCwd = join(sessionsRoot, "_expansion-scratch");
+  mkdirSync(scratchCwd, { recursive: true });
+  const client = new AcpClient({
+    command: spec.command,
+    args: spec.args,
+    cwd: scratchCwd,
+    env: spec.envVars,
+    onUpdate: (_sid, upd) => {
+      if (upd.sessionUpdate === "agent_message_chunk" && typeof upd.content?.text === "string") {
+        params.onChunk(upd.content.text);
+      }
+    },
+    onPermissionRequest: async () => ({ outcome: "cancelled" })
+  });
+
+  try {
+    await client.initialize(params.signal);
+    const { sessionId } = await client.newSession({
+      cwd: scratchCwd,
+      mcpServers: [],
+      signal: params.signal
+    });
+    const fullPrompt = `${params.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${params.userPayloadJson}`;
+    const res = await client.prompt(sessionId, fullPrompt, {
+      signal: params.signal,
+      timeoutMs: 90_000
+    });
+    return { text: res.text, provider: acpId };
+  } finally {
+    await client.close();
+  }
+}

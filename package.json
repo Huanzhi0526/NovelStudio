@@ -9,7 +9,8 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "check-licenses": "node scripts/check-licenses.mjs"
+    "check-licenses": "node scripts/check-licenses.mjs",
+    "fetch:opencode": "node scripts/fetch-opencode.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -25,6 +26,7 @@
     "chokidar": "^4.0.3",
     "dockview": "^8.11.0",
     "dockview-react": "^8.11.0",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-arborist": "^5.0.0",

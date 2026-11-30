@@ -1,0 +1,158 @@
+import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import { useWorkspaceStore } from "../stores/workspace-store";
+
+export function EditorExpansionTab() {
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+
+  const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
+  const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
+  const expansionQuickMode = useEditorPrefsStore((s) => s.expansionQuickMode);
+  const expansionDefaultLength = useEditorPrefsStore((s) => s.expansionDefaultLength);
+  const autoIncludeMaterials = useEditorPrefsStore((s) => s.autoIncludeMaterials);
+  const dailyWordGoal = useEditorPrefsStore((s) => s.dailyWordGoal);
+  const selectionQuickActions = useEditorPrefsStore((s) => s.selectionQuickActions);
+
+  const setExpansionSyntax = useEditorPrefsStore((s) => s.setExpansionSyntax);
+  const setExpansionQuickMode = useEditorPrefsStore((s) => s.setExpansionQuickMode);
+  const setExpansionDefaultLength = useEditorPrefsStore((s) => s.setExpansionDefaultLength);
+  const setAutoIncludeMaterials = useEditorPrefsStore((s) => s.setAutoIncludeMaterials);
+  const setDailyWordGoal = useEditorPrefsStore((s) => s.setDailyWordGoal);
+  const updateSelectionQuickAction = useEditorPrefsStore((s) => s.updateSelectionQuickAction);
+
+  return (
+    <div className="ns-settings-pane">
+      <div className="ns-settings-form-card">
+        <div className="ns-settings-form-head">
+          <div>
+            <h4>Alt+E 原位括号扩写规则</h4>
+            <p>控制正文括号提示识别语法、默认篇幅与设定召回策略。</p>
+          </div>
+        </div>
+
+        <div className="ns-field-row-2">
+          <label className="ns-field">
+            <span className="ns-field-label">扩写括号识别语法</span>
+            <select
+              className="ns-input"
+              value={expansionSyntax}
+              onChange={(e) => setExpansionSyntax(e.target.value as ExpansionTriggerSyntax)}
+            >
+              <option value="prefixed">前缀括号（推荐防误触，如 (AI: 描写动作)）</option>
+              <option value="double">双括号（如 ((描写动作))）</option>
+              <option value="paren">普通括号（如 (描写动作)）</option>
+            </select>
+          </label>
+
+          <label className="ns-field">
+            <span className="ns-field-label">前缀触发词（仅前缀模式生效）</span>
+            <input
+              type="text"
+              className="ns-input"
+              disabled={expansionSyntax !== "prefixed"}
+              value={expansionPrefix}
+              onChange={(e) => setExpansionSyntax(expansionSyntax, e.target.value)}
+              placeholder="AI"
+            />
+          </label>
+        </div>
+
+        <div className="ns-field-row-2">
+          <label className="ns-field">
+            <span className="ns-field-label">默认扩写篇幅</span>
+            <select
+              className="ns-input"
+              value={expansionDefaultLength}
+              onChange={(e) => setExpansionDefaultLength(e.target.value as ExpansionTargetLength)}
+            >
+              <option value="default">标准短段（约 60~160 字）</option>
+              <option value="short">紧凑（约 100~180 字）</option>
+              <option value="medium">中等展开（约 300~450 字）</option>
+              <option value="long">充分铺陈（约 650~900 字）</option>
+            </select>
+          </label>
+
+          <label className="ns-field">
+            <span className="ns-field-label">
+              每日码字目标字数{activeBook ? `（《${activeBook.title}》）` : ""}
+            </span>
+            <input
+              type="number"
+              min={100}
+              max={200000}
+              step={500}
+              className="ns-input"
+              value={dailyWordGoal}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                if (Number.isFinite(n) && n >= 100) {
+                  void setDailyWordGoal(n, activeBook?.id, activeBook?.bookRoot);
+                }
+              }}
+            />
+          </label>
+        </div>
+
+        <label className="ns-toggle-row">
+          <div className="ns-toggle-text">
+            <span className="ns-toggle-title">快速扩写模式（Alt+E 直接流式生成）</span>
+            <span className="ns-toggle-sub">
+              开启后按 Alt+E 跳过参数弹窗直接生成（仍可用 Alt+Shift+E 打开弹窗微调设定）。
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={expansionQuickMode}
+            onChange={(e) => setExpansionQuickMode(e.target.checked)}
+          />
+        </label>
+
+        <label className="ns-toggle-row">
+          <div className="ns-toggle-text">
+            <span className="ns-toggle-title">自动关联召回人物与设定卡</span>
+            <span className="ns-toggle-sub">
+              扩写时按双链、别名与场景词自动挑选相关设定卡注入上下文（严禁扫入其他正文）。
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={autoIncludeMaterials}
+            onChange={(e) => setAutoIncludeMaterials(e.target.checked)}
+          />
+        </label>
+      </div>
+
+      <div className="ns-settings-form-card" style={{ marginTop: 12 }}>
+        <div className="ns-settings-form-head">
+          <div>
+            <h4>Alt+L 选区投递 4 个快捷动作</h4>
+            <p>在正文选中片段按 Alt+L 投递到右侧助手后，可一键填入以下预设指令。</p>
+          </div>
+        </div>
+
+        <div className="ns-quick-edit-list">
+          {selectionQuickActions.map((act, idx) => (
+            <div key={act.id} className="ns-quick-edit-row">
+              <input
+                type="text"
+                className="ns-input ns-quick-edit-label"
+                aria-label={`快捷动作 ${idx + 1} 名称`}
+                value={act.label}
+                onChange={(e) => updateSelectionQuickAction(act.id, { label: e.target.value })}
+              />
+              <input
+                type="text"
+                className="ns-input ns-quick-edit-prompt"
+                aria-label={`快捷动作 ${idx + 1} 提示词`}
+                value={act.prompt}
+                onChange={(e) => updateSelectionQuickAction(act.id, { prompt: e.target.value })}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

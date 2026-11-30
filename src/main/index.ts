@@ -1,14 +1,32 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
 import { join } from "node:path";
 import { APP_ID, APP_NAME, APP_VERSION_FALLBACK } from "../shared/brand";
 import type { AppInfo, IpcResult } from "../shared/types";
+import { AssistantService } from "./agent/assistant-service";
+import { HarnessRegistry } from "./agent/harness-registry";
+import { SkillsManager } from "./agent/skills-manager";
+import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerEditorIpcHandlers } from "./ipc/editor-ipc";
+import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
+import { DirectExpansionEngine } from "./llm/direct-expansion";
+import { registerExpansionEngine } from "./llm/expansion-contract";
+import { ProviderManager } from "./llm/provider-presets";
+import { SecretVault } from "./secret-vault";
 import { AppSettingsStore } from "./workspace/app-settings-store";
 
 let mainWindow: BrowserWindow | null = null;
 const popoutWindows = new Map<string, BrowserWindow>();
 let runtimeController: WorkspaceRuntimeController | null = null;
+let assistantService: AssistantService | null = null;
+
+function broadcastToWindows(channel: string, payload: unknown): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  }
+}
 
 function createSharedWebPreferences(): Electron.WebPreferences {
   return {
@@ -119,9 +137,35 @@ if (process.platform === "win32") {
 
 app.whenReady().then(() => {
   registerAppIpc();
+  const userDataDir = app.getPath("userData");
   const settingsStore = new AppSettingsStore({
-    settingsPath: join(app.getPath("userData"), "settings.json")
+    settingsPath: join(userDataDir, "settings.json")
   });
+  const secretVault = new SecretVault({
+    vaultPath: join(userDataDir, "secrets.vault"),
+    safeStorage
+  });
+  const providerManager = new ProviderManager(secretVault, settingsStore);
+  const harnessRegistry = new HarnessRegistry({ userDataDir });
+  const skillsManager = new SkillsManager(join(userDataDir, "skills"));
+
+  assistantService = new AssistantService({
+    userDataDir,
+    settingsStore,
+    providerManager,
+    harnessRegistry,
+    skillsManager,
+    onEvent: (event) => broadcastToWindows("assistant:event", event)
+  });
+
+  const directExpansion = new DirectExpansionEngine({
+    providerManager,
+    acpFallback: (params) => assistantService!.runOneShotAcpExpansion(params)
+  });
+  registerExpansionEngine((request, signal, onChunk) =>
+    directExpansion.generate(request, signal, onChunk)
+  );
+
   runtimeController = new WorkspaceRuntimeController({
     settingsStore,
     getAllWindows: () => BrowserWindow.getAllWindows(),
@@ -129,10 +173,23 @@ app.whenReady().then(() => {
     openPopoutWindow
   });
   runtimeController.registerHandlers();
+
   registerEditorIpcHandlers({
     getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
-    statsDir: app.getPath("userData")
+    statsDir: userDataDir,
+    broadcastExpansionChunk: (event) => broadcastToWindows("expansion:chunk", event)
   });
+
+  registerSettingsIpcHandlers({
+    settingsStore,
+    providerManager,
+    harnessRegistry,
+    skillsManager,
+    getMainWindow: () => mainWindow,
+    onConfigChanged: () => assistantService?.notifyConfigChanged()
+  });
+
+  registerAssistantIpcHandlers(assistantService);
 
   mainWindow = createMainWindow();
 
@@ -144,6 +201,9 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", () => {
+  if (assistantService) {
+    void assistantService.dispose();
+  }
   if (runtimeController) {
     void runtimeController.dispose();
   }

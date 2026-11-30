@@ -513,6 +513,26 @@ export function useInlineExpansion(options: {
     onReadyEsc: handleReadyEsc
   });
 
+  useEffect(() => {
+    const api = typeof window !== "undefined" ? window.novelApi : undefined;
+    if (!api?.onExpansionChunk) return;
+    return api.onExpansionChunk((ev) => {
+      const s = sessionRef.current;
+      if (!s || s.status !== "generating" || s.requestId !== ev.requestId) return;
+      s.draftText = ev.accumulated;
+      const cur = getCurrentTarget(s);
+      dispatchPreview({
+        from: cur.from,
+        to: cur.to,
+        originalSlice: cur.originalSlice,
+        status: "generating",
+        draftText: ev.accumulated,
+        promptPreview: extractPromptPreview(cur.originalSlice, s.promptOverride)
+      });
+      syncSnapshot();
+    });
+  }, [dispatchPreview, getCurrentTarget, syncSnapshot]);
+
   useEffect(() => () => cleanupSession({ clearDecoration: true, restoreSelection: false }), [cleanupSession]);
 
   return {

@@ -11,10 +11,12 @@ import {
   PanelRight,
   Pin,
   PinOff,
+  Settings,
   Sun
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
 import type { ThemeMode } from "../../shared/types";
+import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 const THEME_ITEMS: ReadonlyArray<{ id: ThemeMode; label: string; icon: typeof Sun }> = [
@@ -42,6 +44,7 @@ export function TopHeaderBar() {
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
   const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
   const toggleFocusMode = useWorkspaceStore((s) => s.toggleFocusMode);
+  const openSettingsModal = useSettingsStore((s) => s.openModal);
 
   const books = snapshot?.books ?? [];
 
@@ -167,6 +170,15 @@ export function TopHeaderBar() {
             title="专注模式 (F11 / Ctrl+Shift+Z)"
           >
             {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+          <button
+            type="button"
+            className="ns-icon-btn"
+            onClick={() => void openSettingsModal("providers")}
+            title="打开模型、Harness 与设置中心"
+            aria-label="打开设置中心"
+          >
+            <Settings size={15} />
           </button>
         </div>
       </div>

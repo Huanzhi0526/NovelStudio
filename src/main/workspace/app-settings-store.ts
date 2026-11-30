@@ -1,9 +1,43 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { AppSettings, RecentWorkspaceEntry, ThemeMode, WorkspaceMode } from "../../shared/types";
+import type {
+  AppSettings,
+  ExpansionGlobalPreferences,
+  HarnessId,
+  ProviderCustomConfig,
+  ProviderPresetId,
+  RecentWorkspaceEntry,
+  SelectionQuickAction,
+  ThemeMode,
+  WorkspaceMode
+} from "../../shared/types";
 
 const MAX_RECENT_WORKSPACES = 10;
+
+const VALID_PROVIDER_IDS = new Set<ProviderPresetId>([
+  "deepseek",
+  "kimi",
+  "siliconflow",
+  "dashscope",
+  "zhipu",
+  "openrouter",
+  "openai",
+  "anthropic",
+  "gemini",
+  "ollama"
+]);
+
+const VALID_HARNESS_IDS = new Set<HarnessId>([
+  "auto",
+  "direct",
+  "opencode-bundled",
+  "opencode-system",
+  "gemini",
+  "claude",
+  "codex",
+  "agy"
+]);
 
 export interface AppSettingsStoreOptions {
   settingsPath: string;
@@ -14,7 +48,11 @@ function createDefaultSettings(): AppSettings {
     version: 1,
     theme: "light",
     lastWorkspacePath: null,
-    recentWorkspaces: []
+    recentWorkspaces: [],
+    activeProviderId: "deepseek",
+    providerConfigs: {},
+    activeHarnessId: "auto",
+    webSearchEnabled: true
   };
 }
 
@@ -24,6 +62,14 @@ function isValidTheme(theme: unknown): theme is ThemeMode {
 
 function isValidMode(mode: unknown): mode is WorkspaceMode {
   return mode === "vault" || mode === "single-book";
+}
+
+function isValidProviderId(id: unknown): id is ProviderPresetId {
+  return typeof id === "string" && VALID_PROVIDER_IDS.has(id as ProviderPresetId);
+}
+
+function isValidHarnessId(id: unknown): id is HarnessId {
+  return typeof id === "string" && VALID_HARNESS_IDS.has(id as HarnessId);
 }
 
 function sanitizeRecentEntries(raw: unknown): RecentWorkspaceEntry[] {
@@ -57,6 +103,85 @@ function sanitizeRecentEntries(raw: unknown): RecentWorkspaceEntry[] {
   return out;
 }
 
+function sanitizeProviderConfigs(
+  raw: unknown
+): Partial<Record<ProviderPresetId, ProviderCustomConfig>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Partial<Record<ProviderPresetId, ProviderCustomConfig>> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isValidProviderId(key) || !val || typeof val !== "object" || Array.isArray(val)) {
+      continue;
+    }
+    const rec = val as Record<string, unknown>;
+    // Never allow plaintext apiKey inside settings.json
+    const cfg: ProviderCustomConfig = {};
+    if (typeof rec.baseUrl === "string" && rec.baseUrl.trim()) {
+      cfg.baseUrl = rec.baseUrl.trim();
+    }
+    if (typeof rec.model === "string" && rec.model.trim()) {
+      cfg.model = rec.model.trim();
+    }
+    if (cfg.baseUrl || cfg.model) {
+      out[key] = cfg;
+    }
+  }
+  return out;
+}
+
+function sanitizeQuickActions(raw: unknown): SelectionQuickAction[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: SelectionQuickAction[] = [];
+  for (const item of raw.slice(0, 4)) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (
+      typeof rec.id === "string" &&
+      rec.id.trim() &&
+      typeof rec.label === "string" &&
+      rec.label.trim() &&
+      typeof rec.prompt === "string" &&
+      rec.prompt.trim()
+    ) {
+      out.push({
+        id: rec.id.trim(),
+        label: rec.label.trim(),
+        prompt: rec.prompt.trim()
+      });
+    }
+  }
+  return out.length === 4 ? out : undefined;
+}
+
+function sanitizeExpansionPrefs(raw: unknown): ExpansionGlobalPreferences | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const syntax =
+    rec.syntax === "paren" || rec.syntax === "double" || rec.syntax === "prefixed"
+      ? rec.syntax
+      : "prefixed";
+  const prefix =
+    typeof rec.prefix === "string" && rec.prefix.trim() ? rec.prefix.trim().slice(0, 12) : "AI";
+  const quickMode = typeof rec.quickMode === "boolean" ? rec.quickMode : true;
+  const defaultLength =
+    rec.defaultLength === "default" ||
+    rec.defaultLength === "short" ||
+    rec.defaultLength === "medium" ||
+    rec.defaultLength === "long"
+      ? rec.defaultLength
+      : "default";
+  const autoIncludeMaterials =
+    typeof rec.autoIncludeMaterials === "boolean" ? rec.autoIncludeMaterials : true;
+  const selectionQuickActions = sanitizeQuickActions(rec.selectionQuickActions);
+  return {
+    syntax,
+    prefix,
+    quickMode,
+    defaultLength,
+    autoIncludeMaterials,
+    ...(selectionQuickActions ? { selectionQuickActions } : {})
+  };
+}
+
 export class AppSettingsStore {
   readonly settingsPath: string;
 
@@ -73,6 +198,7 @@ export class AppSettingsStore {
       if (!parsed || typeof parsed !== "object") {
         return createDefaultSettings();
       }
+      const expansionPrefs = sanitizeExpansionPrefs(parsed.expansionPrefs);
       return {
         version: 1,
         theme: isValidTheme(parsed.theme) ? parsed.theme : "light",
@@ -80,7 +206,17 @@ export class AppSettingsStore {
           typeof parsed.lastWorkspacePath === "string" && parsed.lastWorkspacePath.trim()
             ? parsed.lastWorkspacePath.trim()
             : null,
-        recentWorkspaces: sanitizeRecentEntries(parsed.recentWorkspaces)
+        recentWorkspaces: sanitizeRecentEntries(parsed.recentWorkspaces),
+        activeProviderId: isValidProviderId(parsed.activeProviderId)
+          ? parsed.activeProviderId
+          : "deepseek",
+        providerConfigs: sanitizeProviderConfigs(parsed.providerConfigs),
+        activeHarnessId: isValidHarnessId(parsed.activeHarnessId)
+          ? parsed.activeHarnessId
+          : "auto",
+        webSearchEnabled:
+          typeof parsed.webSearchEnabled === "boolean" ? parsed.webSearchEnabled : true,
+        ...(expansionPrefs ? { expansionPrefs } : {})
       };
     } catch {
       return createDefaultSettings();
@@ -88,6 +224,7 @@ export class AppSettingsStore {
   }
 
   save(next: AppSettings): AppSettings {
+    const expansionPrefs = sanitizeExpansionPrefs(next.expansionPrefs);
     const normalized: AppSettings = {
       version: 1,
       theme: isValidTheme(next.theme) ? next.theme : "light",
@@ -95,7 +232,15 @@ export class AppSettingsStore {
         typeof next.lastWorkspacePath === "string" && next.lastWorkspacePath.trim()
           ? next.lastWorkspacePath.trim()
           : null,
-      recentWorkspaces: sanitizeRecentEntries(next.recentWorkspaces)
+      recentWorkspaces: sanitizeRecentEntries(next.recentWorkspaces),
+      activeProviderId: isValidProviderId(next.activeProviderId)
+        ? next.activeProviderId
+        : "deepseek",
+      providerConfigs: sanitizeProviderConfigs(next.providerConfigs),
+      activeHarnessId: isValidHarnessId(next.activeHarnessId) ? next.activeHarnessId : "auto",
+      webSearchEnabled:
+        typeof next.webSearchEnabled === "boolean" ? next.webSearchEnabled : true,
+      ...(expansionPrefs ? { expansionPrefs } : {})
     };
     const parent = dirname(this.settingsPath);
     mkdirSync(parent, { recursive: true });
@@ -116,9 +261,19 @@ export class AppSettingsStore {
     return normalized;
   }
 
-  setTheme(theme: ThemeMode): AppSettings {
+  update(patch: Partial<AppSettings>): AppSettings {
     const current = this.load();
-    return this.save({ ...current, theme });
+    return this.save({
+      ...current,
+      ...patch,
+      providerConfigs: patch.providerConfigs
+        ? { ...current.providerConfigs, ...patch.providerConfigs }
+        : current.providerConfigs
+    });
+  }
+
+  setTheme(theme: ThemeMode): AppSettings {
+    return this.update({ theme });
   }
 
   recordRecentWorkspace(entry: { path: string; name: string; mode: WorkspaceMode }): AppSettings {
@@ -147,10 +302,6 @@ export class AppSettingsStore {
   }
 
   setLastWorkspacePath(targetPath: string | null): AppSettings {
-    const current = this.load();
-    return this.save({
-      ...current,
-      lastWorkspacePath: targetPath
-    });
+    return this.update({ lastWorkspacePath: targetPath });
   }
 }

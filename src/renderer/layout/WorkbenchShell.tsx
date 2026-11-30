@@ -1,5 +1,7 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { AlertCircle, Files, Minimize2, Search, X } from "lucide-react";
+import { SettingsModal } from "../settings/SettingsModal";
+import { useAssistantStore } from "../stores/assistant-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BottomBoardDrawer } from "./BottomBoardDrawer";
@@ -20,8 +22,11 @@ export function WorkbenchShell() {
   const focusMode = useWorkspaceStore((s) => s.focusMode);
   const errorMessage = useWorkspaceStore((s) => s.errorMessage);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const settings = useWorkspaceStore((s) => s.settings);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const loadBookContextData = useEditorPrefsStore((s) => s.loadBookContextData);
+  const syncFromAppSettings = useEditorPrefsStore((s) => s.syncFromAppSettings);
+  const initAssistantSubscription = useAssistantStore((s) => s.initSubscription);
 
   const init = useWorkspaceStore((s) => s.init);
   const applyThemeLocal = useWorkspaceStore((s) => s.applyThemeLocal);
@@ -49,9 +54,16 @@ export function WorkbenchShell() {
   }, [snapshot, activeBookId, loadBookContextData]);
 
   useEffect(() => {
+    if (settings?.expansionPrefs) {
+      syncFromAppSettings(settings.expansionPrefs);
+    }
+  }, [settings?.expansionPrefs, syncFromAppSettings]);
+
+  useEffect(() => {
     void init();
+    const unsubAsst = initAssistantSubscription();
     const api = window.novelApi;
-    if (!api) return;
+    if (!api) return () => unsubAsst();
 
     const unsubWs = api.onWorkspaceChanged((events) => {
       void handleWorkspaceChanged(events);
@@ -61,10 +73,11 @@ export function WorkbenchShell() {
     });
 
     return () => {
+      unsubAsst();
       unsubWs();
       unsubTheme();
     };
-  }, [init, handleWorkspaceChanged, applyThemeLocal]);
+  }, [init, initAssistantSubscription, handleWorkspaceChanged, applyThemeLocal]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -207,6 +220,7 @@ export function WorkbenchShell() {
 
       <CommandPalette />
       <WorkspacePromptModal />
+      <SettingsModal />
     </div>
   );
 }

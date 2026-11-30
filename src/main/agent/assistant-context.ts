@@ -1,0 +1,175 @@
+import type {
+  AssistantMessage,
+  AssistantSendPayload,
+  SkillPackageInfo
+} from "../../shared/types";
+import type { VaultBookAdapter } from "../book/vault-book-adapter";
+
+export function formatHistoryMessages(
+  messages: readonly AssistantMessage[],
+  compactedSummary: string
+): Array<{ role: "user" | "assistant"; content: string }> {
+  const out: Array<{ role: "user" | "assistant"; content: string }> = [];
+  if (compactedSummary.trim()) {
+    out.push({
+      role: "user",
+      content: `[历史对话压缩摘要]\n${compactedSummary.trim().slice(0, 3000)}`
+    });
+    out.push({ role: "assistant", content: "已了解上述历史创作背景与已确认决定。" });
+  }
+
+  for (const m of messages.slice(-14)) {
+    if (m.kind === "compact" || m.role === "system") continue;
+    if (m.role === "user") {
+      const attNote = m.attachments?.length
+        ? `\n[附带选区: ${m.attachments.map((a) => `${a.filePath}:${a.startLine}-${a.endLine}`).join(", ")}]`
+        : "";
+      out.push({ role: "user", content: `${m.text.slice(0, 4000)}${attNote}` });
+    } else if (m.role === "assistant") {
+      const changeNote = m.fileChanges?.length
+        ? `\n[本轮变更: ${m.fileChanges.map((c) => `${c.relPath}(+${c.addedLines}/-${c.removedLines}${c.undone ? ",已撤回" : ""})`).join(", ")}]`
+        : "";
+      out.push({ role: "assistant", content: `${m.text.slice(0, 4000)}${changeNote}` });
+    }
+  }
+  return out;
+}
+
+export function buildBookSystemPrompt(opts: {
+  bookTitle: string;
+  adapter: VaultBookAdapter | null;
+  enabledSkills: readonly SkillPackageInfo[];
+}): string {
+  const { bookTitle, adapter, enabledSkills } = opts;
+
+  if (!adapter) {
+    return [
+      "你是 Novel Studio 创作助手。当前未绑定具体小说作品目录。",
+      "可回答小说构思、结构、文风、设定整理建议；若需要修改或查阅某本书的具体设定，请先在工作区打开对应小说。",
+      enabledSkills.length > 0
+        ? `当前已启用自定义技能（仅当需要查阅细节时可按只读方式参考 .agents/skills/）：${enabledSkills.map((s) => `${s.id} (${s.description})`).join("；")}`
+        : ""
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
+  const memory = adapter.readMemory();
+  const recentLog = adapter.readLog({ limitEntries: 3 });
+  const materials = adapter.listMaterials();
+  const materialIndex = materials.length
+    ? materials
+        .slice(0, 60)
+        .map(
+          (m) =>
+            `- ${m.path} [${m.kind}]${m.aliases.length ? ` (aliases: ${m.aliases.join(", ")})` : ""}`
+        )
+        .join("\n")
+    : "（暂无设定文件）";
+
+  const skillsSection =
+    enabledSkills.length > 0
+      ? `已启用的自定义技能包（位于工作区 .agents/skills/<id>/SKILL.md，按需只读查阅）：\n${enabledSkills
+          .map((s) => `- ${s.id}: ${s.description}`)
+          .join("\n")}`
+      : "";
+
+  return [
+    `你是《${bookTitle}》的 Novel Studio 创作助手。请使用清晰、务实、中文自然表达回答，保持中立开放，不臆造书中未写明的内容。`,
+    `本书 AGENTS.md（长期记忆与进度锚点）：\n${memory.slice(0, 4000)}`,
+    recentLog.entries.length > 0
+      ? `最近创作日志（最新 ${recentLog.entries.length} 条）：\n${recentLog.text.slice(0, 2000)}`
+      : "",
+    `当前设定与大纲文件清单（共 ${materials.length} 份）：\n${materialIndex}`,
+    skillsSection,
+    [
+      "【创作协作与安全边界准则】",
+      "1. 单书沙盒与正文只读红线：`正文/` 目录严格只读，严禁通过任何工具写入或覆盖正文（仅当作者通过 @提及 或选区胶囊引用章节时才读取对应内容）。",
+      "2. 设定与看板工具：修改大纲/人物/设定请优先使用 book_read_file + book_patch_file / book_write_file；更新核心记忆用 memory_write；记录决策用 log_append；更新底部故事看板用 board_read / board_write / board_patch。",
+      "3. 双链与别名：新建或修订人物/设定卡时保留 YAML frontmatter `aliases`，并在正文中自然织入 `[[笔记名]]` 双链。",
+      "4. 防剧透原则：严格尊重 AGENTS.md 中「## 当前创作进度」的进度锚点，不擅自提前剧透未写到的后续设定。",
+      "5. 严禁执行任何 shell/terminal 命令，仅使用受控沙盒工具与 .agents/skills/ 内的只读参考资料。"
+    ].join("\n")
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function buildUserTurnPrompt(
+  adapter: VaultBookAdapter | null,
+  payload: AssistantSendPayload
+): string {
+  const sections: string[] = [];
+
+  if (adapter && Array.isArray(payload.mentions) && payload.mentions.length > 0) {
+    let budget = 14_000;
+    const seen = new Set<string>();
+    for (const rawPath of payload.mentions) {
+      const clean = String(rawPath ?? "").trim().replace(/\\/g, "/");
+      if (!clean || seen.has(clean) || seen.size >= 8) continue;
+      seen.add(clean);
+      try {
+        const file = adapter.readBookFile(clean);
+        const excerpt = file.content.slice(0, Math.min(4000, budget));
+        if (excerpt) {
+          sections.push(`【@提及文件：${file.path}】\n${excerpt}`);
+          budget -= excerpt.length;
+        }
+      } catch {
+        // skip unreadable mention
+      }
+      if (budget <= 0) break;
+    }
+  }
+
+  if (Array.isArray(payload.attachments) && payload.attachments.length > 0) {
+    for (const att of payload.attachments.slice(0, 6)) {
+      if (!att?.text?.trim()) continue;
+      const range = att.startLine && att.endLine ? `:L${att.startLine}-${att.endLine}` : "";
+      sections.push(`【引用选区：${att.relPath}${range}】\n${att.text.slice(0, 4000)}`);
+    }
+  }
+
+  sections.push(payload.text.trim());
+  return sections.join("\n\n");
+}
+
+export function parseCompactPayload(raw: string, fallbackTitle = "会话压缩归档"): {
+  summary: string;
+  logTitle: string;
+  logBullets: string;
+} {
+  const cleaned = raw.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
+  const candidate = fenced ? fenced[1].trim() : cleaned;
+  try {
+    const parsed = JSON.parse(candidate) as Record<string, unknown>;
+    if (typeof parsed.summary === "string" && parsed.summary.trim()) {
+      const summary = parsed.summary.trim();
+      const logTitle =
+        typeof parsed.logTitle === "string" && parsed.logTitle.trim()
+          ? parsed.logTitle.trim().slice(0, 24)
+          : fallbackTitle;
+      const logBullets =
+        typeof parsed.logBullets === "string" && parsed.logBullets.trim()
+          ? parsed.logBullets.trim()
+          : `- ${summary.replace(/\n+/g, " ").slice(0, 200)}`;
+      return { summary, logTitle, logBullets };
+    }
+  } catch {
+    // fallback below
+  }
+  return {
+    summary: cleaned || "已完成阶段性上下文压缩。",
+    logTitle: fallbackTitle,
+    logBullets: cleaned
+      ? cleaned
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((l) => (l.startsWith("-") ? l : `- ${l}`))
+          .join("\n")
+      : "- 完成阶段性讨论并归档压缩。"
+  };
+}

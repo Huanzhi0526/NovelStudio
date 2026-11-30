@@ -1,0 +1,78 @@
+import type {
+  AssistantFileChange,
+  AssistantPermissionOption,
+  AssistantPermissionPrompt,
+  AssistantRuntimeState,
+  AssistantStreamEvent,
+  AssistantToolStep,
+  FileWriteSnapshot,
+  HarnessId,
+  ResolvedHarnessId
+} from "../../shared/types";
+import type { VaultBookAdapter } from "../book/vault-book-adapter";
+import type { ProviderManager } from "../llm/provider-presets";
+import type { AppSettingsStore } from "../workspace/app-settings-store";
+import type { AcpClient, AcpPermissionOutcome } from "./acp-client";
+import type { HarnessRegistry } from "./harness-registry";
+import type { McpHttpServer } from "./mcp-server";
+import type { ReferenceProvider, ToolExecutionContext } from "./mcp-tools";
+import type { AssistantSessionStore } from "./session-store";
+import type { SkillsManager } from "./skills-manager";
+
+export const GLOBAL_BOOK_KEY = "__global__";
+
+export interface PendingPermissionEntry {
+  prompt: AssistantPermissionPrompt;
+  options: AssistantPermissionOption[];
+  resolve: (outcome: AcpPermissionOutcome) => void;
+}
+
+export interface BookEntry {
+  bookKey: string;
+  bookId: string;
+  bookRoot: string | null;
+  bookTitle: string;
+  adapter: VaultBookAdapter | null;
+  store: AssistantSessionStore;
+  mcpServer: McpHttpServer | null;
+  acpClient: AcpClient | null;
+  acpSessionId: string | null;
+  acpHarnessId: ResolvedHarnessId | null;
+  busy: boolean;
+  requestId: string | null;
+  turnController: AbortController | null;
+  activity: string;
+  partial: string;
+  partialThought: string;
+  liveToolSteps: AssistantToolStep[];
+  liveFileChanges: AssistantFileChange[];
+  pendingPermissions: Map<string, PendingPermissionEntry>;
+  lastError: { code?: string; message: string } | null;
+  pendingScopeSync: boolean;
+}
+
+export interface AssistantServiceOptions {
+  userDataDir: string;
+  settingsStore: AppSettingsStore;
+  providerManager: ProviderManager;
+  harnessRegistry: HarnessRegistry;
+  skillsManager: SkillsManager;
+  referenceProvider?: ReferenceProvider | null;
+  onEvent?: (event: AssistantStreamEvent) => void;
+}
+
+export interface AssistantCommandDeps {
+  providerManager: ProviderManager;
+  skillsManager: SkillsManager;
+  resolveHarness: () => { selected: HarnessId; resolved: ResolvedHarnessId };
+  createToolContext: (entry: BookEntry) => ToolExecutionContext;
+  buildRuntimeState: (entry: BookEntry) => AssistantRuntimeState;
+  closeEntryAcp: (entry: BookEntry) => Promise<void>;
+  newThread: (entry: BookEntry) => AssistantRuntimeState;
+  emit: (event: AssistantStreamEvent) => void;
+  recordCheckpoint: (
+    entry: BookEntry,
+    snap: FileWriteSnapshot,
+    summary: string
+  ) => AssistantFileChange;
+}
