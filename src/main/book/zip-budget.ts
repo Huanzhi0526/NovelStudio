@@ -6,23 +6,106 @@ export interface ZipEntryBudgetLimits {
   label: string;
 }
 
+interface JsZipInternalWorker {
+  error?: (err: Error) => boolean;
+  pause?: () => boolean;
+}
+
+interface JsZipStreamHelper {
+  _worker?: JsZipInternalWorker;
+  on: (event: string, cb: (...args: unknown[]) => void) => JsZipStreamHelper;
+  pause: () => JsZipStreamHelper;
+  resume: () => JsZipStreamHelper;
+}
+
+interface JsZipEntryInternal extends JSZip.JSZipObject {
+  _data?: { uncompressedSize?: number };
+  internalStream?: (type: "nodebuffer") => JsZipStreamHelper;
+}
+
 /**
- * Streams a JSZip entry and aborts immediately when per-entry or cumulative byte budgets are exceeded.
+ * Streams a JSZip entry via internalStream and halts the underlying JSZip worker immediately
+ * when per-entry or cumulative byte budgets are exceeded (also rejecting declared header bombs upfront).
  */
 export function readZipEntryWithBudget(
   entry: JSZip.JSZipObject,
   limits: ZipEntryBudgetLimits
 ): Promise<Buffer> {
+  const internalEntry = entry as JsZipEntryInternal;
+  const declaredSize = internalEntry._data?.uncompressedSize;
+  if (typeof declaredSize === "number" && Number.isFinite(declaredSize) && declaredSize >= 0) {
+    if (declaredSize > limits.maxEntryBytes) {
+      const limitMb = Math.round(limits.maxEntryBytes / (1024 * 1024));
+      return Promise.reject(
+        new Error(`${limits.label} 单条目解压大小超过 ${limitMb}MB 上限: ${entry.name}`)
+      );
+    }
+    if (declaredSize > limits.remainingTotalBytes) {
+      return Promise.reject(new Error(`${limits.label} 累计解压大小超过安全上限`));
+    }
+  }
+
   return new Promise((resolve, reject) => {
-    const stream = entry.nodeStream("nodebuffer");
     const chunks: Buffer[] = [];
     let entryBytes = 0;
     let settled = false;
 
+    if (typeof internalEntry.internalStream === "function") {
+      const helper = internalEntry.internalStream("nodebuffer");
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        chunks.length = 0;
+        try {
+          // Call _worker.error(err) BEFORE pause() so GenericWorker propagates error upward and cleans up immediately
+          helper._worker?.error?.(err);
+          helper.pause();
+        } catch {
+          // ignore worker abort errors
+        }
+        reject(err);
+      };
+
+      helper
+        .on("data", (chunk: unknown) => {
+          if (settled) return;
+          const buf = Buffer.isBuffer(chunk)
+            ? chunk
+            : chunk instanceof Uint8Array
+              ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+              : Buffer.from(String(chunk));
+          entryBytes += buf.length;
+          if (entryBytes > limits.maxEntryBytes) {
+            const limitMb = Math.round(limits.maxEntryBytes / (1024 * 1024));
+            fail(new Error(`${limits.label} 单条目解压大小超过 ${limitMb}MB 上限: ${entry.name}`));
+            return;
+          }
+          if (entryBytes > limits.remainingTotalBytes) {
+            fail(new Error(`${limits.label} 累计解压大小超过安全上限`));
+            return;
+          }
+          chunks.push(buf);
+        })
+        .on("error", (err: unknown) => {
+          fail(err instanceof Error ? err : new Error(String(err)));
+        })
+        .on("end", () => {
+          if (settled) return;
+          settled = true;
+          resolve(Buffer.concat(chunks, entryBytes));
+        })
+        .resume();
+      return;
+    }
+
+    const stream = entry.nodeStream("nodebuffer");
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
+      chunks.length = 0;
       try {
+        stream.pause();
         (stream as NodeJS.ReadableStream & { destroy?: () => void }).destroy?.();
       } catch {
         // ignore stream destroy errors

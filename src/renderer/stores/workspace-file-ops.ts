@@ -336,6 +336,13 @@ export function createFileStoreActions(set: SetState, get: GetState) {
     renameEntry: async (relPath: string, newName: string): Promise<string | null> => {
       const api = getApi();
       if (!api) return null;
+      const openFilesNow = get().openFiles;
+      for (const [k, buf] of Object.entries(openFilesNow)) {
+        if ((k === relPath || k.startsWith(`${relPath}/`)) && buf.saving) {
+          set({ errorMessage: "请等待当前文件保存完成后再执行重命名" });
+          return null;
+        }
+      }
       const res = await api.file.rename({ relPath, newName });
       if (!res.ok) {
         set({ errorMessage: res.error });
@@ -343,6 +350,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       }
       const { oldRelPath, newRelPath, scaffolded, snapshot } = res.data;
       bumpBuffersGenForPairs(get().openFiles, [{ from: oldRelPath, to: newRelPath }]);
+      let preservedCount = 0;
       set((state) => {
         const shifted = shiftOpenBuffersOnRename(
           state.openFiles,
@@ -350,13 +358,17 @@ export function createFileStoreActions(set: SetState, get: GetState) {
           oldRelPath,
           newRelPath
         );
+        preservedCount = shifted.preservedDraftPaths.length;
         return {
           snapshot,
-          ...shifted,
+          openFiles: shifted.openFiles,
+          activeRelPath: shifted.activeRelPath,
           activeBookId: pickInitialBookId(snapshot, state.activeBookId)
         };
       });
-      if (scaffolded) {
+      if (preservedCount > 0) {
+        get().flashStatus(`已保留 ${preservedCount} 份目标路径上的未保存草稿副本`);
+      } else if (scaffolded) {
         get().flashStatus(`已自动初始化作品《${newName}》目录结构`);
       }
       return newRelPath;
@@ -412,19 +424,26 @@ export function createFileStoreActions(set: SetState, get: GetState) {
     normalizeChapters: async (bookRoot: string, dirRelPath: string): Promise<void> => {
       const api = getApi();
       if (!api) return;
+      if (Object.values(get().openFiles).some((buf) => buf.saving)) {
+        set({ errorMessage: "请等待当前章节保存完成后再规范化章节编号" });
+        return;
+      }
       const res = await api.workspace.normalizeChapters({ bookRoot, dirRelPath });
       if (!res.ok) {
         set({ errorMessage: res.error });
         return;
       }
       const pairs = res.data.renamedRelPaths ?? [];
+      let preservedCount = 0;
       if (pairs.length > 0) {
         bumpBuffersGenForPairs(get().openFiles, pairs);
         set((state) => {
           const shifted = shiftOpenBuffersBatch(state.openFiles, state.activeRelPath, pairs);
+          preservedCount = shifted.preservedDraftPaths.length;
           return {
             snapshot: res.data.snapshot,
-            ...shifted
+            openFiles: shifted.openFiles,
+            activeRelPath: shifted.activeRelPath
           };
         });
         syncRenamedWorkspaceTabsBatch(pairs);
@@ -432,7 +451,13 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         set({ snapshot: res.data.snapshot });
       }
       const count = res.data.result.renamed.length;
-      get().flashStatus(count > 0 ? `已规范化 ${count} 个章节前缀编号` : "当前章节编号已规范");
+      if (preservedCount > 0) {
+        get().flashStatus(
+          `已规范化 ${count} 个章节前缀编号，并保留 ${preservedCount} 份未保存草稿副本`
+        );
+      } else {
+        get().flashStatus(count > 0 ? `已规范化 ${count} 个章节前缀编号` : "当前章节编号已规范");
+      }
     }
   };
 }

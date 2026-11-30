@@ -307,6 +307,38 @@ describe("workspace-fs", () => {
     expect(shifted.openFiles[ch1]?.content).toBe("第二章未保存草稿");
     expect(shifted.openFiles[ch1]?.relPath).toBe(ch1);
     expect(shifted.openFiles[ch1]?.name).toBe("第01章_雨夜破庙.md");
+    expect(shifted.preservedDraftPaths).toEqual([]);
+
+    // Round 3 F2 + F3: colliding unmoved dirty buffer (e.g. externally deleted chapter) is preserved, and shifted buffers clear saving=false
+    const collidingOpen: Record<string, OpenFileBuffer> = {
+      [ch1]: {
+        relPath: ch1,
+        name: "第01章_雨夜破庙.md",
+        extension: ".md",
+        content: "已删除章节的珍贵未保存草稿",
+        savedContent: "旧稿",
+        dirty: true,
+        loading: false,
+        saving: false
+      },
+      [ch2]: {
+        relPath: ch2,
+        name: "第02章_残剑惊鸿.md",
+        extension: ".md",
+        content: "第二章改名草稿",
+        savedContent: "第二章原文",
+        dirty: true,
+        loading: false,
+        saving: true
+      }
+    };
+    const rescued = shiftOpenBuffersBatch(collidingOpen, ch2, [{ from: ch2, to: ch1 }]);
+    expect(rescued.openFiles[ch1]?.content).toBe("第二章改名草稿");
+    expect(rescued.openFiles[ch1]?.saving).toBe(false);
+    expect(rescued.preservedDraftPaths).toHaveLength(1);
+    const rescuedPath = rescued.preservedDraftPaths[0];
+    expect(rescued.openFiles[rescuedPath]?.content).toBe("已删除章节的珍贵未保存草稿");
+    expect(rescued.openFiles[rescuedPath]?.dirty).toBe(true);
   });
 
   it("rejects renaming onto an existing hardlink with the same inode on case-sensitive volumes (F12)", () => {

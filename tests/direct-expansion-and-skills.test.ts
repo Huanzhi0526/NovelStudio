@@ -12,6 +12,8 @@ import {
   SkillsManager
 } from "../src/main/agent/skills-manager";
 import { parseToolArgsStrict, runDirectChatTurn } from "../src/main/agent/direct-chat-runner";
+import { parseAnthropicSse } from "../src/main/llm/sse-stream";
+import { readZipEntryWithBudget } from "../src/main/book/zip-budget";
 import { DirectExpansionEngine } from "../src/main/llm/direct-expansion";
 import { ProviderManager } from "../src/main/llm/provider-presets";
 import { parseReferenceFile } from "../src/main/reference/txt-epub-importer";
@@ -568,6 +570,32 @@ describe("DirectExpansionEngine, SkillsManager, and fetch-opencode dry-run", () 
     const manyDirsZipPath = join(dir, "many-dirs.zip");
     writeFileSync(manyDirsZipPath, await manyDirsZip.generateAsync({ type: "nodebuffer" }));
     await expect(manager.importZip(manyDirsZipPath)).rejects.toThrow(/条目数超过/);
+
+    // Round 3 F6: message_stop arriving BEFORE content_block_stop must be marked incomplete
+    const outOfOrderBody = [
+      `data: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })}\n\n`,
+      `data: ${JSON.stringify({ type: "message_stop" })}\n\n`,
+      `data: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`
+    ].join("");
+    const outOfOrderResp = new Response(outOfOrderBody, {
+      headers: { "content-type": "text/event-stream" }
+    });
+    const outOfOrderRes = await parseAnthropicSse(outOfOrderResp, new AbortController().signal);
+    expect(outOfOrderRes.completed).toBe(false);
+
+    // Round 3 F9: readZipEntryWithBudget rejects upfront on header size or aborts internal worker on tight budget
+    const bombZip = new JSZip();
+    bombZip.file("payload.txt", "Z".repeat(256 * 1024));
+    const bombBuf = await bombZip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    const loadedBomb = await JSZip.loadAsync(bombBuf);
+    const bombEntry = loadedBomb.file("payload.txt")!;
+    await expect(
+      readZipEntryWithBudget(bombEntry, {
+        maxEntryBytes: 1024,
+        remainingTotalBytes: 2048,
+        label: "TEST"
+      })
+    ).rejects.toThrow(/超过/);
 
     // F9: importFolder rejects symlinks and excessive entry count before copying
     const symSkillFolder = join(dir, "sym-skill");

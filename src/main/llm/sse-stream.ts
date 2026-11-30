@@ -178,6 +178,7 @@ export async function parseAnthropicSse(
   callbacks: AnthropicSseCallbacks = {}
 ): Promise<AnthropicSseResult> {
   let sawMessageStop = false;
+  let protocolInvalid = false;
   let stopReason: string | undefined;
   const openBlocks = new Set<number>();
 
@@ -205,7 +206,15 @@ export async function parseAnthropicSse(
       throw new ExpansionContractError("EXPAND_HTTP_ERROR", msg);
     }
 
+    if (sawMessageStop) {
+      protocolInvalid = true;
+      return;
+    }
+
     if (parsed.type === "message_stop") {
+      if (openBlocks.size > 0) {
+        protocolInvalid = true;
+      }
       sawMessageStop = true;
     } else if (parsed.type === "message_delta") {
       const d = parsed.delta as Record<string, unknown> | undefined;
@@ -247,7 +256,7 @@ export async function parseAnthropicSse(
   });
 
   return {
-    completed: sawMessageStop && openBlocks.size === 0,
+    completed: sawMessageStop && !protocolInvalid && openBlocks.size === 0,
     ...(stopReason ? { stopReason } : {})
   };
 }

@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0 ~ Milestone 6 全量开发、**Claude Opus 5.5 前端视觉与交互体验审阅**优化落地、**Codex GPT 6.2 Sol 第一轮验收（16 项）**与**第二轮验收（12 项）**全部根因修复及回归测试补齐
-- **下一步**：启动 **Codex GPT 6.2 Sol 第三轮终审验收**，随后执行最终 Linux 打包冒烟校验并推送至 GitHub 仓库
+- **已完成**：Milestone 0 ~ Milestone 6 全量开发、**Claude Opus 5.5 前端视觉与交互体验审阅**优化落地，以及 **Codex GPT 6.2 Sol 三轮全项目验收**全部问题（Round 1 16 项 + Round 2 12 项 + Round 3 终审 2 项阻断与 3 项边界修复）根因闭环与回归测试补齐
+- **下一步**：执行最终全量门禁 + Linux 预打包冒烟验证并推送 `main` 至 GitHub 仓库 `https://github.com/Huanzhi0526/NovelStudio`
 
 ## 已完成里程碑记录
 
@@ -105,6 +105,12 @@
   - **F11**：`fetch-opencode.mjs` 固定版本摘要优先于 `--sha256` 覆盖，拒绝篡改已固定版本摘要。
   - **F12**：`workspace-fs.ts` 通过 `readdirSync` 检查目标精确拼写，避免在大小写敏感卷上误将同 inode 硬链接识别为纯改大小写重命名。
 - **验证结果**：`check-licenses`（603 包 0 违规）、`typecheck`（0 errors）、`vitest`（20 套件 84 用例全绿）、`electron-vite build` 全通过。
+
+### GPT 6.2 Sol 第三轮终审回归修复（2026-12-01）
+- **High · F2 碰撞草稿保护与 F3 改名中防卡死**：`shiftOpenBuffersBatch` 对因外部删文件残留且与改名目标路径碰撞的脏缓冲区自动保留为独立恢复副本（`（未保存草稿）`），同时清除迁移缓冲区的 `saving` 标志；`renameEntry` 与 `normalizeChapters` 在目标存在进行中保存时温和拦截提示，防止保存回执丢弃后卡死 `saving: true`。
+- **High · F7 并发读锁 WAL 零丢数迁移**：`BookTimeMachineService.migrateBookRoot` 严格校验 `PRAGMA wal_checkpoint(TRUNCATE)` 返回的 `busy`/`log`/`checkpointed`；当存在并发读事务导致 `busy !== 0` 或未完全刷回时，严禁删除 `-wal`，改用 SQLite `VACUUM INTO` 原子生成包含全部已提交快照的独立新库并替换，零数据丢失。
+- **Medium 边界收口（F6 / F9）**：`parseAnthropicSse` 校验 `message_stop` 严格晚于所有 `content_block_stop` 且之后不再接收事件；`zip-budget.ts` 预检 ZIP 头 `uncompressedSize` 并改用 `internalStream` 先触发 `_worker.error(err)` 再 `pause()`，在首个超限块即向上游终止底层解压。
+- **验证结果**：`check-licenses`（603 包 0 违规）、`typecheck`（0 errors）、`vitest`（20 套件 85 用例全绿）、`electron-vite build`、`npm run package:dir` 与原生 `node:sqlite` 打包冒烟全通过。
 
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板

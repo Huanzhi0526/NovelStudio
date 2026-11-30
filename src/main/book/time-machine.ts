@@ -332,10 +332,38 @@ export class BookTimeMachineService {
       return false;
     }
 
+    const runCheckpoint = (
+      db: DatabaseSync
+    ): { busy: number; log: number; checkpointed: number } | undefined => {
+      db.exec("PRAGMA busy_timeout = 150;");
+      return db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as
+        | { busy: number; log: number; checkpointed: number }
+        | undefined;
+    };
+
+    const vacuumIntoTarget = (db: DatabaseSync): void => {
+      const tmpTarget = `${newDbPath}.${randomUUID()}.tmp`;
+      try {
+        db.prepare("VACUUM INTO ?").run(tmpTarget);
+        renameSync(tmpTarget, newDbPath);
+      } finally {
+        rmSync(tmpTarget, { force: true });
+      }
+    };
+
     const openDb = this.dbs.get(oldReal);
+    let fullyCheckpointed = false;
+    let migratedViaVacuum = false;
+
     if (openDb) {
       try {
-        openDb.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        const res = runCheckpoint(openDb);
+        fullyCheckpointed =
+          !res || (res.busy === 0 && (res.log === 0 || res.checkpointed >= res.log));
+        if (!fullyCheckpointed) {
+          vacuumIntoTarget(openDb);
+          migratedViaVacuum = true;
+        }
       } finally {
         openDb.close();
         this.dbs.delete(oldReal);
@@ -343,10 +371,28 @@ export class BookTimeMachineService {
     } else if (existsSync(`${oldDbPath}-wal`)) {
       const tempDb = new DatabaseSync(oldDbPath);
       try {
-        tempDb.exec("PRAGMA busy_timeout = 5000; PRAGMA wal_checkpoint(TRUNCATE);");
+        tempDb.exec("PRAGMA busy_timeout = 5000;");
+        const res = runCheckpoint(tempDb);
+        fullyCheckpointed =
+          !res || (res.busy === 0 && (res.log === 0 || res.checkpointed >= res.log));
+        if (!fullyCheckpointed) {
+          vacuumIntoTarget(tempDb);
+          migratedViaVacuum = true;
+        }
       } finally {
         tempDb.close();
       }
+    } else {
+      fullyCheckpointed = true;
+    }
+
+    if (migratedViaVacuum) {
+      // Do NOT delete oldDbPath-wal while external readers hold transactions; newDbPath already contains all committed snapshots.
+      return true;
+    }
+
+    if (!fullyCheckpointed) {
+      return false;
     }
 
     rmSync(`${oldDbPath}-wal`, { force: true });

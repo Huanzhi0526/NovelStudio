@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import JSZip from "jszip";
 import { afterEach, describe, expect, it } from "vitest";
 import { exportBook, listExportVolumes } from "../src/main/book/book-exporter";
@@ -355,6 +357,68 @@ describe("BookTimeMachineService & BookExporter", () => {
         "带表情符号卷名的一章正文"
       );
     } finally {
+      tm.closeAll();
+    }
+  });
+
+  it("preserves all committed WAL snapshots during migrateBookRoot even when another connection holds a read lock (Round 3 F7)", () => {
+    const dir = makeTempDir();
+    const bookRoot = createSampleBook(dir);
+    const storageDir = join(dir, "tm-wal-busy");
+    const tm = new BookTimeMachineService({ storageDir });
+    let readerDb: DatabaseSync | null = null;
+
+    try {
+      const chap = "正文/第一卷_山海初行/ch_b.md";
+      const snap1 = tm.recordSnapshot({
+        bookRoot,
+        relPath: chap,
+        content: "第一份已提交快照",
+        trigger: "save"
+      });
+      expect(snap1).not.toBeNull();
+
+      // Open a second SQLite reader connection holding a read transaction so wal_checkpoint(TRUNCATE) returns busy=1
+      const realBook = realpathSync(bookRoot);
+      const bookHash = createHash("sha256").update(realBook, "utf8").digest("hex").slice(0, 16);
+      const dbPath = join(storageDir, `${bookHash}.sqlite`);
+      readerDb = new DatabaseSync(dbPath);
+      readerDb.exec("BEGIN");
+      const countWhileLocked = readerDb.prepare("SELECT COUNT(*) AS c FROM snapshots").get() as { c: number };
+      expect(countWhileLocked.c).toBe(1);
+
+      // Commit a second snapshot into WAL while reader holds the older read snapshot
+      const snap2 = tm.recordSnapshot({
+        bookRoot,
+        relPath: chap,
+        content: "第二份位于 WAL 中的已提交快照",
+        trigger: "save"
+      });
+      expect(snap2).not.toBeNull();
+
+      // Rename book directory and migrate DB while WAL checkpoint is busy
+      const renamedBookRoot = join(dir, "沧澜剑尊_并发改名");
+      renameSync(bookRoot, renamedBookRoot);
+      expect(tm.migrateBookRoot(bookRoot, renamedBookRoot)).toBe(true);
+
+      // Release reader and verify BOTH snapshots survived intact in the migrated DB
+      readerDb.exec("COMMIT");
+      readerDb.close();
+      readerDb = null;
+
+      const migratedSnaps = tm.listSnapshots(renamedBookRoot, chap);
+      expect(migratedSnaps).toHaveLength(2);
+      const contents = migratedSnaps.map((s) => tm.getSnapshot(renamedBookRoot, s.id)?.content);
+      expect(contents).toContain("第一份已提交快照");
+      expect(contents).toContain("第二份位于 WAL 中的已提交快照");
+    } finally {
+      if (readerDb) {
+        try {
+          readerDb.close();
+        } catch {
+          // ignore
+        }
+      }
       tm.closeAll();
     }
   });
