@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type {
   ActiveHarnessConfig,
   AppInfo,
@@ -11,9 +11,12 @@ import type {
   BoardChangedEvent,
   BoardPatchOp,
   BookContextInfo,
+  BookExportRequest,
+  BookExportResult,
   BookIndexData,
   BookPreferences,
   BookVisualBoard,
+  BookVolumeChoice,
   BookWritingStats,
   EntityGraphData,
   ExpansionGenerateRequest,
@@ -27,11 +30,22 @@ import type {
   ProviderSavePayload,
   ProviderTestResult,
   ReadWorkspaceFileResult,
+  ReferenceImportDialogResult,
+  ReferencePickExternalDbResult,
+  ReferenceReadRangeResult,
+  ReferenceSearchResult,
+  ReferenceShelfOverview,
+  ReferenceSourceKind,
+  ReferenceWorkInfo,
   RenameWorkspaceEntryResult,
   ResolvedMaterial,
   SkillPackageInfo,
   SkillsOverviewState,
   ThemeMode,
+  TimeMachineRestoreResult,
+  TimeMachineSnapshotDetail,
+  TimeMachineSnapshotMeta,
+  TimeMachineTrigger,
   WorkspaceChangeEvent,
   WorkspaceSearchMatch,
   WorkspaceSnapshot,
@@ -40,6 +54,7 @@ import type {
 
 export interface NovelBridgeApi {
   readonly platform: NodeJS.Platform;
+  getPathForFile(file: File): string;
   getAppInfo(): Promise<IpcResult<AppInfo>>;
   workspace: {
     getSettings(): Promise<IpcResult<AppSettings>>;
@@ -195,6 +210,63 @@ export interface NovelBridgeApi {
       payload: AssistantBookScopePayload & { id: string; optionId: string }
     ): Promise<IpcResult<{ ok: boolean }>>;
   };
+  reference: {
+    listOverview(): Promise<IpcResult<ReferenceShelfOverview>>;
+    importDialog(): Promise<IpcResult<ReferenceImportDialogResult>>;
+    importFile(filePath: string): Promise<IpcResult<ReferenceWorkInfo>>;
+    deleteWork(workId: string): Promise<IpcResult<ReferenceShelfOverview>>;
+    search(payload: {
+      query: string;
+      mode?: string;
+      workIds?: string[];
+      categories?: string[];
+      limit?: number;
+    }): Promise<IpcResult<ReferenceSearchResult>>;
+    readRange(payload: {
+      workId?: string;
+      volumeId: string;
+      revisionId?: string;
+      source?: ReferenceSourceKind;
+      startOrdinal?: number;
+      endOrdinal?: number;
+      beforeCount?: number;
+      afterCount?: number;
+    }): Promise<IpcResult<ReferenceReadRangeResult>>;
+    setExternalDb(dbPath: string | null): Promise<IpcResult<ReferenceShelfOverview>>;
+    pickExternalDb(): Promise<IpcResult<ReferencePickExternalDbResult>>;
+  };
+  timeMachine: {
+    record(payload: {
+      bookRoot?: string;
+      bookId?: string;
+      relPath: string;
+      content: string;
+      trigger: TimeMachineTrigger;
+    }): Promise<IpcResult<TimeMachineSnapshotMeta | null>>;
+    list(payload: {
+      bookRoot?: string;
+      bookId?: string;
+      relPath: string;
+      limit?: number;
+    }): Promise<IpcResult<TimeMachineSnapshotMeta[]>>;
+    get(payload: {
+      bookRoot?: string;
+      bookId?: string;
+      snapshotId: string;
+    }): Promise<IpcResult<TimeMachineSnapshotDetail | null>>;
+    restore(payload: {
+      bookRoot?: string;
+      bookId?: string;
+      snapshotId: string;
+    }): Promise<IpcResult<TimeMachineRestoreResult>>;
+  };
+  export: {
+    listVolumes(payload: {
+      bookRoot?: string;
+      bookId?: string;
+    }): Promise<IpcResult<BookVolumeChoice[]>>;
+    run(payload: BookExportRequest): Promise<IpcResult<BookExportResult>>;
+  };
   window: {
     openPopout(payload: { relPath: string; title?: string }): Promise<IpcResult<{ windowId: number }>>;
     openBoardPopout(payload?: {
@@ -215,6 +287,13 @@ export interface NovelBridgeApi {
 
 const novelApi: NovelBridgeApi = {
   platform: process.platform,
+  getPathForFile: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return "";
+    }
+  },
   getAppInfo: (): Promise<IpcResult<AppInfo>> => ipcRenderer.invoke("app:getInfo"),
   workspace: {
     getSettings: () => ipcRenderer.invoke("workspace:getSettings"),
@@ -292,6 +371,26 @@ const novelApi: NovelBridgeApi = {
     countLaterChanges: (payload) => ipcRenderer.invoke("assistant:countLaterChanges", payload),
     undoCheckpoint: (payload) => ipcRenderer.invoke("assistant:undoCheckpoint", payload),
     respondPermission: (payload) => ipcRenderer.invoke("assistant:respondPermission", payload)
+  },
+  reference: {
+    listOverview: () => ipcRenderer.invoke("reference:listOverview"),
+    importDialog: () => ipcRenderer.invoke("reference:importDialog"),
+    importFile: (filePath) => ipcRenderer.invoke("reference:importFile", filePath),
+    deleteWork: (workId) => ipcRenderer.invoke("reference:deleteWork", workId),
+    search: (payload) => ipcRenderer.invoke("reference:search", payload),
+    readRange: (payload) => ipcRenderer.invoke("reference:readRange", payload),
+    setExternalDb: (dbPath) => ipcRenderer.invoke("reference:setExternalDb", dbPath),
+    pickExternalDb: () => ipcRenderer.invoke("reference:pickExternalDb")
+  },
+  timeMachine: {
+    record: (payload) => ipcRenderer.invoke("timeMachine:record", payload),
+    list: (payload) => ipcRenderer.invoke("timeMachine:list", payload),
+    get: (payload) => ipcRenderer.invoke("timeMachine:get", payload),
+    restore: (payload) => ipcRenderer.invoke("timeMachine:restore", payload)
+  },
+  export: {
+    listVolumes: (payload) => ipcRenderer.invoke("export:listVolumes", payload),
+    run: (payload) => ipcRenderer.invoke("export:run", payload)
   },
   window: {
     openPopout: (payload) => ipcRenderer.invoke("window:openPopout", payload),

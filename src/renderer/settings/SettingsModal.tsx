@@ -1,16 +1,18 @@
 import { useEffect } from "react";
-import { AlertCircle, Cpu, KeyRound, Puzzle, SlidersHorizontal, X } from "lucide-react";
+import { AlertCircle, Cpu, KeyRound, Library, Puzzle, SlidersHorizontal, X } from "lucide-react";
 import { useSettingsStore, type SettingsTabId } from "../stores/settings-store";
 import { EditorExpansionTab } from "./EditorExpansionTab";
 import { HarnessSettingsTab } from "./HarnessSettingsTab";
 import { ProviderWizardTab } from "./ProviderWizardTab";
+import { ReferenceShelfTab } from "./ReferenceShelfTab";
 import { SkillsManagerTab } from "./SkillsManagerTab";
 
 const TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: typeof KeyRound }> = [
   { id: "providers", label: "十大平台与 Key 向导", icon: KeyRound },
   { id: "harnesses", label: "Agent Harness", icon: Cpu },
   { id: "skills", label: "技能包 Skills", icon: Puzzle },
-  { id: "editor", label: "扩写与编辑器", icon: SlidersHorizontal }
+  { id: "editor", label: "扩写与编辑器", icon: SlidersHorizontal },
+  { id: "reference", label: "参考书架", icon: Library }
 ];
 
 export function SettingsModal() {
@@ -96,6 +98,7 @@ export function SettingsModal() {
           {activeTab === "harnesses" && <HarnessSettingsTab />}
           {activeTab === "skills" && <SkillsManagerTab />}
           {activeTab === "editor" && <EditorExpansionTab />}
+          {activeTab === "reference" && <ReferenceShelfTab />}
         </div>
       </div>
     </div>

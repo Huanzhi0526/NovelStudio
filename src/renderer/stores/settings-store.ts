@@ -10,7 +10,7 @@ import type {
   SkillsOverviewState
 } from "../../shared/types";
 
-export type SettingsTabId = "providers" | "harnesses" | "skills" | "editor";
+export type SettingsTabId = "providers" | "harnesses" | "skills" | "editor" | "reference";
 
 export interface SettingsStoreState {
   modalOpen: boolean;

@@ -48,6 +48,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   bottomBoardTab: "storyline",
   focusMode: false,
   commandPaletteOpen: false,
+  exportModalOpen: false,
+  evidenceReaderTarget: null,
   searchQuery: "",
   searchResults: [],
   searchLoading: false,
@@ -213,6 +215,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
 
+  syncRestoredFileContent: (relPath, content) => {
+    set((state) => {
+      const buf = state.openFiles[relPath];
+      if (!buf) return state;
+      return {
+        openFiles: {
+          ...state.openFiles,
+          [relPath]: { ...buf, content, savedContent: content, dirty: false }
+        }
+      };
+    });
+  },
+
   closeFileBuffer: (relPath) => {
     set((state) => {
       const next = { ...state.openFiles };
@@ -274,6 +289,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setBottomBoardTab: (bottomBoardTab) => set({ bottomBoardTab }),
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  setExportModalOpen: (exportModalOpen) => set({ exportModalOpen }),
+  openEvidenceReader: (evidenceReaderTarget) => set({ evidenceReaderTarget }),
+  closeEvidenceReader: () => set({ evidenceReaderTarget: null }),
   setPromptDialog: (promptDialog) => set({ promptDialog }),
   clearError: () => set({ errorMessage: null }),
 

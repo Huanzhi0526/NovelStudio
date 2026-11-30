@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3、Milestone 4（底部图形化故事看板 `Alt+B` 三视图、JSON Canvas 1.0 `.canvas` 白板与轻量人物设定关系图谱）
-- **下一步**：Milestone 5（轻量本地参考书架 FTS5 + 繁简分词、正文本地时光机与 TXT/EPUB3/DOCX 导出）
+- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3、Milestone 4、Milestone 5（轻量本地参考书架 FTS5 + 外部只读挂载、正文本地时光机与顺序感知 TXT/EPUB3/DOCX 导出）
+- **下一步**：Milestone 6（三端打包配置 `electron-builder.yml`、GitHub Actions CI/Release 流水线、全仓卫生审查与本地 Linux 打包验证）
 
 ## 已完成里程碑记录
 
@@ -49,10 +49,17 @@
 - **主控边界修复**：为全部 Electron `BrowserWindow` 补齐 `setWindowOpenHandler`（仅放行 `http/https` 外部浏览器打开并拦截其他协议/子窗弹出）；修复 `EntityGraphPane` 因 `adjacencyMap` 依赖重建 Canvas 实例与模拟冷却后搜索高亮/主题切换未重绘问题；抽离通用 `CommitInput`（支持中文 IME 组合输入与 Enter/失焦提交），修复检查器必填字段无法清空最后一字及逐键高频落盘问题。
 - **验证结果**：`check-licenses`（268 包 0 违规）、`typecheck`（0 errors）、`vitest`（14 套件 55 用例全绿）、`electron-vite build` 全通过。
 
+### Milestone 5（2026-11-30）
+- **轻量本地参考书架（原生 `node:sqlite` + FTS5 + 繁简分词 & 外部只读库挂载）**：新增 MIT 协议 `docx` 与 `chardet` 依赖，复用 Node 22 / Electron 35 原生 `node:sqlite`（零 C++ 本地编译依赖）落地 `src/main/reference/`（`t2cn.mjs`、`text-index.ts`、`txt-epub-importer.ts`、`shelf-chunker.ts`、`shelf-store.ts`、`external-reference-reader.ts`），支持 GB18030/GBK/UTF-8 TXT 零乱码分卷分章导入、EPUB/MD 解析导入、繁简归一化 FTS5 毫秒级检索、可选挂载外部只读 `reference-v2.sqlite` 并接入右侧助手 `/search` 与 4 项参考 MCP 工具；前端提供设置中心「参考书架」标签页与支持双向分页滚动的 `EvidenceReaderModal`（一键引用片段到对话）。
+- **正文本地时光机**：新增 `src/main/book/time-machine.ts`（单书独立 SQLite 快照存储、仅限 `正文/**/*.md`、SHA-256 去重、保留最近 200 版本、恢复前强制自动备份 `before_restore`）与 `TimeMachineDrawer.tsx`（基于 `charDiff` 红删绿增字符级对比、复制全文与一键安全恢复），并在 `NovelEditorPane.tsx` 挂载 5 分钟定时/失焦/保存自动快照。
+- **顺序感知多格式导出**：新增 `src/main/book/book-exporter.ts` 与 `export-formatters.ts`，严格遵循 `.novel-studio/order.json` 自定义排章顺序并剥离 Markdown/双链/未采纳扩写提示，支持整书或分卷导出 UTF-8 `.txt`、合规 EPUB 3（首位无压缩 `mimetype` + `content.opf` + `nav.xhtml` + `toc.ncx`）与规范 `.docx`，并落地 `ExportBookModal.tsx`。
+- **主控边界修复**：在 `src/preload/index.ts` 接入 Electron 35 `webUtils.getPathForFile` 以在 `sandbox: true` 下原生支持拖拽导入参考书；为 EPUB `href` 增加 `#`/`?` 清理与非法 `%` 安全解码；为 `ExternalReferenceReader.search` 补齐 `categories` 过滤；为 `EvidenceReaderModal` 增加初始滚动就绪锁避免打开瞬间多发前文分页请求；在 `BookTimeMachineService.restoreSnapshot` 读取磁盘前增加符号链接与 `realpath` 双重校验。
+- **验证结果**：`check-licenses`（274 包 0 违规）、`typecheck`（0 errors）、`vitest`（16 套件 59 用例全绿）、`electron-vite build` 全通过。
+
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
 - [x] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
 - [x] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
 - [x] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱
-- [ ] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
+- [x] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
 - [ ] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布

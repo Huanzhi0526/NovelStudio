@@ -4,6 +4,7 @@ import type {
   BookContextInfo,
   ExpansionSyntaxOptions,
   FileTreeNode,
+  ReferenceSourceKind,
   ThemeMode,
   WorkspaceChangeEvent,
   WorkspaceSearchMatch,
@@ -43,6 +44,16 @@ export type PromptDialogState =
       onConfirm: () => Promise<void> | void;
     };
 
+export interface EvidenceReaderTarget {
+  workId: string;
+  volumeId: string;
+  source: ReferenceSourceKind;
+  startOrdinal: number;
+  endOrdinal: number;
+  workTitle?: string;
+  chapterTitle?: string;
+}
+
 export interface WorkspaceState {
   initialized: boolean;
   theme: ThemeMode;
@@ -63,6 +74,8 @@ export interface WorkspaceState {
   bottomBoardTab: BottomBoardTab;
   focusMode: boolean;
   commandPaletteOpen: boolean;
+  exportModalOpen: boolean;
+  evidenceReaderTarget: EvidenceReaderTarget | null;
   searchQuery: string;
   searchResults: WorkspaceSearchMatch[];
   searchLoading: boolean;
@@ -88,6 +101,7 @@ export interface WorkspaceState {
   openFile(relPath: string, forceReload?: boolean): Promise<boolean>;
   setActiveRelPath(relPath: string | null): void;
   updateFileContent(relPath: string, content: string): void;
+  syncRestoredFileContent(relPath: string, content: string): void;
   saveFile(relPath: string): Promise<boolean>;
   closeFileBuffer(relPath: string): void;
   handleWorkspaceChanged(events: WorkspaceChangeEvent[]): Promise<void>;
@@ -116,6 +130,9 @@ export interface WorkspaceState {
   setBottomBoardTab(tab: BottomBoardTab): void;
   toggleFocusMode(): void;
   setCommandPaletteOpen(open: boolean): void;
+  setExportModalOpen(open: boolean): void;
+  openEvidenceReader(target: EvidenceReaderTarget): void;
+  closeEvidenceReader(): void;
   setPromptDialog(dialog: PromptDialogState | null): void;
   clearError(): void;
   flashStatus(msg: string): void;

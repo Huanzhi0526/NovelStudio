@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import { Archive, FileText, Info, Paperclip, Sparkles } from "lucide-react";
+import { Archive, BookOpen, FileText, Info, Paperclip, Sparkles } from "lucide-react";
 import { formatRelativeTime } from "../../shared/diff";
 import type { AssistantRuntimeState } from "../../shared/types";
+import { useWorkspaceStore } from "../stores/workspace-store";
 import { FileChangeDiffCard } from "./FileChangeDiffCard";
 import { PermissionPromptCard } from "./PermissionPromptCard";
 import { ThinkingBlock } from "./ThinkingBlock";
@@ -25,6 +26,7 @@ export function MessageTimeline({
   onRespondPermission
 }: MessageTimelineProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const openEvidenceReader = useWorkspaceStore((s) => s.openEvidenceReader);
   const messages = runtime.activeThread.messages;
 
   useEffect(() => {
@@ -143,6 +145,42 @@ export function MessageTimeline({
             {msg.thought && <ThinkingBlock thought={msg.thought} />}
             {msg.toolSteps && msg.toolSteps.length > 0 && <ToolStepsTrace steps={msg.toolSteps} />}
             <div className="ns-asst-msg-text">{msg.text}</div>
+            {msg.referenceSearch && msg.referenceSearch.hits.length > 0 && (
+              <div className="ns-asst-ref-hits">
+                {msg.referenceSearch.hits.slice(0, 8).map((hit) => (
+                  <div key={hit.hitId} className="ns-asst-ref-hit-card">
+                    <div className="ns-asst-ref-hit-meta">
+                      <span className="ns-asst-ref-hit-work">《{hit.workTitle}》</span>
+                      <span className="ns-asst-ref-hit-chap">{hit.chapterTitle}</span>
+                      <span className="ns-badge">
+                        {hit.source === "external" ? "外部" : "本地"} · #{hit.startOrdinal}-
+                        {hit.endOrdinal}
+                      </span>
+                    </div>
+                    <div className="ns-asst-ref-hit-snippet">{hit.snippet}</div>
+                    <button
+                      type="button"
+                      className="ns-btn ns-btn-compact"
+                      disabled={!hit.volumeId}
+                      onClick={() =>
+                        openEvidenceReader({
+                          workId: hit.workId,
+                          volumeId: hit.volumeId,
+                          source: hit.source,
+                          startOrdinal: hit.startOrdinal,
+                          endOrdinal: hit.endOrdinal,
+                          workTitle: hit.workTitle,
+                          chapterTitle: hit.chapterTitle
+                        })
+                      }
+                    >
+                      <BookOpen size={11} />
+                      <span>精读前后文</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {msg.fileChanges?.map((ch) => (
               <FileChangeDiffCard key={ch.changeId} change={ch} busy={runtime.busy} />
             ))}

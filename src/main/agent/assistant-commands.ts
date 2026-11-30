@@ -3,7 +3,8 @@ import { existsSync } from "node:fs";
 import type {
   AssistantFileChange,
   AssistantMessage,
-  AssistantRuntimeState
+  AssistantRuntimeState,
+  ReferenceSearchResult
 } from "../../shared/types";
 import { formatHistoryMessages, parseCompactPayload } from "./assistant-context";
 import type { AssistantCommandDeps, BookEntry } from "./assistant-types";
@@ -110,11 +111,21 @@ export async function handleAssistantSlashCommand(
   }
 
   if (cmd === "/search") {
-    const result = await executeBookMcpTool(
+    const queryText = argText || "核心设定";
+    const rawResult = await executeBookMcpTool(
       deps.createToolContext(entry),
       "reference_search",
-      { query: argText || "核心设定", mode: "local" }
+      { query: queryText, mode: "local" }
     );
+    const searchRes = isReferenceSearchResult(rawResult) ? rawResult : undefined;
+    const summaryText = searchRes
+      ? searchRes.hits.length > 0
+        ? `参考书架检索「${searchRes.query}」命中 ${searchRes.hits.length} 条结果（点击下方卡片可精读前后文并引用到对话）：`
+        : searchRes.message || `参考书架中未检索到「${searchRes.query}」相关内容。`
+      : typeof (rawResult as Record<string, unknown>)?.message === "string"
+        ? ((rawResult as Record<string, unknown>).message as string)
+        : JSON.stringify(rawResult, null, 2);
+
     thread.messages.push({
       id: randomUUID(),
       kind: "chat",
@@ -124,13 +135,11 @@ export async function handleAssistantSlashCommand(
     });
     thread.messages.push({
       id: randomUUID(),
-      kind: "system",
+      kind: "chat",
       role: "assistant",
       createdAt: new Date().toISOString(),
-      text:
-        typeof (result as Record<string, unknown>)?.message === "string"
-          ? ((result as Record<string, unknown>).message as string)
-          : JSON.stringify(result, null, 2)
+      text: summaryText,
+      ...(searchRes ? { referenceSearch: searchRes } : {})
     });
     entry.store.saveThread(thread);
     const state = deps.buildRuntimeState(entry);
@@ -231,4 +240,15 @@ async function compactAssistantThread(
   const state = deps.buildRuntimeState(entry);
   deps.emit({ bookKey: entry.bookKey, type: "done", state });
   return state;
+}
+
+function isReferenceSearchResult(value: unknown): value is ReferenceSearchResult {
+  if (!value || typeof value !== "object") return false;
+  const rec = value as Record<string, unknown>;
+  return (
+    typeof rec.available === "boolean" &&
+    typeof rec.jobId === "string" &&
+    typeof rec.query === "string" &&
+    Array.isArray(rec.hits)
+  );
 }

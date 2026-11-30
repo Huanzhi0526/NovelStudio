@@ -276,3 +276,23 @@ export type {
   SkillPackageInfo,
   SkillsOverviewState
 } from "./agent-types";
+
+export type {
+  BookExportFormat,
+  BookExportRequest,
+  BookExportResult,
+  BookVolumeChoice,
+  ReferenceImportDialogResult,
+  ReferenceParagraphItem,
+  ReferencePickExternalDbResult,
+  ReferenceReadRangeResult,
+  ReferenceSearchHit,
+  ReferenceSearchResult,
+  ReferenceShelfOverview,
+  ReferenceSourceKind,
+  ReferenceWorkInfo,
+  TimeMachineRestoreResult,
+  TimeMachineSnapshotDetail,
+  TimeMachineSnapshotMeta,
+  TimeMachineTrigger
+} from "./m5-types";

@@ -30,6 +30,7 @@ import {
   selectExpansionRangeInView
 } from "./extensions/expansion-targets";
 import { InlineReviewBar } from "./InlineReviewBar";
+import { TimeMachineDrawer, useChapterTimeMachine } from "./TimeMachineDrawer";
 import { useEditorHoverCard } from "./useEditorHoverCard";
 import { useInlineExpansion } from "./useInlineExpansion";
 
@@ -63,28 +64,31 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const updateFileContent = useWorkspaceStore((s) => s.updateFileContent);
+  const syncRestoredFileContent = useWorkspaceStore((s) => s.syncRestoredFileContent);
   const saveFile = useWorkspaceStore((s) => s.saveFile);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
 
-  const livePreview = useEditorPrefsStore((s) => s.livePreview);
-  const firstLineIndent = useEditorPrefsStore((s) => s.firstLineIndent);
-  const entityHighlightEnabled = useEditorPrefsStore((s) => s.entityHighlightEnabled);
-  const typewriterMode = useEditorPrefsStore((s) => s.typewriterMode);
-  const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
-  const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
-  const autoIncludeMaterials = useEditorPrefsStore((s) => s.autoIncludeMaterials);
-  const expansionDefaultLength = useEditorPrefsStore((s) => s.expansionDefaultLength);
-  const bookIndexById = useEditorPrefsStore((s) => s.bookIndexById);
-
-  const toggleLivePreview = useEditorPrefsStore((s) => s.toggleLivePreview);
-  const toggleFirstLineIndent = useEditorPrefsStore((s) => s.toggleFirstLineIndent);
-  const toggleEntityHighlight = useEditorPrefsStore((s) => s.toggleEntityHighlight);
-  const toggleTypewriterMode = useEditorPrefsStore((s) => s.toggleTypewriterMode);
+  const {
+    livePreview,
+    firstLineIndent,
+    entityHighlightEnabled,
+    typewriterMode,
+    expansionSyntax,
+    expansionPrefix,
+    autoIncludeMaterials,
+    expansionDefaultLength,
+    bookIndexById,
+    toggleLivePreview,
+    toggleFirstLineIndent,
+    toggleEntityHighlight,
+    toggleTypewriterMode
+  } = useEditorPrefsStore();
   const addAttachment = useAssistantDraftStore((s) => s.addAttachment);
 
   const [backlinksOpen, setBacklinksOpen] = useState(false);
+  const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [localToast, setLocalToast] = useState<string | null>(null);
 
   const buffer = standaloneBuffer ?? storeBuffer;
@@ -133,10 +137,32 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     else updateFileContent(relPath, next);
   };
 
+  const { recordSnapshot, handleRestored } = useChapterTimeMachine({
+    enabled: isManuscript && Boolean(buffer && !buffer.loading && !buffer.error),
+    bookId: ownerBook?.id,
+    bookRoot: ownerBook?.bookRoot,
+    relPath,
+    getContent: () => viewRef.current?.state.doc.toString() ?? buffer?.content ?? "",
+    isDirty: Boolean(buffer?.dirty),
+    viewRef,
+    lastSyncedContentRef,
+    onApplyRestored: (restored) => {
+      if (standaloneBuffer) standaloneBuffer.onChange(restored);
+      else syncRestoredFileContent(relPath, restored);
+    }
+  });
+
   const onSaveRef = useRef<() => void>(() => {});
   onSaveRef.current = () => {
-    if (standaloneBuffer) void standaloneBuffer.onSave();
-    else void saveFile(relPath);
+    void (async () => {
+      if (standaloneBuffer) {
+        await standaloneBuffer.onSave();
+        await recordSnapshot("save");
+      } else {
+        const ok = await saveFile(relPath);
+        if (ok) await recordSnapshot("save");
+      }
+    })();
   };
 
   const expansion = useInlineExpansion({
@@ -202,28 +228,12 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   }, [isReady, relPath]);
 
   useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    reconfigureNovelEditor(view, compartmentsRef.current, {
-      livePreview,
-      firstLineIndent,
-      entityHighlightEnabled,
-      typewriterMode,
-      isManuscript,
-      expansionSyntax,
-      expansionPrefix,
-      getEntities: () => entitiesRef.current
+    if (!viewRef.current) return;
+    reconfigureNovelEditor(viewRef.current, compartmentsRef.current, {
+      livePreview, firstLineIndent, entityHighlightEnabled, typewriterMode,
+      isManuscript, expansionSyntax, expansionPrefix, getEntities: () => entitiesRef.current
     });
-  }, [
-    livePreview,
-    firstLineIndent,
-    entityHighlightEnabled,
-    typewriterMode,
-    expansionSyntax,
-    expansionPrefix,
-    isManuscript,
-    bookIndex
-  ]);
+  }, [livePreview, firstLineIndent, entityHighlightEnabled, typewriterMode, expansionSyntax, expansionPrefix, isManuscript, bookIndex]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -357,6 +367,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         typewriterMode={typewriterMode}
         backlinksCount={backlinks.length}
         backlinksOpen={backlinksOpen}
+        timeMachineOpen={timeMachineOpen}
         netWords={netWords}
         dirty={buffer.dirty}
         saving={buffer.saving}
@@ -367,46 +378,50 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         onTriggerExpansion={() => void expansion.triggerAtCursor(false)}
         onCopyPureManuscript={() => void copyPureManuscript()}
         onToggleBacklinks={() => setBacklinksOpen((v) => !v)}
+        onToggleTimeMachine={() => setTimeMachineOpen((v) => !v)}
         onSave={() => onSaveRef.current()}
       />
 
-      <div className="ns-cm-wrapper">
-        <div ref={hostRef} className="ns-cm-host" />
-        {expSnap && (
-          <InlineReviewBar
-            status={expSnap.status}
-            promptPreview={expSnap.promptPreview}
-            draftCharCount={countPreviewChars(expSnap.draftText)}
-            versionIndex={expSnap.versionIdx}
-            versionCount={expSnap.versions.length}
-            escArmed={expSnap.escArmed}
-            errorMessage={expSnap.errorMessage}
-            errorCode={expSnap.errorCode}
-            onStopGenerating={expansion.stopGenerating}
-            onScrollToPreview={expansion.scrollToPreview}
-            onSwitchVersion={expansion.switchVersion}
-            onToggleEditing={expansion.toggleEditing}
-            onReopenSettings={expansion.reopenSettingsModal}
-            onRegenerate={expansion.regenerate}
-            onDiscard={expansion.discard}
-            onCommit={expansion.commit}
+      <div className="ns-editor-main-row">
+        <div className="ns-cm-wrapper">
+          <div ref={hostRef} className="ns-cm-host" />
+          {expSnap && (
+            <InlineReviewBar
+              status={expSnap.status}
+              promptPreview={expSnap.promptPreview}
+              draftCharCount={countPreviewChars(expSnap.draftText)}
+              versionIndex={expSnap.versionIdx}
+              versionCount={expSnap.versions.length}
+              escArmed={expSnap.escArmed}
+              errorMessage={expSnap.errorMessage}
+              errorCode={expSnap.errorCode}
+              onStopGenerating={expansion.stopGenerating}
+              onScrollToPreview={expansion.scrollToPreview}
+              onSwitchVersion={expansion.switchVersion}
+              onToggleEditing={expansion.toggleEditing}
+              onReopenSettings={expansion.reopenSettingsModal}
+              onRegenerate={expansion.regenerate}
+              onDiscard={expansion.discard}
+              onCommit={expansion.commit}
+            />
+          )}
+        </div>
+        {isManuscript && (
+          <TimeMachineDrawer
+            open={timeMachineOpen}
+            bookId={ownerBook?.id}
+            bookRoot={ownerBook?.bookRoot}
+            relPath={relPath}
+            currentContent={buffer.content}
+            onClose={() => setTimeMachineOpen(false)}
+            onNotify={notify}
+            onRestored={handleRestored}
           />
         )}
       </div>
 
-      <BacklinksPanel
-        open={backlinksOpen}
-        backlinks={backlinks}
-        onToggle={() => setBacklinksOpen((v) => !v)}
-        onOpenNote={handleOpenLinkedNote}
-      />
-
-      <EntityHoverCard
-        card={hover.hoverCard}
-        onMouseEnterCard={hover.cancelHideHover}
-        onMouseLeaveCard={hover.scheduleHideHover}
-        onOpenNote={handleOpenLinkedNote}
-      />
+      <BacklinksPanel open={backlinksOpen} backlinks={backlinks} onToggle={() => setBacklinksOpen((v) => !v)} onOpenNote={handleOpenLinkedNote} />
+      <EntityHoverCard card={hover.hoverCard} onMouseEnterCard={hover.cancelHideHover} onMouseLeaveCard={hover.scheduleHideHover} onOpenNote={handleOpenLinkedNote} />
 
       <ExpansionModal
         open={expansion.modalState.open}

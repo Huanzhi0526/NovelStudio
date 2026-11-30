@@ -58,6 +58,7 @@ export interface AppSettings {
   activeHarnessId: HarnessId;
   webSearchEnabled: boolean;
   expansionPrefs?: ExpansionGlobalPreferences;
+  externalReferenceDbPath?: string | null;
 }
 
 export interface ReadWorkspaceFileResult {

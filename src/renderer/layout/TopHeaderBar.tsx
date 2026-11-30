@@ -1,7 +1,9 @@
 import {
   BookOpen,
   Command,
+  Download,
   FolderOpen,
+  Library,
   Maximize2,
   Minimize2,
   Moon,
@@ -46,6 +48,7 @@ export function TopHeaderBar() {
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
   const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
   const toggleFocusMode = useWorkspaceStore((s) => s.toggleFocusMode);
+  const setExportModalOpen = useWorkspaceStore((s) => s.setExportModalOpen);
   const openSettingsModal = useSettingsStore((s) => s.openModal);
 
   const books = snapshot?.books ?? [];
@@ -116,6 +119,28 @@ export function TopHeaderBar() {
             <span>关系图谱</span>
           </button>
         )}
+
+        {snapshot && books.length > 0 && (
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            onClick={() => setExportModalOpen(true)}
+            title="顺序感知多格式导出（TXT / EPUB3 / DOCX）"
+          >
+            <Download size={13} />
+            <span>导出</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact"
+          onClick={() => void openSettingsModal("reference")}
+          title="打开本地参考书架（FTS5 + 外部只读挂载）"
+        >
+          <Library size={13} />
+          <span>参考书架</span>
+        </button>
 
         {snapshot && (
           <button

@@ -2,6 +2,7 @@ import type {
   ExpansionTargetLength,
   SelectionQuickAction
 } from "./editor-types";
+import type { ReferenceSearchResult } from "./m5-types";
 import type { ExpansionTriggerSyntax, LineDiffOp, ToolStepLike } from "./types";
 
 export type ProviderPresetId =
@@ -145,6 +146,7 @@ export interface AssistantMessage {
   fileChanges?: AssistantFileChange[];
   mentions?: string[];
   attachments?: AssistantAttachmentRef[];
+  referenceSearch?: ReferenceSearchResult;
 }
 
 export interface AssistantThreadSummary {

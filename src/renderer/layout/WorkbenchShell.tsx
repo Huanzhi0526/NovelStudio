@@ -1,5 +1,7 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { AlertCircle, Files, Minimize2, Search, X } from "lucide-react";
+import { EvidenceReaderModal } from "../assistant/EvidenceReaderModal";
+import { ExportBookModal } from "../settings/ExportBookModal";
 import { SettingsModal } from "../settings/SettingsModal";
 import { useAssistantStore } from "../stores/assistant-store";
 import { useBoardStore } from "../stores/board-store";
@@ -251,6 +253,8 @@ export function WorkbenchShell() {
       <CommandPalette />
       <WorkspacePromptModal />
       <SettingsModal />
+      <EvidenceReaderModal />
+      <ExportBookModal />
     </div>
   );
 }

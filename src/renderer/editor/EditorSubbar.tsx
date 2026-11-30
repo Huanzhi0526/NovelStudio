@@ -5,6 +5,7 @@ import {
   Code2,
   Copy,
   Eye,
+  History,
   Link2,
   Pilcrow,
   Save,
@@ -22,6 +23,7 @@ export interface EditorSubbarProps {
   typewriterMode: boolean;
   backlinksCount: number;
   backlinksOpen: boolean;
+  timeMachineOpen: boolean;
   netWords: number;
   dirty: boolean;
   saving: boolean;
@@ -32,6 +34,7 @@ export interface EditorSubbarProps {
   onTriggerExpansion: () => void;
   onCopyPureManuscript: () => void;
   onToggleBacklinks: () => void;
+  onToggleTimeMachine: () => void;
   onSave: () => void;
 }
 
@@ -45,6 +48,7 @@ export function EditorSubbar({
   typewriterMode,
   backlinksCount,
   backlinksOpen,
+  timeMachineOpen,
   netWords,
   dirty,
   saving,
@@ -55,6 +59,7 @@ export function EditorSubbar({
   onTriggerExpansion,
   onCopyPureManuscript,
   onToggleBacklinks,
+  onToggleTimeMachine,
   onSave
 }: EditorSubbarProps) {
   return (
@@ -136,6 +141,17 @@ export function EditorSubbar({
             <Link2 size={12} />
             <span>{backlinksCount}</span>
           </button>
+          {isManuscript && (
+            <button
+              type="button"
+              className={`ns-btn ns-btn-compact ${timeMachineOpen ? "ns-btn-primary" : ""}`}
+              onClick={onToggleTimeMachine}
+              title="打开本章时光机（历史快照与字符级 Diff 恢复）"
+            >
+              <History size={12} />
+              <span>时光机</span>
+            </button>
+          )}
         </div>
 
         <span className="ns-word-stat">净字数 {netWords.toLocaleString("zh-CN")}</span>

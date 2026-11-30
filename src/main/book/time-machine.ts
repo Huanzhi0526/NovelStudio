@@ -1,0 +1,302 @@
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { countNovelNetWords } from "../../shared/markdown-clean";
+import type {
+  TimeMachineRestoreResult,
+  TimeMachineSnapshotDetail,
+  TimeMachineSnapshotMeta,
+  TimeMachineTrigger
+} from "../../shared/types";
+import {
+  assertSafePathInput,
+  atomicWriteInsideRoot,
+  isStrictlyInside,
+  SandboxError
+} from "./book-sandbox-fs";
+
+const MAX_SNAPSHOTS_PER_CHAPTER = 200;
+
+const TIME_MACHINE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS snapshots (
+  id TEXT PRIMARY KEY,
+  rel_path TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  content TEXT NOT NULL,
+  word_count INTEGER NOT NULL,
+  trigger TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_snapshots_rel_time
+  ON snapshots(rel_path, created_at DESC);
+`;
+
+export interface TimeMachineServiceOptions {
+  storageDir: string;
+}
+
+export interface RecordSnapshotInput {
+  bookRoot: string;
+  relPath: string;
+  content: string;
+  trigger: TimeMachineTrigger;
+}
+
+function sha256Hex(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function resolveRealBookRoot(bookRoot: string): string {
+  assertSafePathInput(bookRoot, "作品目录");
+  const resolved = resolve(bookRoot);
+  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+    throw new SandboxError("BOOK_NOT_FOUND", `作品目录不存在: ${bookRoot}`);
+  }
+  return realpathSync(resolved);
+}
+
+/**
+ * Normalizes a workspace-relative or book-relative manuscript path into
+ * `正文/.../*.md`. Returns null if the file is not under `正文/`.
+ */
+export function normalizeManuscriptRelPath(
+  realBookRoot: string,
+  rawRelPath: string
+): string | null {
+  if (typeof rawRelPath !== "string" || !rawRelPath.trim() || rawRelPath.includes("\0")) {
+    return null;
+  }
+  const parts = rawRelPath
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.includes("..") || parts.includes(".") || parts.some((p) => p.startsWith("."))) {
+    return null;
+  }
+
+  let bookRelParts: string[] | null = null;
+  if (parts[0] === MANUSCRIPT_DIR_NAME) {
+    bookRelParts = parts;
+  } else if (parts.length >= 3 && parts[0] === basename(realBookRoot) && parts[1] === MANUSCRIPT_DIR_NAME) {
+    bookRelParts = parts.slice(1);
+  }
+
+  if (!bookRelParts || bookRelParts.length < 2) return null;
+  const normalized = bookRelParts.join("/");
+  if (!normalized.toLowerCase().endsWith(".md")) return null;
+  return normalized;
+}
+
+export class BookTimeMachineService {
+  readonly storageDir: string;
+  private readonly dbs = new Map<string, DatabaseSync>();
+
+  constructor(options: TimeMachineServiceOptions) {
+    this.storageDir = resolve(options.storageDir);
+  }
+
+  private getDbForBook(realBookRoot: string): DatabaseSync {
+    const existing = this.dbs.get(realBookRoot);
+    if (existing) return existing;
+
+    mkdirSync(this.storageDir, { recursive: true });
+    const bookHash = sha256Hex(realBookRoot).slice(0, 16);
+    const dbPath = join(this.storageDir, `${bookHash}.sqlite`);
+    const db = new DatabaseSync(dbPath);
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    db.exec(TIME_MACHINE_SCHEMA_SQL);
+    this.dbs.set(realBookRoot, db);
+    return db;
+  }
+
+  closeAll(): void {
+    for (const db of this.dbs.values()) {
+      try {
+        db.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+    this.dbs.clear();
+  }
+
+  recordSnapshot(input: RecordSnapshotInput): TimeMachineSnapshotMeta | null {
+    const realBook = resolveRealBookRoot(input.bookRoot);
+    const relPath = normalizeManuscriptRelPath(realBook, input.relPath);
+    if (!relPath) return null;
+
+    const db = this.getDbForBook(realBook);
+    const content = String(input.content ?? "");
+    const contentHash = sha256Hex(content);
+
+    if (input.trigger !== "before_restore") {
+      const latest = db
+        .prepare(
+          `SELECT content_hash FROM snapshots
+           WHERE rel_path = ?
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT 1`
+        )
+        .get(relPath) as { content_hash: string } | undefined;
+
+      if (latest && latest.content_hash === contentHash) {
+        return null;
+      }
+    }
+
+    const id = randomUUID();
+    const wordCount = countNovelNetWords(content);
+    const createdAt = new Date().toISOString();
+
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare(
+        `INSERT INTO snapshots(id, rel_path, content_hash, content, word_count, trigger, created_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, relPath, contentHash, content, wordCount, input.trigger, createdAt);
+
+      db.prepare(
+        `DELETE FROM snapshots
+         WHERE rel_path = ?
+           AND id NOT IN (
+             SELECT id FROM snapshots
+             WHERE rel_path = ?
+             ORDER BY created_at DESC, rowid DESC
+             LIMIT ?
+           )`
+      ).run(relPath, relPath, MAX_SNAPSHOTS_PER_CHAPTER);
+
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+
+    return {
+      id,
+      relPath,
+      contentHash,
+      wordCount,
+      trigger: input.trigger,
+      createdAt
+    };
+  }
+
+  listSnapshots(bookRoot: string, rawRelPath: string, limit = 100): TimeMachineSnapshotMeta[] {
+    const realBook = resolveRealBookRoot(bookRoot);
+    const relPath = normalizeManuscriptRelPath(realBook, rawRelPath);
+    if (!relPath) return [];
+
+    const db = this.getDbForBook(realBook);
+    const rows = db
+      .prepare(
+        `SELECT id, rel_path, content_hash, word_count, trigger, created_at
+         FROM snapshots
+         WHERE rel_path = ?
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT ?`
+      )
+      .all(relPath, Math.min(MAX_SNAPSHOTS_PER_CHAPTER, Math.max(1, limit))) as Array<{
+      id: string;
+      rel_path: string;
+      content_hash: string;
+      word_count: number;
+      trigger: TimeMachineTrigger;
+      created_at: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      relPath: r.rel_path,
+      contentHash: r.content_hash,
+      wordCount: r.word_count,
+      trigger: r.trigger,
+      createdAt: r.created_at
+    }));
+  }
+
+  getSnapshot(bookRoot: string, snapshotId: string): TimeMachineSnapshotDetail | null {
+    const realBook = resolveRealBookRoot(bookRoot);
+    const db = this.getDbForBook(realBook);
+    const row = db
+      .prepare(
+        `SELECT id, rel_path, content_hash, content, word_count, trigger, created_at
+         FROM snapshots WHERE id = ?`
+      )
+      .get(snapshotId) as
+      | {
+          id: string;
+          rel_path: string;
+          content_hash: string;
+          content: string;
+          word_count: number;
+          trigger: TimeMachineTrigger;
+          created_at: string;
+        }
+      | undefined;
+
+    if (!row) return null;
+    return {
+      id: row.id,
+      relPath: row.rel_path,
+      contentHash: row.content_hash,
+      content: row.content,
+      wordCount: row.word_count,
+      trigger: row.trigger,
+      createdAt: row.created_at
+    };
+  }
+
+  restoreSnapshot(
+    bookRoot: string,
+    snapshotId: string,
+    targetAbsPath?: string
+  ): TimeMachineRestoreResult {
+    const realBook = resolveRealBookRoot(bookRoot);
+    const targetSnap = this.getSnapshot(realBook, snapshotId);
+    if (!targetSnap) {
+      throw new SandboxError("SNAPSHOT_NOT_FOUND", "找不到指定的时光机历史快照");
+    }
+
+    const expectedAbs = resolve(realBook, ...targetSnap.relPath.split("/"));
+    const resolvedTarget = targetAbsPath ? resolve(targetAbsPath) : expectedAbs;
+    const manuscriptDir = resolve(realBook, MANUSCRIPT_DIR_NAME);
+
+    if (!isStrictlyInside(manuscriptDir, resolvedTarget)) {
+      throw new SandboxError("PATH_TRAVERSAL", "时光机仅允许恢复 正文/ 目录内的章节文件");
+    }
+
+    let backupSnapshot: TimeMachineSnapshotMeta | null = null;
+    if (existsSync(resolvedTarget)) {
+      const lst = lstatSync(resolvedTarget);
+      if (lst.isSymbolicLink()) {
+        throw new SandboxError("SYMLINK_FORBIDDEN", "禁止向符号链接恢复时光机快照");
+      }
+      const realTarget = realpathSync(resolvedTarget);
+      if (!isStrictlyInside(manuscriptDir, realTarget)) {
+        throw new SandboxError("PATH_TRAVERSAL", "恢复目标真实路径越界 正文/ 目录");
+      }
+      if (lst.isFile()) {
+        const currentDisk = readFileSync(realTarget, "utf8");
+        backupSnapshot = this.recordSnapshot({
+          bookRoot: realBook,
+          relPath: targetSnap.relPath,
+          content: currentDisk,
+          trigger: "before_restore"
+        });
+      }
+    }
+
+    atomicWriteInsideRoot(realBook, resolvedTarget, targetSnap.content);
+
+    return {
+      snapshot: targetSnap,
+      backupSnapshot,
+      restoredContent: targetSnap.content,
+      relPath: targetSnap.relPath
+    };
+  }
+}

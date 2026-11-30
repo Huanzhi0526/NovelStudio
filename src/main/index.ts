@@ -5,14 +5,17 @@ import type { AppInfo, IpcResult } from "../shared/types";
 import { AssistantService } from "./agent/assistant-service";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
+import { BookTimeMachineService } from "./book/time-machine";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerEditorIpcHandlers } from "./ipc/editor-ipc";
+import { registerM5IpcHandlers } from "./ipc/m5-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
 import { DirectExpansionEngine } from "./llm/direct-expansion";
 import { registerExpansionEngine } from "./llm/expansion-contract";
 import { ProviderManager } from "./llm/provider-presets";
+import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
 import { AppSettingsStore } from "./workspace/app-settings-store";
 
@@ -20,6 +23,8 @@ let mainWindow: BrowserWindow | null = null;
 const popoutWindows = new Map<string, BrowserWindow>();
 let runtimeController: WorkspaceRuntimeController | null = null;
 let assistantService: AssistantService | null = null;
+let shelfStore: ReferenceShelfStore | null = null;
+let timeMachineService: BookTimeMachineService | null = null;
 
 function broadcastToWindows(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -212,6 +217,18 @@ app.whenReady().then(() => {
   const providerManager = new ProviderManager(secretVault, settingsStore);
   const harnessRegistry = new HarnessRegistry({ userDataDir });
   const skillsManager = new SkillsManager(join(userDataDir, "skills"));
+  const initialSettings = settingsStore.load();
+
+  shelfStore = new ReferenceShelfStore({
+    dbPath: join(userDataDir, "reference-shelf", "shelf.sqlite"),
+    initialExternalDbPath: initialSettings.externalReferenceDbPath ?? null,
+    onExternalDbPathChanged: (nextPath) => {
+      settingsStore.update({ externalReferenceDbPath: nextPath });
+    }
+  });
+  timeMachineService = new BookTimeMachineService({
+    storageDir: join(userDataDir, "time-machine")
+  });
 
   assistantService = new AssistantService({
     userDataDir,
@@ -219,6 +236,7 @@ app.whenReady().then(() => {
     providerManager,
     harnessRegistry,
     skillsManager,
+    referenceProvider: shelfStore,
     onEvent: (event) => broadcastToWindows("assistant:event", event),
     onBoardChanged: (event) => broadcastToWindows("board:changed", event)
   });
@@ -269,6 +287,13 @@ app.whenReady().then(() => {
 
   registerAssistantIpcHandlers(assistantService);
 
+  registerM5IpcHandlers({
+    shelfStore,
+    timeMachine: timeMachineService,
+    getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
+    getMainWindow: () => mainWindow
+  });
+
   mainWindow = createMainWindow();
 
   app.on("activate", () => {
@@ -285,6 +310,8 @@ app.on("before-quit", () => {
   if (runtimeController) {
     void runtimeController.dispose();
   }
+  shelfStore?.close();
+  timeMachineService?.closeAll();
 });
 
 app.on("window-all-closed", () => {

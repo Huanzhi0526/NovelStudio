@@ -216,7 +216,12 @@ export class AppSettingsStore {
           : "auto",
         webSearchEnabled:
           typeof parsed.webSearchEnabled === "boolean" ? parsed.webSearchEnabled : true,
-        ...(expansionPrefs ? { expansionPrefs } : {})
+        ...(expansionPrefs ? { expansionPrefs } : {}),
+        ...(typeof parsed.externalReferenceDbPath === "string" && parsed.externalReferenceDbPath.trim()
+          ? { externalReferenceDbPath: parsed.externalReferenceDbPath.trim() }
+          : parsed.externalReferenceDbPath === null
+            ? { externalReferenceDbPath: null }
+            : {})
       };
     } catch {
       return createDefaultSettings();
@@ -240,7 +245,12 @@ export class AppSettingsStore {
       activeHarnessId: isValidHarnessId(next.activeHarnessId) ? next.activeHarnessId : "auto",
       webSearchEnabled:
         typeof next.webSearchEnabled === "boolean" ? next.webSearchEnabled : true,
-      ...(expansionPrefs ? { expansionPrefs } : {})
+      ...(expansionPrefs ? { expansionPrefs } : {}),
+      ...(typeof next.externalReferenceDbPath === "string" && next.externalReferenceDbPath.trim()
+        ? { externalReferenceDbPath: next.externalReferenceDbPath.trim() }
+        : next.externalReferenceDbPath === null
+          ? { externalReferenceDbPath: null }
+          : {})
     };
     const parent = dirname(this.settingsPath);
     mkdirSync(parent, { recursive: true });
