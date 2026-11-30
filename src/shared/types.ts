@@ -227,6 +227,26 @@ export type {
 } from "./editor-types";
 
 export type {
+  AutoOutlineItem,
+  BoardChangedEvent,
+  EntityGraphData,
+  EntityGraphLink,
+  EntityGraphNode,
+  JsonCanvasColor,
+  JsonCanvasDocument,
+  JsonCanvasEdge,
+  JsonCanvasEdgeEnd,
+  JsonCanvasFileNode,
+  JsonCanvasGroupNode,
+  JsonCanvasLinkNode,
+  JsonCanvasNode,
+  JsonCanvasNodeBase,
+  JsonCanvasSide,
+  JsonCanvasTextNode,
+  ParseJsonCanvasResult
+} from "./canvas-graph-types";
+
+export type {
   ActiveHarnessConfig,
   AssistantAttachmentRef,
   AssistantBookScopePayload,

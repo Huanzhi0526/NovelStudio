@@ -5,6 +5,7 @@ import type {
   AssistantRuntimeState,
   AssistantStreamEvent,
   AssistantToolStep,
+  BoardChangedEvent,
   FileWriteSnapshot,
   HarnessId,
   ResolvedHarnessId
@@ -59,6 +60,7 @@ export interface AssistantServiceOptions {
   skillsManager: SkillsManager;
   referenceProvider?: ReferenceProvider | null;
   onEvent?: (event: AssistantStreamEvent) => void;
+  onBoardChanged?: (event: BoardChangedEvent) => void;
 }
 
 export interface AssistantCommandDeps {

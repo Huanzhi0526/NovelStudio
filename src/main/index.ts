@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
+import { app, BrowserWindow, ipcMain, safeStorage, shell } from "electron";
 import { join } from "node:path";
 import { APP_ID, APP_NAME, APP_VERSION_FALLBACK } from "../shared/brand";
 import type { AppInfo, IpcResult } from "../shared/types";
@@ -6,6 +6,7 @@ import { AssistantService } from "./agent/assistant-service";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
+import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerEditorIpcHandlers } from "./ipc/editor-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
@@ -26,6 +27,20 @@ function broadcastToWindows(channel: string, payload: unknown): void {
       win.webContents.send(channel, payload);
     }
   }
+}
+
+function attachExternalLinkHandler(win: BrowserWindow): void {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        void shell.openExternal(parsed.toString());
+      }
+    } catch {
+      // ignore malformed URLs
+    }
+    return { action: "deny" };
+  });
 }
 
 function createSharedWebPreferences(): Electron.WebPreferences {
@@ -80,6 +95,7 @@ function createMainWindow(): BrowserWindow {
     webPreferences: createSharedWebPreferences()
   });
 
+  attachExternalLinkHandler(win);
   win.once("ready-to-show", () => {
     win.show();
   });
@@ -114,6 +130,7 @@ function openPopoutWindow(relPath: string, title?: string): number {
   });
 
   popoutWindows.set(relPath, win);
+  attachExternalLinkHandler(win);
   win.once("ready-to-show", () => {
     win.show();
   });
@@ -124,6 +141,53 @@ function openPopoutWindow(relPath: string, title?: string): number {
   win.on("closed", () => {
     if (popoutWindows.get(relPath) === win) {
       popoutWindows.delete(relPath);
+    }
+  });
+
+  return win.id;
+}
+
+function openBoardPopoutWindow(payload?: {
+  bookId?: string;
+  bookRoot?: string;
+  tab?: string;
+  title?: string;
+}): number {
+  const key = `__popout_board__:${payload?.bookRoot ?? "active"}`;
+  const existing = popoutWindows.get(key);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return existing.id;
+  }
+
+  const win = new BrowserWindow({
+    width: 1120,
+    height: 740,
+    minWidth: 680,
+    minHeight: 480,
+    title: payload?.title ? `${payload.title} · 故事看板 - ${APP_NAME}` : `故事看板 - ${APP_NAME}`,
+    show: false,
+    webPreferences: createSharedWebPreferences()
+  });
+
+  popoutWindows.set(key, win);
+  attachExternalLinkHandler(win);
+  win.once("ready-to-show", () => {
+    win.show();
+  });
+
+  const params = new URLSearchParams();
+  if (payload?.bookId) params.set("bookId", payload.bookId);
+  if (payload?.bookRoot) params.set("bookRoot", payload.bookRoot);
+  if (payload?.tab) params.set("tab", payload.tab);
+  const query = params.toString();
+  const hash = query ? `popout-board?${query}` : "popout-board";
+  loadRendererTarget(win, hash);
+
+  win.on("closed", () => {
+    if (popoutWindows.get(key) === win) {
+      popoutWindows.delete(key);
     }
   });
 
@@ -155,7 +219,8 @@ app.whenReady().then(() => {
     providerManager,
     harnessRegistry,
     skillsManager,
-    onEvent: (event) => broadcastToWindows("assistant:event", event)
+    onEvent: (event) => broadcastToWindows("assistant:event", event),
+    onBoardChanged: (event) => broadcastToWindows("board:changed", event)
   });
 
   const directExpansion = new DirectExpansionEngine({
@@ -178,6 +243,19 @@ app.whenReady().then(() => {
     getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
     statsDir: userDataDir,
     broadcastExpansionChunk: (event) => broadcastToWindows("expansion:chunk", event)
+  });
+
+  registerBoardIpcHandlers({
+    getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
+    broadcastBoardChanged: (event) => broadcastToWindows("board:changed", event),
+    openBoardPopoutWindow,
+    focusMainAndOpenFile: (relPath) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+        mainWindow.webContents.send("workspace:openFileInMain", relPath);
+      }
+    }
   });
 
   registerSettingsIpcHandlers({

@@ -1,0 +1,241 @@
+import { ipcMain } from "electron";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, extname, isAbsolute, resolve } from "node:path";
+import type {
+  AutoOutlineItem,
+  BoardChangedEvent,
+  BoardPatchOp,
+  BookVisualBoard,
+  EntityGraphData,
+  IpcResult
+} from "../../shared/types";
+import { assertSafePathInput, isSameOrInside, isStrictlyInside, SandboxError } from "../book/book-sandbox-fs";
+import { buildBookEntityGraph } from "../book/entity-graph";
+import { scanBookAutoOutline } from "../book/outline-scanner";
+import { VaultBookAdapter } from "../book/vault-book-adapter";
+import { resolveExistingDir } from "../book/workspace-scope";
+import { resolveScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml"
+};
+
+export interface BoardIpcDeps {
+  getActiveRoot: () => string | null;
+  broadcastBoardChanged: (event: BoardChangedEvent) => void;
+  openBoardPopoutWindow: (payload?: {
+    bookId?: string;
+    bookRoot?: string;
+    tab?: string;
+    title?: string;
+  }) => number;
+  focusMainAndOpenFile: (relPath: string) => void;
+}
+
+export interface ReadImageDataUrlResult {
+  dataUrl: string;
+  mimeType: string;
+  relPath: string;
+}
+
+function readImageDataUrlInWorkspace(
+  workspaceRoot: string,
+  payload: { relPath: string; bookRoot?: string; canvasRelPath?: string }
+): ReadImageDataUrlResult {
+  const rawRel = String(payload?.relPath ?? "").trim();
+  assertSafePathInput(rawRel, "图片");
+  if (isAbsolute(rawRel) || rawRel.startsWith("/") || rawRel.startsWith("\\") || /^[A-Za-z]:/.test(rawRel)) {
+    throw new SandboxError("INVALID_PATH", "图片路径必须为相对路径");
+  }
+
+  const parts = rawRel.split(/[\\/]+/).filter(Boolean);
+  if (parts.length === 0 || parts.includes(".") || parts.includes("..") || parts.some((p) => p.startsWith("."))) {
+    throw new SandboxError("PATH_TRAVERSAL", "图片路径包含非法目录片段");
+  }
+
+  const ext = extname(parts[parts.length - 1]).toLowerCase();
+  const mimeType = IMAGE_MIME_BY_EXT[ext];
+  if (!mimeType) {
+    throw new SandboxError("INVALID_EXTENSION", "仅支持 .png/.jpg/.jpeg/.webp/.gif/.svg 图片格式");
+  }
+
+  const realWorkspace = resolveExistingDir(workspaceRoot, "工作区根目录");
+  const candidateBases: string[] = [realWorkspace];
+
+  if (payload?.canvasRelPath?.trim()) {
+    const cleanCanvas = payload.canvasRelPath.trim();
+    if (!isAbsolute(cleanCanvas) && !cleanCanvas.includes("\0") && !cleanCanvas.split(/[\\/]+/).includes("..")) {
+      const canvasAbs = resolve(realWorkspace, ...cleanCanvas.split(/[\\/]+/).filter(Boolean));
+      const canvasDir = dirname(canvasAbs);
+      if (isSameOrInside(realWorkspace, canvasDir)) {
+        candidateBases.push(canvasDir);
+      }
+    }
+  }
+
+  if (payload?.bookRoot?.trim()) {
+    try {
+      const realBook = resolveExistingDir(payload.bookRoot.trim(), "作品根目录");
+      if (isSameOrInside(realWorkspace, realBook)) {
+        candidateBases.push(realBook);
+      }
+    } catch {
+      // ignore invalid optional bookRoot hint
+    }
+  }
+
+  let resolvedRealFile: string | null = null;
+  for (const baseDir of candidateBases) {
+    const candidate = resolve(baseDir, ...parts);
+    if (!existsSync(candidate)) continue;
+    let realTarget: string;
+    try {
+      realTarget = realpathSync(candidate);
+    } catch {
+      continue;
+    }
+    if (!isStrictlyInside(realWorkspace, realTarget)) {
+      throw new SandboxError("PATH_TRAVERSAL", "图片路径越界，不在当前工作区内");
+    }
+    if (statSync(realTarget).isFile()) {
+      resolvedRealFile = realTarget;
+      break;
+    }
+  }
+
+  if (!resolvedRealFile) {
+    throw new SandboxError("FILE_NOT_FOUND", `找不到图片文件: ${parts.join("/")}`);
+  }
+
+  const st = statSync(resolvedRealFile);
+  if (st.size > MAX_IMAGE_BYTES) {
+    throw new SandboxError("FILE_TOO_LARGE", "图片文件超过 8MB 大小限制");
+  }
+
+  const bytes = readFileSync(resolvedRealFile);
+  return {
+    dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}`,
+    mimeType,
+    relPath: parts.join("/")
+  };
+}
+
+export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
+  ipcMain.handle(
+    "board:read",
+    (_event, payload?: BookScopePayload): Promise<IpcResult<BookVisualBoard>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const adapter = new VaultBookAdapter({
+          bookRoot: scoped.bookRoot,
+          vaultDir: scoped.vaultDir
+        });
+        return adapter.readBoard();
+      })
+  );
+
+  ipcMain.handle(
+    "board:write",
+    (_event, payload: BookScopePayload & { board: unknown }): Promise<IpcResult<BookVisualBoard>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const adapter = new VaultBookAdapter({
+          bookRoot: scoped.bookRoot,
+          vaultDir: scoped.vaultDir
+        });
+        adapter.writeBoard(payload.board);
+        const nextBoard = adapter.readBoard();
+        deps.broadcastBoardChanged({ bookRoot: adapter.bookRoot, board: nextBoard });
+        return nextBoard;
+      })
+  );
+
+  ipcMain.handle(
+    "board:patch",
+    (
+      _event,
+      payload: BookScopePayload & { ops: ReadonlyArray<BoardPatchOp> }
+    ): Promise<IpcResult<BookVisualBoard>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const adapter = new VaultBookAdapter({
+          bookRoot: scoped.bookRoot,
+          vaultDir: scoped.vaultDir
+        });
+        const res = adapter.patchBoard(payload.ops);
+        deps.broadcastBoardChanged({ bookRoot: adapter.bookRoot, board: res.board });
+        return res.board;
+      })
+  );
+
+  ipcMain.handle(
+    "board:getAutoOutline",
+    (_event, payload?: BookScopePayload): Promise<IpcResult<AutoOutlineItem[]>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        return scanBookAutoOutline(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
+      })
+  );
+
+  ipcMain.handle(
+    "graph:getEntityGraph",
+    (
+      _event,
+      payload?: BookScopePayload & { includeOutline?: boolean }
+    ): Promise<IpcResult<EntityGraphData>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        return buildBookEntityGraph(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId, {
+          includeOutline: payload?.includeOutline
+        });
+      })
+  );
+
+  ipcMain.handle(
+    "file:readImageDataUrl",
+    (
+      _event,
+      payload: { relPath: string; bookRoot?: string; canvasRelPath?: string }
+    ): Promise<IpcResult<ReadImageDataUrlResult>> =>
+      wrapIpc(() => {
+        const activeRoot = deps.getActiveRoot();
+        if (!activeRoot) {
+          throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
+        }
+        return readImageDataUrlInWorkspace(activeRoot, payload);
+      })
+  );
+
+  ipcMain.handle(
+    "window:openBoardPopout",
+    (
+      _event,
+      payload?: { bookId?: string; bookRoot?: string; tab?: string; title?: string }
+    ): Promise<IpcResult<{ windowId: number }>> =>
+      wrapIpc(() => {
+        const activeRoot = deps.getActiveRoot();
+        if (!activeRoot) {
+          throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
+        }
+        const windowId = deps.openBoardPopoutWindow(payload);
+        return { windowId };
+      })
+  );
+
+  ipcMain.handle(
+    "window:focusMainAndOpenFile",
+    (_event, relPath: string): Promise<IpcResult<{ ok: boolean }>> =>
+      wrapIpc(() => {
+        if (typeof relPath === "string" && relPath.trim()) {
+          deps.focusMainAndOpenFile(relPath.trim());
+        }
+        return { ok: true };
+      })
+  );
+}

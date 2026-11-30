@@ -2,10 +2,12 @@ import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react
 import { AlertCircle, Files, Minimize2, Search, X } from "lucide-react";
 import { SettingsModal } from "../settings/SettingsModal";
 import { useAssistantStore } from "../stores/assistant-store";
+import { useBoardStore } from "../stores/board-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BottomBoardDrawer } from "./BottomBoardDrawer";
 import { CommandPalette } from "./CommandPalette";
+import { openWorkspaceTab } from "./dockview-bridge";
 import { DockviewWorkspace } from "./DockviewWorkspace";
 import { RightAssistantShell } from "./RightAssistantShell";
 import { SidebarFilesTree } from "./SidebarFilesTree";
@@ -27,6 +29,10 @@ export function WorkbenchShell() {
   const loadBookContextData = useEditorPrefsStore((s) => s.loadBookContextData);
   const syncFromAppSettings = useEditorPrefsStore((s) => s.syncFromAppSettings);
   const initAssistantSubscription = useAssistantStore((s) => s.initSubscription);
+  const loadBoard = useBoardStore((s) => s.loadBoard);
+  const loadAutoOutline = useBoardStore((s) => s.loadAutoOutline);
+  const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
+  const clearBoard = useBoardStore((s) => s.clearBoard);
 
   const init = useWorkspaceStore((s) => s.init);
   const applyThemeLocal = useWorkspaceStore((s) => s.applyThemeLocal);
@@ -46,12 +52,19 @@ export function WorkbenchShell() {
   }, [theme]);
 
   useEffect(() => {
-    if (!snapshot) return;
+    if (!snapshot) {
+      clearBoard();
+      return;
+    }
     const book = snapshot.books.find((b) => b.id === activeBookId) ?? snapshot.books[0];
     if (book) {
       void loadBookContextData(book.id, book.bookRoot);
+      void loadBoard(book.id, book.bookRoot);
+      void loadAutoOutline(book.id, book.bookRoot);
+    } else {
+      clearBoard();
     }
-  }, [snapshot, activeBookId, loadBookContextData]);
+  }, [snapshot, activeBookId, loadBookContextData, loadBoard, loadAutoOutline, clearBoard]);
 
   useEffect(() => {
     if (settings?.expansionPrefs) {
@@ -62,22 +75,39 @@ export function WorkbenchShell() {
   useEffect(() => {
     void init();
     const unsubAsst = initAssistantSubscription();
+    const unsubBoard = initBoardSubscription();
     const api = window.novelApi;
-    if (!api) return () => unsubAsst();
+    if (!api) {
+      return () => {
+        unsubAsst();
+        unsubBoard();
+      };
+    }
 
     const unsubWs = api.onWorkspaceChanged((events) => {
       void handleWorkspaceChanged(events);
+      const wsState = useWorkspaceStore.getState();
+      const curSnap = wsState.snapshot;
+      const curBook = curSnap?.books.find((b) => b.id === wsState.activeBookId) ?? curSnap?.books[0];
+      if (curBook) {
+        void loadAutoOutline(curBook.id, curBook.bookRoot);
+      }
     });
     const unsubTheme = api.onThemeChanged((nextTheme) => {
       applyThemeLocal(nextTheme);
     });
+    const unsubOpenInMain = api.onOpenFileInMain((relPath) => {
+      void openWorkspaceTab(relPath);
+    });
 
     return () => {
       unsubAsst();
+      unsubBoard();
       unsubWs();
       unsubTheme();
+      unsubOpenInMain();
     };
-  }, [init, initAssistantSubscription, handleWorkspaceChanged, applyThemeLocal]);
+  }, [init, initAssistantSubscription, initBoardSubscription, handleWorkspaceChanged, applyThemeLocal]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

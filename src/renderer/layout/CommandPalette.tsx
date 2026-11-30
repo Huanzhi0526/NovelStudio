@@ -19,6 +19,7 @@ import {
   Pilcrow,
   Search,
   Settings,
+  Share2,
   Sparkles,
   Sun
 } from "lucide-react";
@@ -29,7 +30,7 @@ import {
 } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { flattenWorkspaceFiles, useWorkspaceStore } from "../stores/workspace-store";
-import { openWorkspaceTab } from "./dockview-bridge";
+import { openEntityGraphTab, openWorkspaceTab } from "./dockview-bridge";
 
 interface PaletteItem {
   id: string;
@@ -146,6 +147,14 @@ export function CommandPalette() {
         shortcut: "Alt+B",
         icon: BarChart3,
         run: () => toggleBottomDrawer()
+      },
+      {
+        id: "act:entity-graph",
+        kind: "action",
+        title: "打开人物与设定关系图谱",
+        subtitle: "可视化查看当前作品的人物与设定双链关系网",
+        icon: Share2,
+        run: () => openEntityGraphTab()
       },
       {
         id: "act:copy-pure-manuscript",

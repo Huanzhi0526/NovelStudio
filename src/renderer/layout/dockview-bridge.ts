@@ -1,8 +1,11 @@
 import type { DockviewApi } from "dockview-react";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
+export const ENTITY_GRAPH_PANEL_ID = "__entity_graph__";
+
 let dockviewApi: DockviewApi | null = null;
 const pendingOpens: Array<{ relPath: string; direction?: "right" | "below" }> = [];
+let pendingGraphOpen = false;
 
 export function setDockviewApi(api: DockviewApi | null): void {
   dockviewApi = api;
@@ -12,6 +15,29 @@ export function setDockviewApi(api: DockviewApi | null): void {
       void openWorkspaceTab(req.relPath, { direction: req.direction });
     }
   }
+  if (api && pendingGraphOpen) {
+    pendingGraphOpen = false;
+    openEntityGraphTab();
+  }
+}
+
+export function openEntityGraphTab(): void {
+  if (!dockviewApi) {
+    pendingGraphOpen = true;
+    return;
+  }
+  const existing = dockviewApi.getPanel(ENTITY_GRAPH_PANEL_ID);
+  if (existing) {
+    existing.api.setActive();
+    return;
+  }
+  dockviewApi.addPanel({
+    id: ENTITY_GRAPH_PANEL_ID,
+    component: "entityGraphPane",
+    tabComponent: "workspaceTab",
+    title: "关系图谱",
+    params: { relPath: ENTITY_GRAPH_PANEL_ID }
+  });
 }
 
 export function getDockviewApi(): DockviewApi | null {

@@ -32,7 +32,7 @@ export interface EditorIpcDeps {
   broadcastExpansionChunk?: (event: ExpansionStreamEvent) => void;
 }
 
-interface BookScopePayload {
+export interface BookScopePayload {
   bookId?: string;
   bookRoot?: string;
 }
@@ -52,14 +52,14 @@ function toIpcError<T>(err: unknown): IpcResult<T> {
   return { ok: false, error: String(err) };
 }
 
-function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
+export function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
   return Promise.resolve()
     .then(fn)
     .then((data): IpcResult<T> => ({ ok: true, data }))
     .catch((err) => toIpcError<T>(err));
 }
 
-function resolveScopedBook(
+export function resolveScopedBook(
   getActiveRoot: () => string | null,
   payload?: BookScopePayload
 ): {

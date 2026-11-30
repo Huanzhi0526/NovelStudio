@@ -12,12 +12,14 @@ import {
   Pin,
   PinOff,
   Settings,
+  Share2,
   Sun
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
 import type { ThemeMode } from "../../shared/types";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { openEntityGraphTab } from "./dockview-bridge";
 
 const THEME_ITEMS: ReadonlyArray<{ id: ThemeMode; label: string; icon: typeof Sun }> = [
   { id: "light", label: "日间", icon: Sun },
@@ -103,6 +105,18 @@ export function TopHeaderBar() {
       </div>
 
       <div className="ns-topbar-group">
+        {snapshot && (
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            onClick={() => openEntityGraphTab()}
+            title="打开人物与设定关系图谱"
+          >
+            <Share2 size={13} />
+            <span>关系图谱</span>
+          </button>
+        )}
+
         {snapshot && (
           <button
             type="button"

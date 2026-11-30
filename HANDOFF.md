@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3（多通道 Agent Harness、十大平台一键填 Key 向导与右侧创作助手）
-- **下一步**：Milestone 4（底部图形化故事看板、`Alt+B` 三视图、JSON Canvas 1.0 `.canvas` 白板与轻量人物设定关系图谱）
+- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3、Milestone 4（底部图形化故事看板 `Alt+B` 三视图、JSON Canvas 1.0 `.canvas` 白板与轻量人物设定关系图谱）
+- **下一步**：Milestone 5（轻量本地参考书架 FTS5 + 繁简分词、正文本地时光机与 TXT/EPUB3/DOCX 导出）
 
 ## 已完成里程碑记录
 
@@ -42,10 +42,17 @@
 - **主控边界修复**：为隔离 `opencode.json` 的远程 HTTP MCP 补齐 `oauth: false`；`claude`/`codex` 优先探测 `claude-agent-acp`/`codex-acp` 适配器；放宽 `evaluateAcpPermission` MCP 工具名前缀匹配；支持 RFC1918 局域网 Ollama `http://` 地址；设置变更时自动重置空闲 ACP 会话并刷新前端快照；优化 `web_search` RSS CDATA/实体清洗。
 - **验证结果**：`check-licenses`（225 包 0 违规）、`typecheck`（0 errors）、`vitest`（13 套件 51 用例全绿）、`electron-vite build` 全通过。
 
+### Milestone 4（2026-11-30）
+- **底部图形化故事看板（`Alt+B` 三视图 + 独立副窗口）**：引入 MIT 协议 `@xyflow/react` 与 `force-graph`，实现 `board-store.ts`、`BoardDrawerPanel.tsx`、`StorylineFlowTab.tsx`（多故事线泳道过滤、卡片自由拖拽/连线、文件树拖拽生成绑定卡片、点击卡片联动切正文）、`CurveChartTab.tsx`（最多 4 条自定义故事/情绪折线、平滑/直线切换、纵轴自定义、节点垂直拖拽实时改值与绑定章节联动）以及 `OutlineTreeTab.tsx`（按 `.novel-studio/order.json` 自动聚合 `大纲/` + `正文/` 与自定义树状编排双模式）；支持 `window:openBoardPopout` 拆出独立 Electron 副窗口并实时同步 `board:changed`（含 AI 调用 `board_write`/`board_patch` 后的即时热刷新）。
+- **JSON Canvas 1.0 原生 `.canvas` 自由白板**：新增 `src/shared/canvas-graph-types.ts`（完整 JSON Canvas 1.0 解析/序列化往返契约与结构化错报）与 `CanvasBoardPane.tsx` / `CanvasNodes.tsx` / `CanvasInspectorBar.tsx`，直接打开编辑 `.canvas` 文件（无缝兼容 Obsidian Canvas），支持 `text`/`file`（Markdown 预览与 `file:readImageDataUrl` 安全本地图片预览）/`link`/`group` 四类节点、6 色系、双向箭头连线、大小拖拽与白板/JSON 源码切换。
+- **轻量人物与设定关系图谱**：后端新增 `src/main/book/entity-graph.ts` 与 `outline-scanner.ts`，自动抽取 `人物/`、`设定/`（可选 `大纲/`）中的 `[[双链]]` 与 YAML `relations` 构建力导向图谱 `EntityGraphPane.tsx`，支持实时过滤、邻接高亮、悬停摘要卡与点击直达设定文件。
+- **主控边界修复**：为全部 Electron `BrowserWindow` 补齐 `setWindowOpenHandler`（仅放行 `http/https` 外部浏览器打开并拦截其他协议/子窗弹出）；修复 `EntityGraphPane` 因 `adjacencyMap` 依赖重建 Canvas 实例与模拟冷却后搜索高亮/主题切换未重绘问题；抽离通用 `CommitInput`（支持中文 IME 组合输入与 Enter/失焦提交），修复检查器必填字段无法清空最后一字及逐键高频落盘问题。
+- **验证结果**：`check-licenses`（268 包 0 违规）、`typecheck`（0 errors）、`vitest`（14 套件 55 用例全绿）、`electron-vite build` 全通过。
+
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
 - [x] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
 - [x] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
-- [ ] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱
+- [x] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱
 - [ ] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
 - [ ] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布

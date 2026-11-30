@@ -1,3 +1,4 @@
+import type { DragEvent } from "react";
 import type { NodeRendererProps } from "react-arborist";
 import {
   BookMarked,
@@ -6,22 +7,40 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  GripVertical,
   LayoutGrid
 } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import type { FileTreeNode } from "../../shared/types";
+import { FILE_DND_MIME, type DraggedBookFilePayload } from "../board/board-utils";
+import { toBookRelPath } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
 
 export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileTreeNode>) {
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
 
   const data = node.data;
   const isFolder = data.kind === "folder";
   const isCanvas = data.extension === ".canvas";
+  const isMarkdown = !isFolder && data.extension === ".md";
   const isActive = !isFolder && activeRelPath === data.relPath;
   const isDirty = !isFolder && Boolean(openFiles[data.relPath]?.dirty);
+
+  const handleBoardDragStart = (e: DragEvent<HTMLSpanElement>) => {
+    const mode = snapshot?.mode ?? "single-book";
+    const ownerBook = data.bookId ? { id: data.bookId } : null;
+    const payload: DraggedBookFilePayload = {
+      relPath: data.relPath,
+      bookRelPath: toBookRelPath(ownerBook, mode, data.relPath),
+      name: data.name
+    };
+    e.dataTransfer.setData(FILE_DND_MIME, JSON.stringify(payload));
+    e.dataTransfer.setData("text/plain", data.name);
+    e.dataTransfer.effectAllowed = "copy";
+  };
 
   return (
     <div
@@ -121,6 +140,20 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
       )}
 
       {isDirty && <span className="ns-dirty-dot" title="未保存修改" />}
+
+      {isMarkdown && !node.isEditing && (
+        <span
+          className="ns-tree-board-drag"
+          draggable
+          title="拖拽到故事看板生成绑定卡片"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onDragStart={handleBoardDragStart}
+        >
+          <GripVertical size={12} />
+        </span>
+      )}
     </div>
   );
 }

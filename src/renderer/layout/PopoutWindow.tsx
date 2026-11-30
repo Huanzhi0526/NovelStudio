@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { AlertCircle, BookOpen, Save, ShieldCheck } from "lucide-react";
-import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen } from "lucide-react";
 import type { ThemeMode } from "../../shared/types";
+import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
+import { useWorkspaceStore } from "../stores/workspace-store";
 
 export interface PopoutWindowProps {
   relPath: string;
@@ -17,8 +18,8 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
+  const initWorkspace = useWorkspaceStore((s) => s.init);
   const isCanvas = relPath.toLowerCase().endsWith(".canvas");
-  const isManuscript = relPath.split("/").slice(0, 2).includes(MANUSCRIPT_DIR_NAME);
   const dirty = content !== savedContent;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -47,6 +48,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     const api = window.novelApi;
     if (!api) return;
 
+    void initWorkspace();
     void api.workspace.getSettings().then((res) => {
       if (res.ok) setTheme(res.data.theme);
     });
@@ -66,7 +68,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       unsubTheme();
       unsubWs();
     };
-  }, [relPath, loadFile]);
+  }, [relPath, loadFile, initWorkspace]);
 
   const handleSave = useCallback(async () => {
     const api = window.novelApi;
@@ -105,32 +107,6 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     [content, dirty, error, handleSave, loading, relPath, savedContent, saving]
   );
 
-  const handleCanvasKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      void handleSave();
-    }
-  };
-
-  if (!isCanvas) {
-    return (
-      <div className="ns-popout-shell">
-        <header className="ns-popout-header">
-          <div className="ns-popout-title-group">
-            <BookOpen size={14} style={{ color: "var(--accent-primary)" }} />
-            <span className="ns-popout-path" title={relPath}>
-              {relPath}
-            </span>
-          </div>
-          {flash && <span className="ns-status-flash">{flash}</span>}
-        </header>
-        <main className="ns-popout-main">
-          <NovelEditorPane relPath={relPath} standaloneBuffer={standaloneBuffer} />
-        </main>
-      </div>
-    );
-  }
-
   return (
     <div className="ns-popout-shell">
       <header className="ns-popout-header">
@@ -139,46 +115,15 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
           <span className="ns-popout-path" title={relPath}>
             {relPath}
           </span>
-          {isManuscript && (
-            <span className="ns-zone-badge is-safe">
-              <ShieldCheck size={11} />
-              <span>正文保护区</span>
-            </span>
-          )}
         </div>
-
-        <div className="ns-popout-actions">
-          {flash && <span className="ns-status-flash">{flash}</span>}
-          <button
-            type="button"
-            className={`ns-btn ns-btn-compact ${dirty ? "ns-btn-primary" : ""}`}
-            disabled={!dirty || saving || loading}
-            onClick={() => void handleSave()}
-          >
-            <Save size={12} />
-            <span>{saving ? "保存中…" : dirty ? "保存 (Ctrl+S)" : "已保存"}</span>
-          </button>
-        </div>
+        {flash && <span className="ns-status-flash">{flash}</span>}
       </header>
 
       <main className="ns-popout-main">
-        {loading ? (
-          <div className="ns-editor-empty">正在读取 {relPath}…</div>
-        ) : error ? (
-          <div className="ns-editor-empty is-error">
-            <AlertCircle size={18} />
-            <span>{error}</span>
-          </div>
+        {isCanvas ? (
+          <CanvasBoardPane relPath={relPath} standaloneBuffer={standaloneBuffer} />
         ) : (
-          <div className="ns-editor-scroll">
-            <textarea
-              className="ns-basic-textarea is-mono"
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              onKeyDown={handleCanvasKeyDown}
-              spellCheck={false}
-            />
-          </div>
+          <NovelEditorPane relPath={relPath} standaloneBuffer={standaloneBuffer} />
         )}
       </main>
     </div>

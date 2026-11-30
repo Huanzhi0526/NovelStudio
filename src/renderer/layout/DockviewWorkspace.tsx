@@ -13,15 +13,17 @@ import {
   FileText,
   FolderOpen,
   LayoutGrid,
+  Share2,
   Sparkles,
   Trash2,
   X
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
+import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
+import { EntityGraphPane } from "../canvas-graph/EntityGraphPane";
 import { NovelEditorPane } from "../editor/NovelEditorPane";
 import { useWorkspaceStore } from "../stores/workspace-store";
-import { BasicMarkdownPane } from "./BasicMarkdownPane";
-import { setDockviewApi } from "./dockview-bridge";
+import { ENTITY_GRAPH_PANEL_ID, setDockviewApi } from "./dockview-bridge";
 
 const NOVEL_DOCKVIEW_THEME: DockviewTheme = {
   name: "novel-studio",
@@ -35,9 +37,13 @@ const NOVEL_DOCKVIEW_THEME: DockviewTheme = {
 function MarkdownPanelRenderer(props: IDockviewPanelProps<{ relPath: string }>) {
   const relPath = props.params?.relPath ?? props.api.id;
   if (relPath.toLowerCase().endsWith(".canvas")) {
-    return <BasicMarkdownPane relPath={relPath} />;
+    return <CanvasBoardPane relPath={relPath} />;
   }
   return <NovelEditorPane relPath={relPath} />;
+}
+
+function EntityGraphPanelRenderer() {
+  return <EntityGraphPane />;
 }
 
 function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }>) {
@@ -47,12 +53,17 @@ function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }
   const setPromptDialog = useWorkspaceStore((s) => s.setPromptDialog);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
 
-  const buf = openFiles[relPath];
-  const title = relPath.split("/").pop() ?? relPath;
-  const isCanvas = relPath.toLowerCase().endsWith(".canvas");
+  const isEntityGraph = relPath === ENTITY_GRAPH_PANEL_ID;
+  const buf = isEntityGraph ? undefined : openFiles[relPath];
+  const title = isEntityGraph ? "人物与设定关系图谱" : relPath.split("/").pop() ?? relPath;
+  const isCanvas = !isEntityGraph && relPath.toLowerCase().endsWith(".canvas");
   const isDirty = Boolean(buf?.dirty);
 
   const handleClose = () => {
+    if (isEntityGraph) {
+      props.api.close();
+      return;
+    }
     if (isDirty) {
       setPromptDialog({
         kind: "confirm",
@@ -72,7 +83,7 @@ function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }
   };
 
   const handlePopout = async () => {
-    if (!window.novelApi) return;
+    if (!window.novelApi || isEntityGraph) return;
     if (isDirty) {
       await useWorkspaceStore.getState().saveFile(relPath);
     }
@@ -83,23 +94,31 @@ function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }
   };
 
   return (
-    <div className="ns-dv-tab" title={relPath}>
+    <div className="ns-dv-tab" title={title}>
       <span className="ns-dv-tab-icon">
-        {isCanvas ? <LayoutGrid size={12} /> : <FileText size={12} />}
+        {isEntityGraph ? (
+          <Share2 size={12} />
+        ) : isCanvas ? (
+          <LayoutGrid size={12} />
+        ) : (
+          <FileText size={12} />
+        )}
       </span>
       <span className="ns-dv-tab-title">{title}</span>
       {isDirty && <span className="ns-dirty-dot" title="未保存" />}
-      <button
-        type="button"
-        className="ns-dv-tab-action"
-        title="弹出为独立副窗口"
-        onClick={(e) => {
-          e.stopPropagation();
-          void handlePopout();
-        }}
-      >
-        <ExternalLink size={11} />
-      </button>
+      {!isEntityGraph && (
+        <button
+          type="button"
+          className="ns-dv-tab-action"
+          title="弹出为独立副窗口"
+          onClick={(e) => {
+            e.stopPropagation();
+            void handlePopout();
+          }}
+        >
+          <ExternalLink size={11} />
+        </button>
+      )}
       <button
         type="button"
         className="ns-dv-tab-action"
@@ -143,7 +162,8 @@ function WorkspaceWatermark() {
 }
 
 const PANEL_COMPONENTS = {
-  markdownPane: MarkdownPanelRenderer
+  markdownPane: MarkdownPanelRenderer,
+  entityGraphPane: EntityGraphPanelRenderer
 };
 
 const TAB_COMPONENTS = {
@@ -174,7 +194,7 @@ export function DockviewWorkspace() {
       const panel = change.panel;
       const relPath =
         (panel?.params as { relPath?: string } | undefined)?.relPath ?? panel?.id ?? null;
-      setActiveRelPath(relPath);
+      setActiveRelPath(relPath === ENTITY_GRAPH_PANEL_ID ? null : relPath);
     });
   };
 

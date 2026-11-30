@@ -2,6 +2,7 @@ import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import {
   BarChart3,
   ChevronDown,
+  ExternalLink,
   GitBranch,
   Maximize2,
   Minimize2,
@@ -9,6 +10,8 @@ import {
   Pin,
   TrendingUp
 } from "lucide-react";
+import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
+import { useBoardStore } from "../stores/board-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import {
   getActiveFileNetWords,
@@ -33,11 +36,14 @@ export function BottomBoardDrawer() {
   const bottomDrawerMaximized = useWorkspaceStore((s) => s.bottomDrawerMaximized);
   const bottomBoardTab = useWorkspaceStore((s) => s.bottomBoardTab);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
+  const flashStatus = useWorkspaceStore((s) => s.flashStatus);
 
   const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
   const setBottomDrawerHeight = useWorkspaceStore((s) => s.setBottomDrawerHeight);
   const toggleBottomDrawerMaximized = useWorkspaceStore((s) => s.toggleBottomDrawerMaximized);
   const setBottomBoardTab = useWorkspaceStore((s) => s.setBottomBoardTab);
+
+  const saveStatus = useBoardStore((s) => s.saveStatus);
 
   const dragStartRef = useRef<{ y: number; height: number } | null>(null);
   const writingStatsById = useEditorPrefsStore((s) => s.writingStatsById);
@@ -78,6 +84,20 @@ export function BottomBoardDrawer() {
     window.addEventListener("pointerup", onUp);
   };
 
+  const handlePopoutBoard = async () => {
+    const api = window.novelApi;
+    if (!api) return;
+    const res = await api.window.openBoardPopout({
+      bookId: activeBook?.id,
+      bookRoot: activeBook?.bookRoot,
+      tab: bottomBoardTab,
+      title: activeBook?.title
+    });
+    if (!res.ok) {
+      flashStatus(`弹出独立看板失败：${res.error}`);
+    }
+  };
+
   return (
     <>
       {bottomDrawerOpen && (
@@ -116,11 +136,29 @@ export function BottomBoardDrawer() {
             </div>
 
             <div className="ns-drawer-actions">
+              {saveStatus !== "idle" && (
+                <span className="ns-board-save-badge">
+                  {saveStatus === "saving"
+                    ? "保存中…"
+                    : saveStatus === "saved"
+                      ? "已写入 board.json"
+                      : "保存失败"}
+                </span>
+              )}
               {activeBook && (
                 <span className="ns-drawer-book-hint">
                   当前作品：《{activeBook.title}》
                 </span>
               )}
+              <button
+                type="button"
+                className="ns-icon-btn"
+                title="弹出到独立窗口"
+                aria-label="弹出故事看板到独立窗口"
+                onClick={() => void handlePopoutBoard()}
+              >
+                <ExternalLink size={13} />
+              </button>
               <button
                 type="button"
                 className="ns-icon-btn"
@@ -140,20 +178,13 @@ export function BottomBoardDrawer() {
             </div>
           </div>
 
-          <div className="ns-drawer-body">
-            <div className="ns-drawer-placeholder">
-              <h4>
-                {BOARD_TABS.find((t) => t.id === bottomBoardTab)?.label}
-                <span className="ns-mode-pill" style={{ marginLeft: 8 }}>
-                  Milestone 4 就绪插槽
-                </span>
-              </h4>
-              <p>
-                {activeBook
-                  ? `已绑定作品《${activeBook.title}》的 .novel-studio/board.json 沙盒契约。Milestone 4 将在此挂载 @xyflow/react 故事线卡片墙、多序列起伏折线图与树状卷纲，支持点击图形节点直接跳转打开上方标签页。`
-                  : "请先打开一个小说工作区，即可按作品独立挂载图形化故事看板。"}
-              </p>
-            </div>
+          <div className="ns-drawer-body ns-drawer-body-flush">
+            <BoardDrawerPanel
+              activeTab={bottomBoardTab}
+              snapshot={snapshot}
+              activeBook={activeBook}
+              activeRelPath={activeRelPath}
+            />
           </div>
         </section>
       )}

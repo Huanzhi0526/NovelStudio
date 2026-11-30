@@ -7,10 +7,15 @@ import type {
   AssistantRuntimeState,
   AssistantSendPayload,
   AssistantStreamEvent,
+  AutoOutlineItem,
+  BoardChangedEvent,
+  BoardPatchOp,
   BookContextInfo,
   BookIndexData,
   BookPreferences,
+  BookVisualBoard,
   BookWritingStats,
+  EntityGraphData,
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
   ExpansionStreamEvent,
@@ -72,6 +77,32 @@ export interface NovelBridgeApi {
       newName: string;
     }): Promise<IpcResult<RenameWorkspaceEntryResult & { snapshot: WorkspaceSnapshot }>>;
     delete(relPath: string): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>>;
+    readImageDataUrl(payload: {
+      relPath: string;
+      bookRoot?: string;
+      canvasRelPath?: string;
+    }): Promise<IpcResult<{ dataUrl: string; mimeType: string; relPath: string }>>;
+  };
+  board: {
+    read(payload?: { bookId?: string; bookRoot?: string }): Promise<IpcResult<BookVisualBoard>>;
+    write(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      board: BookVisualBoard;
+    }): Promise<IpcResult<BookVisualBoard>>;
+    patch(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      ops: BoardPatchOp[];
+    }): Promise<IpcResult<BookVisualBoard>>;
+    getAutoOutline(payload?: { bookId?: string; bookRoot?: string }): Promise<IpcResult<AutoOutlineItem[]>>;
+  };
+  graph: {
+    getEntityGraph(payload?: {
+      bookId?: string;
+      bookRoot?: string;
+      includeOutline?: boolean;
+    }): Promise<IpcResult<EntityGraphData>>;
   };
   book: {
     getIndex(payload: { bookId: string; bookRoot?: string }): Promise<IpcResult<BookIndexData>>;
@@ -166,11 +197,20 @@ export interface NovelBridgeApi {
   };
   window: {
     openPopout(payload: { relPath: string; title?: string }): Promise<IpcResult<{ windowId: number }>>;
+    openBoardPopout(payload?: {
+      bookId?: string;
+      bookRoot?: string;
+      tab?: string;
+      title?: string;
+    }): Promise<IpcResult<{ windowId: number }>>;
+    focusMainAndOpenFile(relPath: string): Promise<IpcResult<{ ok: boolean }>>;
   };
   onWorkspaceChanged(listener: (events: WorkspaceChangeEvent[]) => void): () => void;
   onThemeChanged(listener: (theme: ThemeMode) => void): () => void;
   onAssistantEvent(listener: (event: AssistantStreamEvent) => void): () => void;
   onExpansionChunk(listener: (event: ExpansionStreamEvent) => void): () => void;
+  onBoardChanged(listener: (event: BoardChangedEvent) => void): () => void;
+  onOpenFileInMain(listener: (relPath: string) => void): () => void;
 }
 
 const novelApi: NovelBridgeApi = {
@@ -196,7 +236,17 @@ const novelApi: NovelBridgeApi = {
     create: (payload) => ipcRenderer.invoke("file:create", payload),
     createFolder: (relPath) => ipcRenderer.invoke("file:createFolder", relPath),
     rename: (payload) => ipcRenderer.invoke("file:rename", payload),
-    delete: (relPath) => ipcRenderer.invoke("file:delete", relPath)
+    delete: (relPath) => ipcRenderer.invoke("file:delete", relPath),
+    readImageDataUrl: (payload) => ipcRenderer.invoke("file:readImageDataUrl", payload)
+  },
+  board: {
+    read: (payload) => ipcRenderer.invoke("board:read", payload),
+    write: (payload) => ipcRenderer.invoke("board:write", payload),
+    patch: (payload) => ipcRenderer.invoke("board:patch", payload),
+    getAutoOutline: (payload) => ipcRenderer.invoke("board:getAutoOutline", payload)
+  },
+  graph: {
+    getEntityGraph: (payload) => ipcRenderer.invoke("graph:getEntityGraph", payload)
   },
   book: {
     getIndex: (payload) => ipcRenderer.invoke("book:getIndex", payload),
@@ -244,7 +294,9 @@ const novelApi: NovelBridgeApi = {
     respondPermission: (payload) => ipcRenderer.invoke("assistant:respondPermission", payload)
   },
   window: {
-    openPopout: (payload) => ipcRenderer.invoke("window:openPopout", payload)
+    openPopout: (payload) => ipcRenderer.invoke("window:openPopout", payload),
+    openBoardPopout: (payload) => ipcRenderer.invoke("window:openBoardPopout", payload),
+    focusMainAndOpenFile: (relPath) => ipcRenderer.invoke("window:focusMainAndOpenFile", relPath)
   },
   onWorkspaceChanged: (listener) => {
     const handler = (_event: IpcRendererEvent, events: WorkspaceChangeEvent[]) => {
@@ -280,6 +332,24 @@ const novelApi: NovelBridgeApi = {
     ipcRenderer.on("expansion:chunk", handler);
     return () => {
       ipcRenderer.removeListener("expansion:chunk", handler);
+    };
+  },
+  onBoardChanged: (listener) => {
+    const handler = (_event: IpcRendererEvent, event: BoardChangedEvent) => {
+      listener(event);
+    };
+    ipcRenderer.on("board:changed", handler);
+    return () => {
+      ipcRenderer.removeListener("board:changed", handler);
+    };
+  },
+  onOpenFileInMain: (listener) => {
+    const handler = (_event: IpcRendererEvent, relPath: string) => {
+      listener(relPath);
+    };
+    ipcRenderer.on("workspace:openFileInMain", handler);
+    return () => {
+      ipcRenderer.removeListener("workspace:openFileInMain", handler);
     };
   }
 };

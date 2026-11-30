@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { BOARD_CONFIG_FILENAME, BOOK_CONFIG_DIR } from "../../shared/brand";
 import type {
   AssistantBookScopePayload,
   AssistantFileChange,
@@ -215,7 +216,17 @@ export class AssistantService {
     const entry = this.resolveEntry(scope);
     if (entry.busy) throw new Error("请先停止当前生成的对话，再执行撤回操作");
     if (!entry.adapter) throw new SandboxError("NO_BOOK_SELECTED", "当前未绑定作品目录，无法撤回文件修改");
-    entry.store.undoCheckpoint(changeId, includeLater, entry.adapter);
+    const undone = entry.store.undoCheckpoint(changeId, includeLater, entry.adapter);
+    if (undone.relPath === `${BOOK_CONFIG_DIR}/${BOARD_CONFIG_FILENAME}`) {
+      try {
+        this.opts.onBoardChanged?.({
+          bookRoot: entry.adapter.bookRoot,
+          board: entry.adapter.readBoard()
+        });
+      } catch {
+        // ignore transient read failure after undo
+      }
+    }
     const state = this.buildRuntimeState(entry);
     this.emit({ bookKey: entry.bookKey, type: "snapshot", state });
     return state;
@@ -260,6 +271,16 @@ export class AssistantService {
     summary: string
   ): AssistantFileChange {
     const { fileChange } = entry.store.recordCheckpoint(snapshot, summary);
+    if (snapshot.relPath === `${BOOK_CONFIG_DIR}/${BOARD_CONFIG_FILENAME}` && entry.adapter) {
+      try {
+        this.opts.onBoardChanged?.({
+          bookRoot: entry.adapter.bookRoot,
+          board: entry.adapter.readBoard()
+        });
+      } catch {
+        // ignore transient read failure
+      }
+    }
     if (entry.busy) {
       entry.liveFileChanges.push(fileChange);
       if (entry.requestId) {
