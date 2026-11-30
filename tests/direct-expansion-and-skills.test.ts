@@ -11,7 +11,7 @@ import {
   isSkillToolCallAutoApproved,
   SkillsManager
 } from "../src/main/agent/skills-manager";
-import { runDirectChatTurn } from "../src/main/agent/direct-chat-runner";
+import { parseToolArgsStrict, runDirectChatTurn } from "../src/main/agent/direct-chat-runner";
 import { DirectExpansionEngine } from "../src/main/llm/direct-expansion";
 import { ProviderManager } from "../src/main/llm/provider-presets";
 import { parseReferenceFile } from "../src/main/reference/txt-epub-importer";
@@ -449,5 +449,144 @@ describe("DirectExpansionEngine, SkillsManager, and fetch-opencode dry-run", () 
         dryRun: true
       })
     ).rejects.toThrow(/Invalid --sha256/);
+
+    // F11: refuse overriding pinned SHA-256 for v1.19.6 with a different 64-hex digest, while allowing unpinned version
+    expect(() => resolveExpectedSha256("v1.19.6", "linux-x64", "0".repeat(64))).toThrow(
+      /Refusing to override pinned SHA-256/
+    );
+    expect(resolveExpectedSha256("v9.9.9", "linux-x64", "a".repeat(64))).toBe("a".repeat(64));
+  });
+
+  it("enforces strict Anthropic message_stop + parseToolArgsStrict (F6) and streaming zip/folder budgets (F9)", async () => {
+    // F6: parseToolArgsStrict rejects empty and whitespace strings
+    expect(parseToolArgsStrict("")).toMatchObject({ ok: false });
+    expect(parseToolArgsStrict("   \n\t ")).toMatchObject({ ok: false });
+    expect(parseToolArgsStrict("{}")).toEqual({ ok: true, args: {} });
+
+    const dir = makeTempDir("ns-f6-f9-");
+    const vault = new SecretVault({ vaultPath: join(dir, "secrets.vault") });
+    const settingsStore = new AppSettingsStore({ settingsPath: join(dir, "settings.json") });
+    const providerManager = new ProviderManager(vault, settingsStore);
+
+    let anthropicCase: "missing-message-stop" | "zero-arg-tool-complete" = "missing-message-stop";
+    let round = 0;
+
+    const srv = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
+        res.flushHeaders();
+        if (anthropicCase === "missing-message-stop") {
+          res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })}\n\n`);
+          res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "半截内容" } })}\n\n`);
+          res.write(`event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", delta: { stop_reason: "end_turn" } })}\n\n`);
+          // Intentionally omit content_block_stop and message_stop
+          res.end();
+          return;
+        }
+        round += 1;
+        if (round === 1) {
+          res.write(
+            `event: content_block_start\ndata: ${JSON.stringify({
+              type: "content_block_start",
+              index: 0,
+              content_block: { type: "tool_use", id: "tu_1", name: "book_get_stats", input: {} }
+            })}\n\n`
+          );
+          res.write(`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`);
+          res.write(`event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", delta: { stop_reason: "tool_use" } })}\n\n`);
+          res.write(`event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`);
+          res.end();
+        } else {
+          res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })}\n\n`);
+          res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "完成" } })}\n\n`);
+          res.write(`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`);
+          res.write(`event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`);
+          res.end();
+        }
+      });
+    });
+    openServers.push(srv);
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as AddressInfo).port;
+
+    providerManager.saveProfile({
+      providerId: "anthropic",
+      apiKey: "sk-ant-test",
+      baseUrl: `http://127.0.0.1:${port}`,
+      model: "claude-test",
+      setActive: true
+    });
+    const conn = providerManager.resolveConnection();
+
+    await expect(
+      runDirectChatTurn({
+        connection: conn,
+        systemPrompt: "sys",
+        historyMessages: [],
+        userPrompt: "hi",
+        toolContext: { adapter: null },
+        signal: new AbortController().signal,
+        onDelta: () => {},
+        onThought: () => {},
+        onToolStep: () => {}
+      })
+    ).rejects.toMatchObject({ code: "STREAM_TRUNCATED" });
+
+    anthropicCase = "zero-arg-tool-complete";
+    round = 0;
+    const chatOk = await runDirectChatTurn({
+      connection: conn,
+      systemPrompt: "sys",
+      historyMessages: [],
+      userPrompt: "stats",
+      toolContext: { adapter: null },
+      signal: new AbortController().signal,
+      onDelta: () => {},
+      onThought: () => {},
+      onToolStep: () => {}
+    });
+    expect(chatOk.text).toBe("完成");
+
+    // F9: Streaming zip budget catches oversized entry & counts directory entries
+    const manager = new SkillsManager(join(dir, "skills-budget"));
+    const hugeEntryZip = new JSZip();
+    hugeEntryZip.file("big/SKILL.md", "---\nname: big\n---\n");
+    hugeEntryZip.file("big/huge.txt", "A".repeat(6 * 1024 * 1024));
+    const hugeZipPath = join(dir, "huge-entry.zip");
+    writeFileSync(
+      hugeZipPath,
+      await hugeEntryZip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" })
+    );
+    await expect(manager.importZip(hugeZipPath)).rejects.toThrow(/超过 5MB 上限/);
+
+    const manyDirsZip = new JSZip();
+    manyDirsZip.file("s/SKILL.md", "---\nname: s\n---\n");
+    for (let i = 0; i < 505; i++) {
+      manyDirsZip.folder(`s/empty-dir-${i}`);
+    }
+    const manyDirsZipPath = join(dir, "many-dirs.zip");
+    writeFileSync(manyDirsZipPath, await manyDirsZip.generateAsync({ type: "nodebuffer" }));
+    await expect(manager.importZip(manyDirsZipPath)).rejects.toThrow(/条目数超过/);
+
+    // F9: importFolder rejects symlinks and excessive entry count before copying
+    const symSkillFolder = join(dir, "sym-skill");
+    mkdirSync(symSkillFolder, { recursive: true });
+    writeFileSync(join(symSkillFolder, "SKILL.md"), "---\nname: sym\n---\n", "utf8");
+    const outsideSecret = join(dir, "outside.txt");
+    writeFileSync(outsideSecret, "secret", "utf8");
+    symlinkSync(outsideSecret, join(symSkillFolder, "link.txt"));
+    expect(() => manager.importFolder(symSkillFolder)).toThrow(/符号链接/);
+
+    const hugeEpubZip = new JSZip();
+    hugeEpubZip.file("META-INF/container.xml", '<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>');
+    hugeEpubZip.file("content.opf", '<package><metadata><dc:title>Test</dc:title></metadata><manifest><item id="c1" href="ch1.html" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>');
+    hugeEpubZip.file("ch1.html", `<p>${"B".repeat(11 * 1024 * 1024)}</p>`);
+    const hugeEpubPath = join(dir, "huge-chapter.epub");
+    writeFileSync(
+      hugeEpubPath,
+      await hugeEpubZip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" })
+    );
+    await expect(parseReferenceFile(hugeEpubPath)).rejects.toThrow(/超过 10MB 上限/);
   });
 });

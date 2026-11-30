@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 import { realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import type {
   AppSettings,
   BookContextInfo,
@@ -10,6 +10,7 @@ import type {
   RenameWorkspaceEntryResult,
   ThemeMode,
   WorkspaceChangeEvent,
+  WorkspaceRenamedPair,
   WorkspaceSearchMatch,
   WorkspaceSnapshot,
   WriteWorkspaceFileResult
@@ -44,7 +45,9 @@ export interface WorkspaceIpcControllerDeps {
   getMainWindow: () => BrowserWindow | null;
   openPopoutWindow: (workspaceRoot: string, relPath: string, title?: string) => number;
   getPopoutFileBinding?: (senderId: number) => PopoutFileBinding | null;
+  getBoundPopoutRoot?: (senderId: number) => string | null;
   onEntryRenamed?: (info: { workspaceRoot: string; oldRelPath: string; newRelPath: string }) => void;
+  onEntriesBatchRenamed?: (info: { workspaceRoot: string; pairs: WorkspaceRenamedPair[] }) => void;
   onChaptersNormalized?: (info: {
     bookRoot: string;
     dirRelPath: string;
@@ -73,7 +76,7 @@ function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
 export class WorkspaceRuntimeController {
   private activeRoot: string | null = null;
   private watcher: WorkspaceFileWatcher | null = null;
-  private readonly recentSelfWrites = new Map<string, number>();
+  private readonly recentSelfWrites = new Map<string, { expiresAt: number; contentHash: string }>();
   private readonly deps: WorkspaceIpcControllerDeps;
 
   constructor(deps: WorkspaceIpcControllerDeps) {
@@ -91,25 +94,37 @@ export class WorkspaceRuntimeController {
     return process.platform === "win32" ? canonical.toLowerCase() : canonical;
   }
 
-  private recordSelfWrite(workspaceRoot: string, relPath: string): void {
+  private recordSelfWrite(workspaceRoot: string, relPath: string, contentHash: string): void {
     const now = Date.now();
-    for (const [k, exp] of this.recentSelfWrites.entries()) {
-      if (exp <= now) this.recentSelfWrites.delete(k);
+    for (const [k, entry] of this.recentSelfWrites.entries()) {
+      if (entry.expiresAt <= now) this.recentSelfWrites.delete(k);
     }
-    this.recentSelfWrites.set(this.normalizeSelfWriteKey(workspaceRoot, relPath), now + 1200);
+    this.recentSelfWrites.set(this.normalizeSelfWriteKey(workspaceRoot, relPath), {
+      expiresAt: now + 1200,
+      contentHash
+    });
   }
 
   private isSuppressedSelfWrite(workspaceRoot: string, ev: WorkspaceChangeEvent): boolean {
     if (ev.type !== "change") return false;
     const now = Date.now();
     const key = this.normalizeSelfWriteKey(workspaceRoot, ev.relPath);
-    const exp = this.recentSelfWrites.get(key);
-    if (exp === undefined) return false;
-    if (exp <= now) {
+    const entry = this.recentSelfWrites.get(key);
+    if (!entry) return false;
+    if (entry.expiresAt <= now) {
       this.recentSelfWrites.delete(key);
       return false;
     }
-    return true;
+    try {
+      const disk = readWorkspaceFile(workspaceRoot, ev.relPath);
+      if (disk.contentHash === entry.contentHash) {
+        return true;
+      }
+      this.recentSelfWrites.delete(key);
+      return false;
+    } catch {
+      return false;
+    }
   }
 
   private resolveFileRequestRoot(
@@ -159,6 +174,14 @@ export class WorkspaceRuntimeController {
   private broadcast(channel: string, payload: unknown): void {
     for (const win of this.deps.getAllWindows()) {
       if (!win.isDestroyed()) {
+        win.webContents.send(channel, payload);
+      }
+    }
+  }
+
+  private broadcastExcept(excludeSenderId: number, channel: string, payload: unknown): void {
+    for (const win of this.deps.getAllWindows()) {
+      if (!win.isDestroyed() && win.webContents.id !== excludeSenderId) {
         win.webContents.send(channel, payload);
       }
     }
@@ -250,6 +273,21 @@ export class WorkspaceRuntimeController {
       (event, workspaceRoot?: string): Promise<IpcResult<WorkspaceSnapshot | null>> =>
         wrapIpc(async () => {
           assertTrustedIpcSender(event);
+          const boundRoot =
+            this.deps.getBoundPopoutRoot?.(event.sender.id) ??
+            this.deps.getPopoutFileBinding?.(event.sender.id)?.workspaceRoot ??
+            null;
+          if (boundRoot) {
+            const realBound = resolveExistingDir(boundRoot, "工作区根目录");
+            if (workspaceRoot?.trim()) {
+              const realReq = resolveExistingDir(workspaceRoot.trim(), "工作区根目录");
+              if (realReq !== realBound) {
+                throw new SandboxError("STALE_WORKSPACE", "副窗口已绑定工作区，无法切换到其他工作区");
+              }
+            }
+            return buildWorkspaceSnapshot(realBound);
+          }
+
           const target = workspaceRoot?.trim() || this.deps.settingsStore.load().lastWorkspacePath;
           if (!target) return null;
           try {
@@ -294,6 +332,13 @@ export class WorkspaceRuntimeController {
     ipcMain.handle("workspace:refresh", (event): Promise<IpcResult<WorkspaceSnapshot | null>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const boundRoot =
+          this.deps.getBoundPopoutRoot?.(event.sender.id) ??
+          this.deps.getPopoutFileBinding?.(event.sender.id)?.workspaceRoot ??
+          null;
+        if (boundRoot) {
+          return buildWorkspaceSnapshot(boundRoot);
+        }
         if (!this.activeRoot) return null;
         return buildWorkspaceSnapshot(this.activeRoot);
       })
@@ -362,20 +407,40 @@ export class WorkspaceRuntimeController {
       (
         event,
         payload: { bookRoot: string; dirRelPath: string }
-      ): Promise<IpcResult<{ result: NormalizeChaptersResult; snapshot: WorkspaceSnapshot }>> =>
+      ): Promise<
+        IpcResult<{
+          result: NormalizeChaptersResult;
+          snapshot: WorkspaceSnapshot;
+          renamedRelPaths: WorkspaceRenamedPair[];
+        }>
+      > =>
         wrapIpc(() => {
           assertTrustedIpcSender(event);
           const root = this.requireActiveRoot();
           const result = normalizeChapterPrefixes(root, payload.bookRoot, payload.dirRelPath);
+          const realBook = resolveExistingDir(payload.bookRoot, "作品目录");
+          const relBook = relative(root, realBook).replace(/\\/g, "/");
+          const prefixParts = [relBook, result.dirRelPath === "." ? "" : result.dirRelPath].filter(
+            Boolean
+          );
+          const wsDirPrefix = prefixParts.join("/");
+          const renamedRelPaths: WorkspaceRenamedPair[] = result.renamed.map((item) => ({
+            from: wsDirPrefix ? `${wsDirPrefix}/${item.from}` : item.from,
+            to: wsDirPrefix ? `${wsDirPrefix}/${item.to}` : item.to
+          }));
           if (result.renamed.length > 0) {
             this.deps.onChaptersNormalized?.({
               bookRoot: payload.bookRoot,
               dirRelPath: result.dirRelPath,
               renamed: result.renamed
             });
+            this.deps.onEntriesBatchRenamed?.({
+              workspaceRoot: root,
+              pairs: renamedRelPaths
+            });
           }
           const snapshot = buildWorkspaceSnapshot(root);
-          return { result, snapshot };
+          return { result, snapshot, renamedRelPaths };
         })
     );
 
@@ -414,11 +479,13 @@ export class WorkspaceRuntimeController {
             payload.relPath,
             payload.workspaceRoot
           );
-          this.recordSelfWrite(root, payload.relPath);
           const res = writeWorkspaceFile(root, payload.relPath, payload.content, {
             expectedHash: payload.expectedHash
           });
-          this.recordSelfWrite(root, payload.relPath);
+          this.recordSelfWrite(root, res.relPath, res.contentHash);
+          this.broadcastExcept(event.sender.id, "workspace:changed", [
+            { type: "change", relPath: res.relPath, workspaceRoot: root } satisfies WorkspaceChangeEvent
+          ]);
           return res;
         })
     );
@@ -463,6 +530,12 @@ export class WorkspaceRuntimeController {
             oldRelPath: res.oldRelPath,
             newRelPath: res.newRelPath
           });
+          if (res.oldRelPath !== res.newRelPath) {
+            this.deps.onEntriesBatchRenamed?.({
+              workspaceRoot: root,
+              pairs: [{ from: res.oldRelPath, to: res.newRelPath }]
+            });
+          }
           return { ...res, snapshot: buildWorkspaceSnapshot(root) };
         })
     );

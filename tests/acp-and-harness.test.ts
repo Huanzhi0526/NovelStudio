@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AcpClient } from "../src/main/agent/acp-client";
+import { AcpClient, buildAcpChildEnv } from "../src/main/agent/acp-client";
 import { HarnessRegistry } from "../src/main/agent/harness-registry";
 
 const tempDirs: string[] = [];
@@ -193,6 +193,22 @@ rl.on("line", (line) => {
     expect(configRaw).not.toContain("sk-super-secret-plaintext");
     expect(configRaw).not.toContain("secret-mcp-token");
     expect(isolated.envVars.OPENCODE_CONFIG_DIR).toBe(isolated.configDir);
+    expect(isolated.envVars.OPENCODE_CONFIG).toBe(isolated.configPath);
+    expect(isolated.envVars.OPENCODE_PURE).toBe("1");
+    expect(isolated.envVars.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
+    expect(isolated.envVars.OPENCODE_DISABLE_AUTOUPDATE).toBe("1");
+    expect(isolated.envVars.HOME).toBe(isolated.envVars.USERPROFILE);
+    expect(isolated.envVars.XDG_CONFIG_HOME).toBe(isolated.configDir);
+    expect(isolated.envVars.APPDATA).toBe(isolated.configDir);
+    expect(isolated.envVars.XDG_DATA_HOME).toBeTruthy();
+    expect(isolated.envVars.LOCALAPPDATA).toBe(isolated.envVars.XDG_DATA_HOME);
+    expect(isolated.envVars.XDG_STATE_HOME).toBeTruthy();
+    expect(isolated.envVars.XDG_CACHE_HOME).toBeTruthy();
+    expect(isolated.envVars.OPENCODE_CONFIG_CONTENT).toContain("{env:NOVEL_STUDIO_PROVIDER_KEY}");
+    expect(isolated.envVars.OPENCODE_CONFIG_CONTENT).toContain("{env:NOVEL_STUDIO_MCP_TOKEN}");
+    expect(isolated.envVars.OPENCODE_CONFIG_CONTENT).not.toContain("sk-super-secret-plaintext");
+    expect(isolated.envVars.OPENCODE_CONFIG_CONTENT).not.toContain("secret-mcp-token");
+    expect(isolated.envVars.OPENCODE_PERMISSION).toBeTruthy();
     expect(isolated.envVars.NOVEL_STUDIO_PROVIDER_KEY).toBe("sk-super-secret-plaintext");
     expect(isolated.envVars.NOVEL_STUDIO_MCP_TOKEN).toBe("secret-mcp-token");
 
@@ -264,5 +280,46 @@ rl.on("line", (line) => {
     expect(tpRegistry.resolveFirstAvailableAcpHarness()).toBeNull();
     // Explicit manual selection of third-party CLI remains allowed
     expect(tpRegistry.resolveHarness("claude", false)).toBe("claude");
+
+    // F1: auto NEVER auto-selects opencode-system when opencode-bundled is absent; strips OPENCODE_* from parent env
+    const sysOnlyDir = makeTempDir("ns-m3-sys-only-");
+    const sysBinDir = join(sysOnlyDir, "bin");
+    mkdirSync(sysBinDir, { recursive: true });
+    makeExec(sysBinDir, "opencode");
+    const sysRegistry = new HarnessRegistry({
+      userDataDir: join(sysOnlyDir, "ud"),
+      bundledBinDir: join(sysOnlyDir, "empty-bundled"),
+      env: { PATH: sysBinDir, HOME: sysOnlyDir }
+    });
+    expect(sysRegistry.resolveHarness("auto", false)).toBe("direct");
+    expect(sysRegistry.resolveFirstAvailableAcpHarness()).toBeNull();
+    expect(sysRegistry.resolveHarness("opencode-system", false)).toBe("opencode-system");
+
+    const launchSpec = sysRegistry.buildAcpLaunchSpec("opencode-system", {
+      providerId: "deepseek",
+      protocol: "openai",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      hasApiKey: true,
+      apiKey: "sk-sys",
+      mode: "chat"
+    });
+    expect(launchSpec?.stripEnvPrefixes).toEqual(["OPENCODE_"]);
+
+    const childEnv = buildAcpChildEnv(
+      {
+        PATH: "/usr/bin",
+        OPENCODE_CONFIG: "/leaked/user/opencode.json",
+        opencode_custom: "leaked",
+        OPENCODE_API_KEY: "leaked-key",
+        ELECTRON_RUN_AS_NODE: "1"
+      },
+      launchSpec?.envVars,
+      launchSpec?.stripEnvPrefixes
+    );
+    expect(childEnv.opencode_custom).toBeUndefined();
+    expect(childEnv.OPENCODE_API_KEY).toBeUndefined();
+    expect(childEnv.OPENCODE_CONFIG).toBe(launchSpec?.envVars.OPENCODE_CONFIG);
+    expect(childEnv.ELECTRON_RUN_AS_NODE).toBeUndefined();
   });
 });

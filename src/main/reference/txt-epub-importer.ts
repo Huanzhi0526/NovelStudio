@@ -3,6 +3,7 @@ import JSZip from "jszip";
 import { lstatSync, readFileSync } from "node:fs";
 import { basename, extname, posix as pathPosix } from "node:path";
 import { cleanMarkdownForPureCopy, parseSimpleFrontmatter } from "../../shared/markdown-clean";
+import { readZipEntryWithBudget } from "../book/zip-budget";
 
 export const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 export const MAX_EPUB_ZIP_ENTRIES = 2000;
@@ -206,21 +207,20 @@ function htmlToParagraphs(html: string): { heading: string; lines: string[] } {
 
 async function importEpubBuffer(buf: Buffer, fallbackTitle: string): Promise<ImportedBookPayload> {
   const zip = await JSZip.loadAsync(buf);
-  const allEntries = Object.values(zip.files).filter((f) => !f.dir);
-  if (allEntries.length > MAX_EPUB_ZIP_ENTRIES) {
+  const totalArchiveEntries = Object.keys(zip.files).length;
+  if (totalArchiveEntries > MAX_EPUB_ZIP_ENTRIES) {
     throw new Error(`EPUB 内部条目数超过上限（>${MAX_EPUB_ZIP_ENTRIES}）`);
   }
+  const allEntries = Object.values(zip.files).filter((f) => !f.dir);
 
   let totalUncompressedBytes = 0;
   const readZipTextWithBudget = async (entry: JSZip.JSZipObject): Promise<string> => {
-    const entryBuf = await entry.async("nodebuffer");
-    if (entryBuf.length > MAX_EPUB_ENTRY_BYTES) {
-      throw new Error(`EPUB 单条目解压大小超过 10MB 上限: ${entry.name}`);
-    }
+    const entryBuf = await readZipEntryWithBudget(entry, {
+      maxEntryBytes: MAX_EPUB_ENTRY_BYTES,
+      remainingTotalBytes: MAX_EPUB_TOTAL_BYTES - totalUncompressedBytes,
+      label: "EPUB"
+    });
     totalUncompressedBytes += entryBuf.length;
-    if (totalUncompressedBytes > MAX_EPUB_TOTAL_BYTES) {
-      throw new Error("EPUB 累计解压大小超过 120MB 安全上限");
-    }
     return entryBuf.toString("utf8");
   };
 

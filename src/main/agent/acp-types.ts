@@ -54,6 +54,7 @@ export interface AcpClientOptions {
   args: string[];
   cwd: string;
   env?: Record<string, string | undefined>;
+  stripEnvPrefixes?: readonly string[];
   initializeTimeoutMs?: number;
   requestTimeoutMs?: number;
   spawnImpl?: typeof spawn;
@@ -64,9 +65,21 @@ export interface AcpClientOptions {
 
 export function buildAcpChildEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
-  extraEnv?: Record<string, string | undefined>
+  extraEnv?: Record<string, string | undefined>,
+  stripEnvPrefixes?: readonly string[]
 ): NodeJS.ProcessEnv {
   const merged: NodeJS.ProcessEnv = { ...baseEnv };
+  if (stripEnvPrefixes && stripEnvPrefixes.length > 0) {
+    const lowerPrefixes = stripEnvPrefixes.map((p) => p.toLowerCase()).filter(Boolean);
+    if (lowerPrefixes.length > 0) {
+      for (const k of Object.keys(merged)) {
+        const lowerKey = k.toLowerCase();
+        if (lowerPrefixes.some((prefix) => lowerKey.startsWith(prefix))) {
+          delete merged[k];
+        }
+      }
+    }
+  }
   if (extraEnv) {
     for (const [k, v] of Object.entries(extraEnv)) {
       if (v === undefined) delete merged[k];

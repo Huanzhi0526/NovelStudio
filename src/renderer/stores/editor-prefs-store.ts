@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { NovelBridgeApi } from "../../preload/index";
 import type {
   BookIndexData,
   BookPreferences,
@@ -149,6 +150,13 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
 const initialGlobal = loadPersistedGlobalPrefs();
 applyEditorComfortCssVars(initialGlobal.editorComfort);
 
+function getApi(): NovelBridgeApi | undefined {
+  if (typeof window !== "undefined") {
+    return (window as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+  }
+  return (globalThis as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+}
+
 function persistFromState(s: EditorPrefsState): void {
   savePersistedGlobalPrefs({
     livePreview: s.livePreview,
@@ -160,7 +168,7 @@ function persistFromState(s: EditorPrefsState): void {
     autoIncludeMaterials: s.autoIncludeMaterials,
     selectionQuickActions: s.selectionQuickActions
   });
-  const api = typeof window !== "undefined" ? window.novelApi : undefined;
+  const api = getApi();
   if (api?.settings?.updateApp) {
     void api.settings.updateApp({
       expansionPrefs: {
@@ -180,7 +188,7 @@ async function persistBookPrefs(
   bookRoot: string | undefined,
   nextPrefs: BookPreferences
 ): Promise<void> {
-  const api = typeof window !== "undefined" ? window.novelApi : undefined;
+  const api = getApi();
   if (!api || !bookId) return;
   await api.book.savePrefs({ bookId, bookRoot, prefs: nextPrefs });
 }
@@ -197,7 +205,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
   bookPrefsById: {},
 
   loadBookContextData: async (bookId, bookRoot) => {
-    const api = typeof window !== "undefined" ? window.novelApi : undefined;
+    const api = getApi();
     if (!api || !bookId) return;
 
     const [prefsRes, indexRes, statsRes] = await Promise.all([
@@ -226,7 +234,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
   },
 
   refreshBookIndex: async (bookId, bookRoot) => {
-    const api = typeof window !== "undefined" ? window.novelApi : undefined;
+    const api = getApi();
     if (!api || !bookId) return;
     const res = await api.book.getIndex({ bookId, bookRoot });
     if (res.ok) {
@@ -237,7 +245,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
   },
 
   refreshWritingStats: async (bookId, bookRoot) => {
-    const api = typeof window !== "undefined" ? window.novelApi : undefined;
+    const api = getApi();
     if (!api || !bookId) return;
     const res = await api.book.getWritingStats({ bookId, bookRoot });
     if (res.ok) {

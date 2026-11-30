@@ -100,17 +100,24 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     const api = getApi();
     if (!api) return;
     const seq = ++boardReqSeq;
-    set({
-      bookId,
-      bookRoot,
-      loadedBookRoot: null,
-      board: null,
-      autoOutline: [],
-      loading: true,
-      saving: false,
-      saveStatus: "idle",
-      error: null
-    });
+    const isSameLoadedBook =
+      normalizePathCompare(get().loadedBookRoot) === normalizePathCompare(bookRoot) &&
+      get().board !== null;
+    if (isSameLoadedBook) {
+      set({ bookId, bookRoot, error: null });
+    } else {
+      set({
+        bookId,
+        bookRoot,
+        loadedBookRoot: null,
+        board: null,
+        autoOutline: [],
+        loading: true,
+        saving: false,
+        saveStatus: "idle",
+        error: null
+      });
+    }
     const res = await api.board.read({ bookId, bookRoot });
     if (
       seq !== boardReqSeq ||
@@ -119,7 +126,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return;
     }
     if (!res.ok) {
-      set({ loading: false, loadedBookRoot: null, error: res.error });
+      set({
+        loading: false,
+        ...(isSameLoadedBook ? {} : { loadedBookRoot: null }),
+        error: res.error
+      });
       return;
     }
     set({ board: res.data, loadedBookRoot: bookRoot, loading: false, error: null });

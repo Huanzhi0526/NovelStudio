@@ -162,6 +162,7 @@ export async function runAcpAssistantTurn(
       args: launchSpec.args,
       cwd: entry.store.sessionDir,
       env: launchSpec.envVars,
+      stripEnvPrefixes: launchSpec.stripEnvPrefixes,
       onUpdate: (_sid, upd) => handleAcpSessionUpdate(entry, upd, cb.emit),
       onPermissionRequest: (params) => evaluateAcpPermission(entry, params, cb.emit)
     });
@@ -256,6 +257,7 @@ export async function runOneShotAcpExpansionTurn(
     args: spec.args,
     cwd: scratchCwd,
     env: spec.envVars,
+    stripEnvPrefixes: spec.stripEnvPrefixes,
     onUpdate: (_sid, upd) => {
       if (upd.sessionUpdate === "agent_message_chunk" && typeof upd.content?.text === "string") {
         params.onChunk(upd.content.text);

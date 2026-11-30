@@ -95,3 +95,13 @@ export interface NormalizeChaptersResult {
   dirRelPath: string;
   renamed: NormalizeChapterItem[];
 }
+
+export interface WorkspaceRenamedPair {
+  from: string;
+  to: string;
+}
+
+export interface WorkspaceEntriesRenamedEvent {
+  workspaceRoot: string;
+  pairs: WorkspaceRenamedPair[];
+}

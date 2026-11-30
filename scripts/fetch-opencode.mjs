@@ -33,21 +33,36 @@ export function normalizeOpencodeVersion(version) {
 }
 
 export function resolveExpectedSha256(version, targetKey, overrideSha256) {
-  if (overrideSha256 && String(overrideSha256).trim()) {
+  const cleanVersion = normalizeOpencodeVersion(version);
+  const pinned = OPENCODE_SHA256_MAP[cleanVersion]?.[targetKey];
+  const hasOverride = Boolean(overrideSha256 && String(overrideSha256).trim());
+
+  if (pinned) {
+    if (hasOverride) {
+      const cleanHex = String(overrideSha256).trim().toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(cleanHex)) {
+        throw new Error(`Invalid --sha256 value: ${overrideSha256} (expected 64-char hex digest)`);
+      }
+      if (cleanHex !== pinned) {
+        throw new Error(
+          `Refusing to override pinned SHA-256 for opencode ${cleanVersion} (${targetKey}): expected ${pinned}, got ${cleanHex}`
+        );
+      }
+    }
+    return pinned;
+  }
+
+  if (hasOverride) {
     const cleanHex = String(overrideSha256).trim().toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(cleanHex)) {
       throw new Error(`Invalid --sha256 value: ${overrideSha256} (expected 64-char hex digest)`);
     }
     return cleanHex;
   }
-  const cleanVersion = normalizeOpencodeVersion(version);
-  const pinned = OPENCODE_SHA256_MAP[cleanVersion]?.[targetKey];
-  if (!pinned) {
-    throw new Error(
-      `No pinned SHA-256 digest for opencode ${cleanVersion} (${targetKey}). Pass --sha256 <64-hex> explicitly for unpinned versions.`
-    );
-  }
-  return pinned;
+
+  throw new Error(
+    `No pinned SHA-256 digest for opencode ${cleanVersion} (${targetKey}). Pass --sha256 <64-hex> explicitly for unpinned versions.`
+  );
 }
 
 export function resolveOpencodeAsset(platform = process.platform, arch = process.arch) {

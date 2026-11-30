@@ -47,6 +47,8 @@ import type {
   TimeMachineSnapshotMeta,
   TimeMachineTrigger,
   WorkspaceChangeEvent,
+  WorkspaceEntriesRenamedEvent,
+  WorkspaceRenamedPair,
   WorkspaceSearchMatch,
   WorkspaceSnapshot,
   WriteWorkspaceFileResult
@@ -75,7 +77,13 @@ export interface NovelBridgeApi {
     normalizeChapters(payload: {
       bookRoot: string;
       dirRelPath: string;
-    }): Promise<IpcResult<{ result: NormalizeChaptersResult; snapshot: WorkspaceSnapshot }>>;
+    }): Promise<
+      IpcResult<{
+        result: NormalizeChaptersResult;
+        snapshot: WorkspaceSnapshot;
+        renamedRelPaths: WorkspaceRenamedPair[];
+      }>
+    >;
   };
   file: {
     read(relPath: string, workspaceRoot?: string): Promise<IpcResult<ReadWorkspaceFileResult>>;
@@ -281,9 +289,10 @@ export interface NovelBridgeApi {
       tab?: string;
       title?: string;
     }): Promise<IpcResult<{ windowId: number }>>;
-    focusMainAndOpenFile(relPath: string): Promise<IpcResult<{ ok: boolean }>>;
+    focusMainAndOpenFile(relPath: string, workspaceRoot?: string): Promise<IpcResult<{ ok: boolean }>>;
   };
   onWorkspaceChanged(listener: (events: WorkspaceChangeEvent[]) => void): () => void;
+  onEntriesRenamed(listener: (event: WorkspaceEntriesRenamedEvent) => void): () => void;
   onThemeChanged(listener: (theme: ThemeMode) => void): () => void;
   onAssistantEvent(listener: (event: AssistantStreamEvent) => void): () => void;
   onExpansionChunk(listener: (event: ExpansionStreamEvent) => void): () => void;
@@ -402,7 +411,11 @@ const novelApi: NovelBridgeApi = {
   window: {
     openPopout: (payload) => ipcRenderer.invoke("window:openPopout", payload),
     openBoardPopout: (payload) => ipcRenderer.invoke("window:openBoardPopout", payload),
-    focusMainAndOpenFile: (relPath) => ipcRenderer.invoke("window:focusMainAndOpenFile", relPath)
+    focusMainAndOpenFile: (relPath, workspaceRoot) =>
+      ipcRenderer.invoke(
+        "window:focusMainAndOpenFile",
+        workspaceRoot ? { relPath, workspaceRoot } : relPath
+      )
   },
   onWorkspaceChanged: (listener) => {
     const handler = (_event: IpcRendererEvent, events: WorkspaceChangeEvent[]) => {
@@ -411,6 +424,15 @@ const novelApi: NovelBridgeApi = {
     ipcRenderer.on("workspace:changed", handler);
     return () => {
       ipcRenderer.removeListener("workspace:changed", handler);
+    };
+  },
+  onEntriesRenamed: (listener) => {
+    const handler = (_event: IpcRendererEvent, event: WorkspaceEntriesRenamedEvent) => {
+      listener(event);
+    };
+    ipcRenderer.on("workspace:entriesRenamed", handler);
+    return () => {
+      ipcRenderer.removeListener("workspace:entriesRenamed", handler);
     };
   },
   onThemeChanged: (listener) => {

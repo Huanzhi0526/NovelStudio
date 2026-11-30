@@ -22,8 +22,14 @@ export interface OpenAiSseResult {
 export interface AnthropicSseCallbacks {
   onDelta?: (delta: string) => void;
   onThought?: (delta: string) => void;
-  onToolUseStart?: (index: number, id: string, name: string) => void;
+  onToolUseStart?: (
+    index: number,
+    id: string,
+    name: string,
+    initialInput?: Record<string, unknown>
+  ) => void;
   onToolInputDelta?: (index: number, partialJson: string) => void;
+  onContentBlockStop?: (index: number) => void;
 }
 
 export interface AnthropicSseResult {
@@ -171,14 +177,14 @@ export async function parseAnthropicSse(
   signal: AbortSignal,
   callbacks: AnthropicSseCallbacks = {}
 ): Promise<AnthropicSseResult> {
-  let sawStop = false;
+  let sawMessageStop = false;
   let stopReason: string | undefined;
+  const openBlocks = new Set<number>();
 
   await pumpSseBlocks(response, signal, (block) => {
     const dataStr = extractSseDataLines(block);
     if (!dataStr) return;
     if (dataStr === "[DONE]") {
-      sawStop = true;
       return;
     }
 
@@ -200,7 +206,7 @@ export async function parseAnthropicSse(
     }
 
     if (parsed.type === "message_stop") {
-      sawStop = true;
+      sawMessageStop = true;
     } else if (parsed.type === "message_delta") {
       const d = parsed.delta as Record<string, unknown> | undefined;
       if (typeof d?.stop_reason === "string" && d.stop_reason) {
@@ -208,14 +214,24 @@ export async function parseAnthropicSse(
       }
     } else if (parsed.type === "content_block_start") {
       const idx = typeof parsed.index === "number" ? parsed.index : 0;
+      openBlocks.add(idx);
       const cb = parsed.content_block as Record<string, unknown> | undefined;
       if (cb?.type === "tool_use") {
+        const initialInput =
+          cb.input && typeof cb.input === "object" && !Array.isArray(cb.input)
+            ? (cb.input as Record<string, unknown>)
+            : undefined;
         callbacks.onToolUseStart?.(
           idx,
           typeof cb.id === "string" ? cb.id : "",
-          typeof cb.name === "string" ? cb.name : ""
+          typeof cb.name === "string" ? cb.name : "",
+          initialInput
         );
       }
+    } else if (parsed.type === "content_block_stop") {
+      const idx = typeof parsed.index === "number" ? parsed.index : 0;
+      openBlocks.delete(idx);
+      callbacks.onContentBlockStop?.(idx);
     } else if (parsed.type === "content_block_delta") {
       const idx = typeof parsed.index === "number" ? parsed.index : 0;
       const d = parsed.delta as Record<string, unknown> | undefined;
@@ -231,7 +247,7 @@ export async function parseAnthropicSse(
   });
 
   return {
-    completed: sawStop || Boolean(stopReason),
+    completed: sawMessageStop && openBlocks.size === 0,
     ...(stopReason ? { stopReason } : {})
   };
 }

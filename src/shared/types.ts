@@ -203,6 +203,8 @@ export type {
   RecentWorkspaceEntry,
   RenameWorkspaceEntryResult,
   WorkspaceChangeEvent,
+  WorkspaceEntriesRenamedEvent,
+  WorkspaceRenamedPair,
   WorkspaceSearchCategory,
   WorkspaceSearchMatch,
   WorkspaceSnapshot,

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import JSZip from "jszip";
@@ -321,5 +321,41 @@ describe("BookTimeMachineService & BookExporter", () => {
     expect(expRes.chapterCount).toBe(3);
     const txt = readFileSync(outTxt, "utf8");
     expect(txt).not.toContain("主角设定");
+  });
+
+  it("migrates emoji supplementary-plane folder prefixes and whole book root DB on rename (F7)", () => {
+    const dir = makeTempDir();
+    const bookRoot = createSampleBook(dir);
+    const tm = new BookTimeMachineService({ storageDir: join(dir, "tm-f7") });
+
+    try {
+      const emojiRel = "正文/卷📚/第一章.md";
+      const snap = tm.recordSnapshot({
+        bookRoot,
+        relPath: emojiRel,
+        content: "带表情符号卷名的一章正文",
+        trigger: "save"
+      });
+      expect(snap).not.toBeNull();
+
+      const moved = tm.migratePathPrefix(bookRoot, "正文/卷📚", "正文/卷二");
+      expect(moved).toBe(1);
+      expect(tm.listSnapshots(bookRoot, emojiRel)).toHaveLength(0);
+      expect(tm.listSnapshots(bookRoot, "正文/卷二/第一章.md")).toHaveLength(1);
+
+      // Rename the entire book directory on disk and call migrateBookRoot
+      const renamedBookRoot = join(dir, "沧澜剑尊_重命名");
+      renameSync(bookRoot, renamedBookRoot);
+      const migratedRoot = tm.migrateBookRoot(bookRoot, renamedBookRoot);
+      expect(migratedRoot).toBe(true);
+
+      const snapsAfterBookRename = tm.listSnapshots(renamedBookRoot, "正文/卷二/第一章.md");
+      expect(snapsAfterBookRename).toHaveLength(1);
+      expect(tm.getSnapshot(renamedBookRoot, snapsAfterBookRename[0].id)?.content).toBe(
+        "带表情符号卷名的一章正文"
+      );
+    } finally {
+      tm.closeAll();
+    }
   });
 });

@@ -1,6 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { countNovelNetWords } from "../../shared/markdown-clean";
@@ -271,9 +280,9 @@ export class BookTimeMachineService {
       const rows = db
         .prepare(
           `SELECT id, rel_path FROM snapshots
-           WHERE rel_path = ? OR substr(rel_path, 1, ?) = ?`
+           WHERE rel_path = ? OR substr(rel_path, 1, length(?)) = ?`
         )
-        .all(oldNorm, prefixSlash.length, prefixSlash) as Array<{
+        .all(oldNorm, prefixSlash, prefixSlash) as Array<{
         id: string;
         rel_path: string;
       }>;
@@ -296,6 +305,54 @@ export class BookTimeMachineService {
       db.exec("ROLLBACK");
       throw err;
     }
+  }
+
+  migrateBookRoot(oldBookRoot: string, newBookRoot: string): boolean {
+    const resolveCanonicalForMigration = (targetPath: string): string => {
+      const resolved = resolve(targetPath);
+      if (existsSync(resolved)) {
+        return realpathSync(resolved);
+      }
+      const parent = dirname(resolved);
+      if (existsSync(parent)) {
+        return join(realpathSync(parent), basename(resolved));
+      }
+      return resolved;
+    };
+
+    const oldReal = resolveCanonicalForMigration(oldBookRoot);
+    const newReal = resolveCanonicalForMigration(newBookRoot);
+    const oldHash = sha256Hex(oldReal).slice(0, 16);
+    const newHash = sha256Hex(newReal).slice(0, 16);
+    if (oldHash === newHash) return false;
+
+    const oldDbPath = join(this.storageDir, `${oldHash}.sqlite`);
+    const newDbPath = join(this.storageDir, `${newHash}.sqlite`);
+    if (!existsSync(oldDbPath) || existsSync(newDbPath)) {
+      return false;
+    }
+
+    const openDb = this.dbs.get(oldReal);
+    if (openDb) {
+      try {
+        openDb.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      } finally {
+        openDb.close();
+        this.dbs.delete(oldReal);
+      }
+    } else if (existsSync(`${oldDbPath}-wal`)) {
+      const tempDb = new DatabaseSync(oldDbPath);
+      try {
+        tempDb.exec("PRAGMA busy_timeout = 5000; PRAGMA wal_checkpoint(TRUNCATE);");
+      } finally {
+        tempDb.close();
+      }
+    }
+
+    rmSync(`${oldDbPath}-wal`, { force: true });
+    rmSync(`${oldDbPath}-shm`, { force: true });
+    renameSync(oldDbPath, newDbPath);
+    return true;
   }
 
   restoreSnapshot(

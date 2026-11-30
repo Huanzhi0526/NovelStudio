@@ -406,6 +406,11 @@ export function renameWorkspaceEntry(
   const owner = resolveOwningBook(realRoot, mode, parts);
 
   if (existsSync(newAbs)) {
+    const parentEntries = readdirSync(dirname(targetAbs));
+    const exactTargetExists = parentEntries.includes(cleanNewName);
+    if (exactTargetExists) {
+      throw new SandboxError("TARGET_EXISTS", `目标名称已存在: ${newRelPath}`);
+    }
     const srcStat = lstatSync(targetAbs);
     const dstStat = lstatSync(newAbs);
     const samePhysicalEntry =

@@ -177,4 +177,56 @@ describe("SecretVault", () => {
     expect(afterMig.version).toBe(2);
     expect(afterMig.mode).toBe("aes-256-gcm-passphrase");
   });
+
+  it("migrates legacy v1 safeStorage vaults under Linux basic_text to v2 0o600 keyfile while rejecting v2 safeStorage under basic_text (F5)", () => {
+    const basicTextAdapter: SafeStorageAdapter = {
+      isEncryptionAvailable: () => true,
+      getSelectedStorageBackend: () => "basic_text",
+      encryptString: (plain) => Buffer.from(`V1:${plain}`, "utf8"),
+      decryptString: (buf) => {
+        const str = buf.toString("utf8");
+        if (!str.startsWith("V1:")) throw new Error("Invalid v1 payload");
+        return str.slice(3);
+      }
+    };
+
+    // v1 safeStorage envelope created before basic_text rejection should migrate once
+    const v1SafePath = join(dir, "legacy-v1-safe.vault");
+    const v1Payload = Buffer.from(`V1:${JSON.stringify({ anthropic: "sk-ant-legacy" })}`, "utf8").toString("base64");
+    writeFileSync(
+      v1SafePath,
+      JSON.stringify({ version: 1, mode: "safeStorage", payload: v1Payload }),
+      "utf8"
+    );
+
+    const migrated = new SecretVault({ vaultPath: v1SafePath, safeStorage: basicTextAdapter });
+    expect(migrated.get("anthropic")).toBe("sk-ant-legacy");
+
+    const envAfter = JSON.parse(readFileSync(v1SafePath, "utf8")) as { version: number; mode: string };
+    expect(envAfter.version).toBe(2);
+    expect(envAfter.mode).toBe("aes-256-gcm-keyfile");
+    expect(readFileSync(`${v1SafePath}.key`).length).toBe(32);
+    if (process.platform !== "win32") {
+      expect(statSync(`${v1SafePath}.key`).mode & 0o777).toBe(0o600);
+    }
+
+    // Re-reading without safeStorage succeeds via migrated v2 keyfile
+    const reopened = new SecretVault({ vaultPath: v1SafePath, safeStorage: null });
+    expect(reopened.get("anthropic")).toBe("sk-ant-legacy");
+
+    // v2 safeStorage envelope under basic_text must still be strictly rejected
+    const v2SafePath = join(dir, "v2-safe.vault");
+    writeFileSync(
+      v2SafePath,
+      JSON.stringify({ version: 2, mode: "safeStorage", payload: v1Payload }),
+      "utf8"
+    );
+    const v2Rejected = new SecretVault({ vaultPath: v2SafePath, safeStorage: basicTextAdapter });
+    expect(() => v2Rejected.get("anthropic")).toThrow(SecretVaultError);
+    try {
+      v2Rejected.get("anthropic");
+    } catch (err) {
+      expect((err as SecretVaultError).code).toBe("SAFE_STORAGE_UNAVAILABLE");
+    }
+  });
 });

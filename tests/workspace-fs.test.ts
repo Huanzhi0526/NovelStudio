@@ -1,5 +1,6 @@
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -23,6 +24,10 @@ import {
   writeWorkspaceFile
 } from "../src/main/book/workspace-fs";
 import { createNewBook } from "../src/main/book/workspace-scope";
+import {
+  shiftOpenBuffersBatch,
+  type OpenFileBuffer
+} from "../src/renderer/stores/workspace-state-types";
 import type { FileTreeNode } from "../src/shared/types";
 
 function makeTempDir(prefix: string): string {
@@ -262,5 +267,65 @@ describe("workspace-fs", () => {
     }
 
     expect(readWorkspaceFile(vaultDir, "青萍剑/正文/第01章_雨夜破庙.md").content).toContain("第一次更新");
+  });
+
+  it("shifts swapped open buffers atomically without collision in shiftOpenBuffersBatch (F2)", () => {
+    const ch1 = "青萍剑/正文/第01章_雨夜破庙.md";
+    const ch2 = "青萍剑/正文/第02章_残剑惊鸿.md";
+    const openFiles: Record<string, OpenFileBuffer> = {
+      [ch1]: {
+        relPath: ch1,
+        name: "第01章_雨夜破庙.md",
+        extension: ".md",
+        content: "第一章未保存草稿",
+        savedContent: "第一章原文",
+        dirty: true,
+        loading: false,
+        saving: false
+      },
+      [ch2]: {
+        relPath: ch2,
+        name: "第02章_残剑惊鸿.md",
+        extension: ".md",
+        content: "第二章未保存草稿",
+        savedContent: "第二章原文",
+        dirty: true,
+        loading: false,
+        saving: false
+      }
+    };
+
+    const shifted = shiftOpenBuffersBatch(openFiles, ch1, [
+      { from: ch1, to: ch2 },
+      { from: ch2, to: ch1 }
+    ]);
+
+    expect(shifted.activeRelPath).toBe(ch2);
+    expect(shifted.openFiles[ch2]?.content).toBe("第一章未保存草稿");
+    expect(shifted.openFiles[ch2]?.relPath).toBe(ch2);
+    expect(shifted.openFiles[ch2]?.name).toBe("第02章_残剑惊鸿.md");
+    expect(shifted.openFiles[ch1]?.content).toBe("第二章未保存草稿");
+    expect(shifted.openFiles[ch1]?.relPath).toBe(ch1);
+    expect(shifted.openFiles[ch1]?.name).toBe("第01章_雨夜破庙.md");
+  });
+
+  it("rejects renaming onto an existing hardlink with the same inode on case-sensitive volumes (F12)", () => {
+    const dir = join(vaultDir, "青萍剑", "正文");
+    const upper = join(dir, "HardLinkTest.md");
+    const lower = join(dir, "hardlinktest.md");
+    writeFileSync(upper, "硬链接内容", "utf8");
+    linkSync(upper, lower);
+
+    // On case-sensitive POSIX volumes, both directory entries exist simultaneously
+    const entries = readdirSync(dir);
+    if (entries.includes("HardLinkTest.md") && entries.includes("hardlinktest.md")) {
+      try {
+        renameWorkspaceEntry(vaultDir, "青萍剑/正文/HardLinkTest.md", "hardlinktest.md");
+        expect.fail("should reject renaming onto an existing hardlink entry");
+      } catch (err) {
+        expect(getErrorCode(err)).toBe("TARGET_EXISTS");
+      }
+      expect(readdirSync(dir).some((n) => n.startsWith(".__ns_case_"))).toBe(false);
+    }
   });
 });

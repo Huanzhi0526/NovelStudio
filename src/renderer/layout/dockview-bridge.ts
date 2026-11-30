@@ -1,4 +1,5 @@
 import type { DockviewApi } from "dockview-react";
+import type { WorkspaceRenamedPair } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 export const ENTITY_GRAPH_PANEL_ID = "__entity_graph__";
@@ -81,29 +82,76 @@ export async function openWorkspaceTab(
   });
 }
 
-export function syncRenamedWorkspaceTabs(oldRelPath: string, newRelPath: string): void {
-  if (!dockviewApi) return;
+export function syncRenamedWorkspaceTabsBatch(pairs: ReadonlyArray<WorkspaceRenamedPair>): void {
+  if (!dockviewApi || pairs.length === 0) return;
+
+  const resolveTarget = (pRel: string): string => {
+    for (const pair of pairs) {
+      if (pRel === pair.from) return pair.to;
+      if (pRel.startsWith(`${pair.from}/`)) {
+        return `${pair.to}${pRel.slice(pair.from.length)}`;
+      }
+    }
+    return pRel;
+  };
+
   const panels = [...dockviewApi.panels];
+  const affected: Array<{
+    panel: (typeof panels)[number];
+    targetRel: string;
+    wasActive: boolean;
+    group: (typeof panels)[number]["group"];
+  }> = [];
+
   for (const panel of panels) {
     const pRel = (panel.params as { relPath?: string } | undefined)?.relPath ?? panel.id;
-    if (pRel === oldRelPath || pRel.startsWith(`${oldRelPath}/`)) {
-      const targetRel =
-        pRel === oldRelPath ? newRelPath : `${newRelPath}${pRel.slice(oldRelPath.length)}`;
-      const wasActive = dockviewApi.activePanel?.id === panel.id;
-      const group = panel.group;
-      panel.api.close();
-      const title = targetRel.split("/").pop() ?? targetRel;
-      dockviewApi.addPanel({
-        id: targetRel,
-        component: "markdownPane",
-        tabComponent: "workspaceTab",
-        title,
-        params: { relPath: targetRel },
-        position: { referenceGroup: group },
-        inactive: !wasActive
+    const targetRel = resolveTarget(pRel);
+    if (targetRel !== pRel) {
+      affected.push({
+        panel,
+        targetRel,
+        wasActive: dockviewApi.activePanel?.id === panel.id,
+        group: panel.group
       });
     }
   }
+
+  if (affected.length === 0) return;
+
+  // Phase 1: close all affected panels before adding any new IDs (prevents swap-rename ID collisions)
+  for (const item of affected) {
+    item.panel.api.close();
+  }
+
+  // Phase 2: re-add panels with new IDs, preserving group membership and active state
+  const recreatedGroupIdByOldId = new Map<string, string>();
+  for (const item of affected) {
+    const existingTarget = dockviewApi.getPanel(item.targetRel);
+    if (existingTarget) {
+      if (item.wasActive) existingTarget.api.setActive();
+      continue;
+    }
+
+    const oldGroupId = item.group.id;
+    const liveGroupId = dockviewApi.getGroup(oldGroupId)?.id ?? recreatedGroupIdByOldId.get(oldGroupId);
+    const title = item.targetRel.split("/").pop() ?? item.targetRel;
+    const added = dockviewApi.addPanel({
+      id: item.targetRel,
+      component: "markdownPane",
+      tabComponent: "workspaceTab",
+      title,
+      params: { relPath: item.targetRel },
+      ...(liveGroupId ? { position: { referenceGroup: liveGroupId } } : {}),
+      inactive: !item.wasActive
+    });
+    if (!recreatedGroupIdByOldId.has(oldGroupId) && added?.group?.id) {
+      recreatedGroupIdByOldId.set(oldGroupId, added.group.id);
+    }
+  }
+}
+
+export function syncRenamedWorkspaceTabs(oldRelPath: string, newRelPath: string): void {
+  syncRenamedWorkspaceTabsBatch([{ from: oldRelPath, to: newRelPath }]);
 }
 
 export function syncDeletedWorkspaceTabs(relPath: string): void {

@@ -28,7 +28,7 @@ import {
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface EditorIpcDeps {
-  getActiveRoot: () => string | null;
+  getWorkspaceRootForSender: (senderId: number) => string | null;
   statsDir: string;
   broadcastExpansionChunk?: (event: ExpansionStreamEvent) => void;
 }
@@ -107,7 +107,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: BookScopePayload): Promise<IpcResult<BookIndexData>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         return buildBookIndex(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
       })
   );
@@ -117,7 +117,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: BookScopePayload): Promise<IpcResult<BookWritingStats>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         return getBookWritingStats({
           workspaceRoot: scoped.workspaceRoot,
           bookRoot: scoped.bookRoot,
@@ -132,7 +132,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: BookScopePayload): Promise<IpcResult<BookPreferences>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -149,7 +149,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     ): Promise<IpcResult<BookPreferences>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -174,7 +174,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     ): Promise<IpcResult<ResolvedMaterial[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         return resolveBookExpansionMaterials(scoped.workspaceRoot, scoped.bookRoot, {
           prompt: payload?.prompt ?? "",
           before: payload?.before ?? "",
@@ -191,7 +191,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: BookScopePayload): Promise<IpcResult<ResolvedMaterial[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         return listBookMaterialsList(scoped.workspaceRoot, scoped.bookRoot);
       })
   );

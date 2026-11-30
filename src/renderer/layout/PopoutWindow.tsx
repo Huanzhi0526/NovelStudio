@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
+import { APP_NAME } from "../../shared/brand";
 import type { ThemeMode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
@@ -10,6 +11,7 @@ export interface PopoutWindowProps {
 }
 
 export function PopoutWindow({ relPath }: PopoutWindowProps) {
+  const [currentRelPath, setCurrentRelPath] = useState(relPath);
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
@@ -19,36 +21,50 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const [flash, setFlash] = useState<string | null>(null);
 
   const initWorkspace = useWorkspaceStore((s) => s.init);
-  const isCanvas = relPath.toLowerCase().endsWith(".canvas");
+  const isCanvas = currentRelPath.toLowerCase().endsWith(".canvas");
   const dirty = content !== savedContent;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   const contentHashRef = useRef<string | undefined>(undefined);
   const boundWorkspaceRootRef = useRef<string | undefined>(undefined);
+  const currentRelPathRef = useRef(currentRelPath);
+  currentRelPathRef.current = currentRelPath;
+
+  useEffect(() => {
+    setCurrentRelPath(relPath);
+  }, [relPath]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  const loadFile = useCallback(async () => {
+  const loadFile = useCallback(async (targetRelPath: string, silent = false) => {
     const api = window.novelApi;
     if (!api) return;
-    setLoading(true);
-    const res = await api.file.read(relPath, boundWorkspaceRootRef.current);
+    if (!silent) setLoading(true);
+    const res = await api.file.read(targetRelPath, boundWorkspaceRootRef.current);
+    if (currentRelPathRef.current !== targetRelPath) {
+      return;
+    }
     if (!res.ok) {
-      setError(res.error);
-      setLoading(false);
+      if (!silent) {
+        setError(res.error);
+        setLoading(false);
+      }
       return;
     }
     if (res.data.workspaceRoot && !boundWorkspaceRootRef.current) {
       boundWorkspaceRootRef.current = res.data.workspaceRoot;
     }
+    if (silent && dirtyRef.current) {
+      return;
+    }
     contentHashRef.current = res.data.contentHash;
     setContent(res.data.content);
     setSavedContent(res.data.content);
     setError(null);
-    setLoading(false);
-  }, [relPath]);
+    if (!silent) setLoading(false);
+  }, []);
 
   useEffect(() => {
     const api = window.novelApi;
@@ -58,7 +74,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     void api.workspace.getSettings().then((res) => {
       if (res.ok) setTheme(res.data.theme);
     });
-    void loadFile();
+    void loadFile(relPath);
 
     const unsubTheme = api.onThemeChanged((nextTheme) => setTheme(nextTheme));
     const unsubWs = api.onWorkspaceChanged((events) => {
@@ -70,8 +86,32 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
         ) {
           continue;
         }
-        if (ev.relPath === relPath && ev.type === "change" && !dirtyRef.current) {
-          void loadFile();
+        if (ev.relPath === currentRelPathRef.current && ev.type === "change" && !dirtyRef.current) {
+          void loadFile(currentRelPathRef.current, true);
+          break;
+        }
+      }
+    });
+    const unsubRenamed = api.onEntriesRenamed((ev) => {
+      if (
+        boundWorkspaceRootRef.current &&
+        ev.workspaceRoot !== boundWorkspaceRootRef.current
+      ) {
+        return;
+      }
+      const cur = currentRelPathRef.current;
+      for (const pair of ev.pairs) {
+        let nextRel: string | null = null;
+        if (cur === pair.from) {
+          nextRel = pair.to;
+        } else if (cur.startsWith(`${pair.from}/`)) {
+          nextRel = `${pair.to}${cur.slice(pair.from.length)}`;
+        }
+        if (nextRel && nextRel !== cur) {
+          currentRelPathRef.current = nextRel;
+          setCurrentRelPath(nextRel);
+          const nextName = nextRel.split("/").pop() ?? nextRel;
+          document.title = `${nextName} - ${APP_NAME}`;
           break;
         }
       }
@@ -80,6 +120,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     return () => {
       unsubTheme();
       unsubWs();
+      unsubRenamed();
     };
   }, [relPath, loadFile, initWorkspace]);
 
@@ -87,16 +128,21 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     const api = window.novelApi;
     if (!api || loading || saving) return;
     setSaving(true);
+    const reqRelPath = currentRelPathRef.current;
     const targetContent = content;
     const res = await api.file.write({
-      relPath,
+      relPath: reqRelPath,
       content: targetContent,
       expectedHash: contentHashRef.current,
       workspaceRoot: boundWorkspaceRootRef.current
     });
     setSaving(false);
     if (!res.ok) {
-      setError(res.error);
+      setFlash(res.error);
+      setTimeout(() => setFlash(null), 4000);
+      return;
+    }
+    if (currentRelPathRef.current !== reqRelPath) {
       return;
     }
     contentHashRef.current = res.data.contentHash;
@@ -104,12 +150,12 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     setError(null);
     setFlash("已保存");
     setTimeout(() => setFlash(null), 2000);
-  }, [relPath, content, loading, saving]);
+  }, [content, loading, saving]);
 
   const standaloneBuffer = useMemo<StandaloneEditorBuffer>(
     () => ({
-      relPath,
-      name: relPath.split("/").pop() ?? relPath,
+      relPath: currentRelPath,
+      name: currentRelPath.split("/").pop() ?? currentRelPath,
       content,
       savedContent,
       dirty,
@@ -129,7 +175,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
         setTimeout(() => setFlash(null), 2400);
       }
     }),
-    [content, dirty, error, handleSave, loading, relPath, savedContent, saving]
+    [content, currentRelPath, dirty, error, handleSave, loading, savedContent, saving]
   );
 
   return (
@@ -137,8 +183,8 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       <header className="ns-popout-header">
         <div className="ns-popout-title-group">
           <BookOpen size={14} style={{ color: "var(--accent-primary)" }} />
-          <span className="ns-popout-path" title={relPath}>
-            {relPath}
+          <span className="ns-popout-path" title={currentRelPath}>
+            {currentRelPath}
           </span>
         </div>
         {flash && <span className="ns-status-flash">{flash}</span>}
@@ -146,9 +192,9 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
 
       <main className="ns-popout-main">
         {isCanvas ? (
-          <CanvasBoardPane relPath={relPath} standaloneBuffer={standaloneBuffer} />
+          <CanvasBoardPane relPath={currentRelPath} standaloneBuffer={standaloneBuffer} />
         ) : (
-          <NovelEditorPane relPath={relPath} standaloneBuffer={standaloneBuffer} />
+          <NovelEditorPane relPath={currentRelPath} standaloneBuffer={standaloneBuffer} />
         )}
       </main>
     </div>

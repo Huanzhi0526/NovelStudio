@@ -265,7 +265,11 @@ export class AcpClient {
   private ensureSpawned(): void {
     if (this.child && !this.childExited) return;
     mkdirSync(this.options.cwd, { recursive: true });
-    const env = buildAcpChildEnv(process.env, this.options.env);
+    const env = buildAcpChildEnv(
+      process.env,
+      this.options.env,
+      this.options.stripEnvPrefixes
+    );
     const child = this.spawnImpl(this.options.command, this.options.args, {
       cwd: this.options.cwd,
       env,

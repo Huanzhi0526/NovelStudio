@@ -1,7 +1,11 @@
 import type { StoreApi } from "zustand";
+import type { NovelBridgeApi } from "../../preload/index";
+import type { WorkspaceRenamedPair } from "../../shared/types";
+import { syncRenamedWorkspaceTabsBatch } from "../layout/dockview-bridge";
 import { useEditorPrefsStore } from "./editor-prefs-store";
 import {
   pickInitialBookId,
+  shiftOpenBuffersBatch,
   shiftOpenBuffersOnRename,
   type OpenFileBuffer,
   type WorkspaceState
@@ -10,11 +14,51 @@ import {
 type SetState = StoreApi<WorkspaceState>["setState"];
 type GetState = StoreApi<WorkspaceState>["getState"];
 
-function getApi() {
-  return window.novelApi;
+function getApi(): NovelBridgeApi | undefined {
+  if (typeof window !== "undefined") {
+    return (window as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+  }
+  return (globalThis as unknown as { novelApi?: NovelBridgeApi }).novelApi;
 }
 
 const openReqSeqByPath = new Map<string, number>();
+let workspaceEpoch = 0;
+const bufferGenByPath = new Map<string, number>();
+
+export function bumpWorkspaceEpoch(): number {
+  workspaceEpoch += 1;
+  bufferGenByPath.clear();
+  openReqSeqByPath.clear();
+  return workspaceEpoch;
+}
+
+export function bumpBufferGen(relPath: string): number {
+  const next = (bufferGenByPath.get(relPath) ?? 0) + 1;
+  bufferGenByPath.set(relPath, next);
+  return next;
+}
+
+export function getBufferGen(relPath: string): number {
+  return bufferGenByPath.get(relPath) ?? 0;
+}
+
+function bumpBuffersGenForPairs(
+  openFiles: Record<string, OpenFileBuffer>,
+  pairs: ReadonlyArray<WorkspaceRenamedPair>
+): void {
+  for (const pair of pairs) {
+    bumpBufferGen(pair.from);
+    bumpBufferGen(pair.to);
+  }
+  for (const k of Object.keys(openFiles)) {
+    for (const pair of pairs) {
+      if (k.startsWith(`${pair.from}/`)) {
+        bumpBufferGen(k);
+        bumpBufferGen(`${pair.to}${k.slice(pair.from.length)}`);
+      }
+    }
+  }
+}
 
 export function createFileStoreActions(set: SetState, get: GetState) {
   return {
@@ -28,9 +72,11 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         return true;
       }
 
+      const reqEpoch = workspaceEpoch;
       const reqRoot = get().snapshot?.workspaceRoot ?? null;
       const seq = (openReqSeqByPath.get(relPath) ?? 0) + 1;
       openReqSeqByPath.set(relPath, seq);
+      const reqBufGen = bumpBufferGen(relPath);
 
       const name = relPath.split("/").pop() ?? relPath;
       const dotIdx = name.lastIndexOf(".");
@@ -58,8 +104,10 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       const res = await api.file.read(relPath, reqRoot ?? undefined);
       const currentState = get();
       if (
+        workspaceEpoch !== reqEpoch ||
         (currentState.snapshot?.workspaceRoot ?? null) !== reqRoot ||
         openReqSeqByPath.get(relPath) !== seq ||
+        getBufferGen(relPath) !== reqBufGen ||
         !currentState.openFiles[relPath]
       ) {
         return false;
@@ -67,6 +115,13 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
       if (!res.ok) {
         set((state) => {
+          if (
+            workspaceEpoch !== reqEpoch ||
+            (state.snapshot?.workspaceRoot ?? null) !== reqRoot ||
+            getBufferGen(relPath) !== reqBufGen
+          ) {
+            return state;
+          }
           const cur = state.openFiles[relPath];
           if (!cur) return state;
           return {
@@ -79,8 +134,10 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
       set((state) => {
         if (
+          workspaceEpoch !== reqEpoch ||
           (state.snapshot?.workspaceRoot ?? null) !== reqRoot ||
           openReqSeqByPath.get(relPath) !== seq ||
+          getBufferGen(relPath) !== reqBufGen ||
           !state.openFiles[relPath]
         ) {
           return state;
@@ -108,7 +165,9 @@ export function createFileStoreActions(set: SetState, get: GetState) {
     syncExternalFileChange: async (relPath: string): Promise<void> => {
       const api = getApi();
       const state = get();
+      const reqEpoch = workspaceEpoch;
       const reqRoot = state.snapshot?.workspaceRoot ?? null;
+      const reqBufGen = getBufferGen(relPath);
       const buf = state.openFiles[relPath];
       if (!api || !reqRoot || !buf || buf.dirty || buf.saving || buf.loading) return;
 
@@ -116,7 +175,13 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       if (!res.ok) return;
 
       set((latestState) => {
-        if ((latestState.snapshot?.workspaceRoot ?? null) !== reqRoot) return latestState;
+        if (
+          workspaceEpoch !== reqEpoch ||
+          (latestState.snapshot?.workspaceRoot ?? null) !== reqRoot ||
+          getBufferGen(relPath) !== reqBufGen
+        ) {
+          return latestState;
+        }
         const latestBuf = latestState.openFiles[relPath];
         if (!latestBuf || latestBuf.dirty || latestBuf.saving || latestBuf.loading) {
           return latestState;
@@ -147,13 +212,18 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
     saveFile: async (relPath: string): Promise<boolean> => {
       const api = getApi();
+      const reqEpoch = workspaceEpoch;
       const reqRoot = get().snapshot?.workspaceRoot ?? null;
+      const reqBufGen = getBufferGen(relPath);
       const buf = get().openFiles[relPath];
       if (!api || !buf || buf.loading) return false;
 
-      set((state) => ({
-        openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: true } }
-      }));
+      set((state) => {
+        if (!state.openFiles[relPath]) return state;
+        return {
+          openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: true } }
+        };
+      });
 
       const contentToSave = buf.content;
       const res = await api.file.write({
@@ -162,9 +232,20 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         expectedHash: buf.contentHash,
         workspaceRoot: reqRoot ?? undefined
       });
+
+      const isStale = (s: WorkspaceState): boolean =>
+        workspaceEpoch !== reqEpoch ||
+        (s.snapshot?.workspaceRoot ?? null) !== reqRoot ||
+        getBufferGen(relPath) !== reqBufGen ||
+        !s.openFiles[relPath];
+
+      if (isStale(get())) {
+        return false;
+      }
+
       if (!res.ok) {
         set((state) => {
-          if (!state.openFiles[relPath]) return { errorMessage: res.error };
+          if (isStale(state)) return state;
           return {
             errorMessage: res.error,
             openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: false } }
@@ -174,8 +255,8 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       }
 
       set((state) => {
+        if (isStale(state)) return state;
         const latest = state.openFiles[relPath];
-        if (!latest) return state;
         return {
           openFiles: {
             ...state.openFiles,
@@ -189,6 +270,11 @@ export function createFileStoreActions(set: SetState, get: GetState) {
           }
         };
       });
+
+      if (isStale(get())) {
+        return false;
+      }
+
       get().flashStatus(`已保存 ${buf.name}`);
       const snap = get().snapshot;
       const curBookId = get().activeBookId;
@@ -256,6 +342,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         return null;
       }
       const { oldRelPath, newRelPath, scaffolded, snapshot } = res.data;
+      bumpBuffersGenForPairs(get().openFiles, [{ from: oldRelPath, to: newRelPath }]);
       set((state) => {
         const shifted = shiftOpenBuffersOnRename(
           state.openFiles,
@@ -282,6 +369,11 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       if (!res.ok) {
         set({ errorMessage: res.error });
         return false;
+      }
+      for (const k of Object.keys(get().openFiles)) {
+        if (k === relPath || k.startsWith(`${relPath}/`)) {
+          bumpBufferGen(k);
+        }
       }
       set((state) => {
         const nextOpen: Record<string, OpenFileBuffer> = {};
@@ -325,7 +417,20 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         set({ errorMessage: res.error });
         return;
       }
-      set({ snapshot: res.data.snapshot });
+      const pairs = res.data.renamedRelPaths ?? [];
+      if (pairs.length > 0) {
+        bumpBuffersGenForPairs(get().openFiles, pairs);
+        set((state) => {
+          const shifted = shiftOpenBuffersBatch(state.openFiles, state.activeRelPath, pairs);
+          return {
+            snapshot: res.data.snapshot,
+            ...shifted
+          };
+        });
+        syncRenamedWorkspaceTabsBatch(pairs);
+      } else {
+        set({ snapshot: res.data.snapshot });
+      }
       const count = res.data.result.renamed.length;
       get().flashStatus(count > 0 ? `已规范化 ${count} 个章节前缀编号` : "当前章节编号已规范");
     }

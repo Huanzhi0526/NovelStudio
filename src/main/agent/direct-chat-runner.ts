@@ -45,7 +45,9 @@ type ToolArgsParseResult =
   | { ok: false; detail: string };
 
 export function parseToolArgsStrict(raw: string): ToolArgsParseResult {
-  if (!raw || !raw.trim()) return { ok: true, args: {} };
+  if (!raw || !raw.trim()) {
+    return { ok: false, detail: "工具参数为空或未完整传输" };
+  }
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -170,7 +172,14 @@ async function streamAnthropicRound(
 
   let text = "";
   let thought = "";
-  const tcByIndex = new Map<number, ParsedToolCall>();
+  const tcByIndex = new Map<
+    number,
+    ParsedToolCall & {
+      hasInputDelta: boolean;
+      stopped: boolean;
+      initialInput?: Record<string, unknown>;
+    }
+  >();
 
   const sseRes = await parseAnthropicSse(response, signal, {
     onDelta: (d) => {
@@ -181,16 +190,26 @@ async function streamAnthropicRound(
       thought += t;
       onThought(t);
     },
-    onToolUseStart: (idx, id, name) => {
+    onToolUseStart: (idx, id, name, initialInput) => {
       tcByIndex.set(idx, {
         id: id || `tool_${idx}_${randomUUID().slice(0, 8)}`,
         name,
-        rawArgs: ""
+        rawArgs: "",
+        hasInputDelta: false,
+        stopped: false,
+        initialInput
       });
     },
     onToolInputDelta: (idx, partialJson) => {
       const tc = tcByIndex.get(idx);
-      if (tc) tc.rawArgs += partialJson;
+      if (tc) {
+        tc.hasInputDelta = true;
+        tc.rawArgs += partialJson;
+      }
+    },
+    onContentBlockStop: (idx) => {
+      const tc = tcByIndex.get(idx);
+      if (tc) tc.stopped = true;
     }
   });
 
@@ -203,7 +222,11 @@ async function streamAnthropicRound(
     thought,
     toolCalls: Array.from(tcByIndex.entries())
       .sort((a, b) => a[0] - b[0])
-      .map(([, v]) => v)
+      .map(([, v]) => ({
+        id: v.id,
+        name: v.name,
+        rawArgs: !v.hasInputDelta && v.stopped && v.initialInput ? JSON.stringify(v.initialInput) : v.rawArgs
+      }))
       .filter((t) => Boolean(t.name))
   };
 }

@@ -2,7 +2,7 @@ import { AlertTriangle, CheckCircle2, Globe, RefreshCw, Terminal } from "lucide-
 import type { HarnessId } from "../../shared/types";
 import { useSettingsStore } from "../stores/settings-store";
 
-const THIRD_PARTY_CLI_IDS = new Set<HarnessId>(["gemini", "claude", "codex", "agy"]);
+const EXTERNAL_CLI_IDS = new Set<HarnessId>(["opencode-system", "gemini", "claude", "codex", "agy"]);
 
 export function HarnessSettingsTab() {
   const harnesses = useSettingsStore((s) => s.harnesses);
@@ -15,7 +15,7 @@ export function HarnessSettingsTab() {
   const resolved = harnesses?.resolvedHarness ?? "direct";
   const list = harnesses?.harnesses ?? [];
   const webSearchEnabled = appSettings?.webSearchEnabled ?? true;
-  const isThirdPartySelected = THIRD_PARTY_CLI_IDS.has(selected);
+  const isExternalSelected = EXTERNAL_CLI_IDS.has(selected);
 
   const choose = (id: HarnessId) => {
     void setActiveHarness(id);
@@ -27,7 +27,7 @@ export function HarnessSettingsTab() {
         <div>
           <h4>多通道 Agent Harness</h4>
           <p>
-            当前实际运行通道：<strong>{resolved}</strong>（智能自动模式优先使用内置直连 16 工具沙盒或受控 OpenCode ACP）。
+            当前实际运行通道：<strong>{resolved}</strong>（智能自动模式优先使用内置直连 16 工具沙盒或已固定版本的内置 OpenCode ACP）。
           </p>
         </div>
         <button type="button" className="ns-btn ns-btn-compact" onClick={() => void refreshHarnesses()}>
@@ -36,11 +36,11 @@ export function HarnessSettingsTab() {
         </button>
       </div>
 
-      {isThirdPartySelected && (
+      {isExternalSelected && (
         <div className="ns-ref-banner is-error" style={{ marginBottom: 10 }}>
           <AlertTriangle size={14} />
           <span>
-            安全提示：当前手动选择了第三方外部 CLI（{selected}）。外部 CLI 拥有自身文件与终端权限，若需严格「正文/ 绝对只读」隔离，请切换回「内置直连引擎」或「内置 OpenCode」。
+            安全提示：当前手动选择了外部/非内置 CLI（{selected}）。外部 CLI 版本与环境不可控（或具备自身文件与终端权限），若需严格版本校验与「正文/ 绝对只读」隔离，请切换回「内置直连引擎」或「OpenCode（内置引擎）」。
           </span>
         </div>
       )}
@@ -60,13 +60,13 @@ export function HarnessSettingsTab() {
             )}
           </div>
           <div className="ns-harness-desc">
-            已配置 API Key（或 Ollama 等免 Key 平台）时优先使用内置直连引擎（16 工具受控沙盒）；未配 Key 时仅尝试受控 OpenCode ACP，绝不自动拉起第三方外部 CLI。
+            已配置 API Key（或 Ollama 等免 Key 平台）时优先使用内置直连引擎（16 工具受控沙盒）；未配 Key 时仅尝试已校验版本的内置 OpenCode ACP，绝不自动拉起本机外部 CLI。
           </div>
         </button>
 
         {list.map((h) => {
           const isSelected = selected === h.id;
-          const isThirdParty = THIRD_PARTY_CLI_IDS.has(h.id);
+          const isExternal = EXTERNAL_CLI_IDS.has(h.id);
           return (
             <button
               key={h.id}
@@ -81,7 +81,7 @@ export function HarnessSettingsTab() {
                   <span>{h.name}</span>
                 </span>
                 <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                  {isThirdParty && <span className="ns-badge is-warning">需手动确认权限</span>}
+                  {isExternal && <span className="ns-badge is-warning">外部非内置 CLI</span>}
                   <span className={`ns-badge ${h.available ? "is-success" : "is-muted"}`}>
                     {h.available ? "可用" : "未检测到"}
                   </span>
@@ -90,7 +90,7 @@ export function HarnessSettingsTab() {
               </div>
               <div className="ns-harness-desc">
                 {h.description}
-                {isThirdParty ? "（第三方 CLI 具备自身文件/终端权限，需显式手动启用）" : ""}
+                {isExternal ? "（外部非内置 CLI，需显式手动启用并自行确认权限/版本）" : ""}
               </div>
               {(h.commandPath || h.detail) && (
                 <div className="ns-harness-path">{h.commandPath || h.detail}</div>

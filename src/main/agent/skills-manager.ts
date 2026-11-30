@@ -17,6 +17,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import JSZip from "jszip";
 import { parseSimpleFrontmatter } from "../../shared/markdown-clean";
 import type { SkillPackageInfo, SkillsOverviewState } from "../../shared/types";
+import { readZipEntryWithBudget } from "../book/zip-budget";
 import {
   isInsideCanonicalRoot,
   isSkillReadAutoApproved,
@@ -104,6 +105,42 @@ function sanitizeSkillId(rawName: string): string {
     .replace(/[<>:"/\\|?*\x00-\x1f\s]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return clean || `skill-${Date.now()}`;
+}
+
+function preflightSkillFolder(rootDir: string): void {
+  const rootLst = lstatSync(rootDir);
+  if (rootLst.isSymbolicLink() || !rootLst.isDirectory()) {
+    throw new Error(`技能文件夹必须为常规目录（禁止符号链接）: ${rootDir}`);
+  }
+  let entryCount = 0;
+  let totalBytes = 0;
+
+  const walk = (dir: string) => {
+    for (const entryName of readdirSync(dir)) {
+      entryCount += 1;
+      if (entryCount > MAX_SKILL_ZIP_ENTRIES) {
+        throw new Error(`技能文件夹内条目数超过 ${MAX_SKILL_ZIP_ENTRIES} 上限`);
+      }
+      const full = join(dir, entryName);
+      const st = lstatSync(full);
+      if (st.isSymbolicLink()) {
+        throw new Error(`技能文件夹禁止包含符号链接: ${full}`);
+      }
+      if (st.isDirectory()) {
+        walk(full);
+      } else if (st.isFile()) {
+        if (st.size > MAX_SKILL_ENTRY_BYTES) {
+          throw new Error(`技能文件夹单文件大小超过 5MB 上限: ${full}`);
+        }
+        totalBytes += st.size;
+        if (totalBytes > MAX_SKILL_TOTAL_BYTES) {
+          throw new Error("技能文件夹累计大小超过 50MB 安全上限");
+        }
+      }
+    }
+  };
+
+  walk(rootDir);
 }
 
 /**
@@ -213,6 +250,7 @@ export class SkillsManager {
     if (!existsSync(resolvedSrc) || !statSync(resolvedSrc).isDirectory()) {
       throw new Error(`技能文件夹不存在: ${srcDir}`);
     }
+    preflightSkillFolder(resolvedSrc);
     if (!existsSync(join(resolvedSrc, "SKILL.md"))) {
       throw new Error("所选文件夹根目录下未找到 SKILL.md");
     }
@@ -243,10 +281,11 @@ export class SkillsManager {
     }
 
     const zip = await JSZip.loadAsync(readFileSync(resolvedZip));
-    const fileEntries = Object.entries(zip.files).filter(([, f]) => !f.dir);
-    if (fileEntries.length > MAX_SKILL_ZIP_ENTRIES) {
+    const totalArchiveEntries = Object.keys(zip.files).length;
+    if (totalArchiveEntries > MAX_SKILL_ZIP_ENTRIES) {
       throw new Error(`技能压缩包内条目数超过 ${MAX_SKILL_ZIP_ENTRIES} 上限`);
     }
+    const fileEntries = Object.entries(zip.files).filter(([, f]) => !f.dir);
     const skillMdEntries = fileEntries
       .map(([p]) => p.replace(/\\/g, "/"))
       .filter((p) => /(?:^|\/)SKILL\.md$/i.test(p));
@@ -287,14 +326,12 @@ export class SkillsManager {
         if (!isInsideCanonicalRoot(realStaging, resolveCanonicalPath(targetAbs))) {
           throw new Error(`检测到不安全的压缩包路径: ${entryPath}`);
         }
-        const entryBuf = await file.async("nodebuffer");
-        if (entryBuf.length > MAX_SKILL_ENTRY_BYTES) {
-          throw new Error(`技能包单文件解压大小超过 5MB 上限: ${entryPath}`);
-        }
+        const entryBuf = await readZipEntryWithBudget(file, {
+          maxEntryBytes: MAX_SKILL_ENTRY_BYTES,
+          remainingTotalBytes: MAX_SKILL_TOTAL_BYTES - totalExtractedBytes,
+          label: "技能包"
+        });
         totalExtractedBytes += entryBuf.length;
-        if (totalExtractedBytes > MAX_SKILL_TOTAL_BYTES) {
-          throw new Error("技能包累计解压大小超过 50MB 安全上限");
-        }
         mkdirSync(dirname(targetAbs), { recursive: true });
         writeFileSync(targetAbs, entryBuf);
       }

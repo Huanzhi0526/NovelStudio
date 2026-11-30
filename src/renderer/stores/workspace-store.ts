@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { createFileStoreActions } from "./workspace-file-ops";
+import type { NovelBridgeApi } from "../../preload/index";
+import { bumpBufferGen, bumpWorkspaceEpoch, createFileStoreActions } from "./workspace-file-ops";
 import {
   flattenWorkspaceFiles,
   getActiveFileNetWords,
@@ -22,8 +23,11 @@ export {
   type WorkspaceState
 };
 
-function getApi() {
-  return window.novelApi;
+function getApi(): NovelBridgeApi | undefined {
+  if (typeof window !== "undefined") {
+    return (window as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+  }
+  return (globalThis as unknown as { novelApi?: NovelBridgeApi }).novelApi;
 }
 
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -70,6 +74,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     const openRes = await api.workspace.open();
     if (openRes.ok && openRes.data) {
+      bumpWorkspaceEpoch();
       const refreshedSettings = await api.workspace.getSettings();
       set({
         snapshot: openRes.data,
@@ -114,6 +119,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       set({ errorMessage: res.error });
       return;
     }
+    bumpWorkspaceEpoch();
     const settingsRes = await api.workspace.getSettings();
     set({
       snapshot: res.data,
@@ -139,6 +145,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
     if (!res.data) return;
+    bumpWorkspaceEpoch();
     const settingsRes = await api.workspace.getSettings();
     set({
       snapshot: res.data,
@@ -168,6 +175,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const api = getApi();
     if (!api) return;
     await api.workspace.close();
+    bumpWorkspaceEpoch();
     set({
       snapshot: null,
       activeBookId: null,
@@ -235,6 +243,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   closeFileBuffer: (relPath) => {
+    bumpBufferGen(relPath);
     set((state) => {
       const next = { ...state.openFiles };
       delete next[relPath];

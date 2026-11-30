@@ -29,8 +29,10 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
 
 export interface BoardIpcDeps {
   getActiveRoot: () => string | null;
+  getWorkspaceRootForSender: (senderId: number) => string | null;
   broadcastBoardChanged: (event: BoardChangedEvent) => void;
   openBoardPopoutWindow: (payload?: {
+    workspaceRoot?: string;
     bookId?: string;
     bookRoot?: string;
     tab?: string;
@@ -133,7 +135,7 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
     (event, payload?: BookScopePayload): Promise<IpcResult<BookVisualBoard>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -147,7 +149,7 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
     (event, payload: BookScopePayload & { board: unknown }): Promise<IpcResult<BookVisualBoard>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -167,7 +169,7 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
     ): Promise<IpcResult<BookVisualBoard>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -183,7 +185,7 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
     (event, payload?: BookScopePayload): Promise<IpcResult<AutoOutlineItem[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         return scanBookAutoOutline(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
       })
   );
@@ -196,7 +198,7 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
     ): Promise<IpcResult<EntityGraphData>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         return buildBookEntityGraph(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId, {
           includeOutline: payload?.includeOutline
         });
@@ -211,11 +213,11 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
     ): Promise<IpcResult<ReadImageDataUrlResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const activeRoot = deps.getActiveRoot();
-        if (!activeRoot) {
+        const scopedRoot = deps.getWorkspaceRootForSender(event.sender.id);
+        if (!scopedRoot) {
           throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
         }
-        return readImageDataUrlInWorkspace(activeRoot, payload);
+        return readImageDataUrlInWorkspace(scopedRoot, payload);
       })
   );
 
@@ -227,11 +229,12 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
     ): Promise<IpcResult<{ windowId: number }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(deps.getActiveRoot, {
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
           bookId: payload?.bookId,
           bookRoot: payload?.bookRoot
         });
         const windowId = deps.openBoardPopoutWindow({
+          workspaceRoot: scoped.workspaceRoot,
           bookId: scoped.bookId,
           bookRoot: scoped.bookRoot,
           tab: payload?.tab,
@@ -243,9 +246,33 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
 
   ipcMain.handle(
     "window:focusMainAndOpenFile",
-    (event, relPath: string): Promise<IpcResult<{ ok: boolean }>> =>
+    (
+      event,
+      payloadOrRelPath: string | { relPath: string; workspaceRoot?: string }
+    ): Promise<IpcResult<{ ok: boolean }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const relPath =
+          typeof payloadOrRelPath === "string" ? payloadOrRelPath : payloadOrRelPath?.relPath;
+        const requestedRoot =
+          typeof payloadOrRelPath === "string" ? undefined : payloadOrRelPath?.workspaceRoot;
+
+        const senderRoot = deps.getWorkspaceRootForSender(event.sender.id);
+        const activeMainRoot = deps.getActiveRoot();
+        if (!senderRoot || !activeMainRoot) {
+          throw new SandboxError("STALE_WORKSPACE", "主窗口已切换至其他工作区，已取消跨工作区跳转");
+        }
+        const senderReal = resolveExistingDir(senderRoot, "工作区根目录");
+        const mainReal = resolveExistingDir(activeMainRoot, "工作区根目录");
+        if (senderReal !== mainReal) {
+          throw new SandboxError("STALE_WORKSPACE", "主窗口已切换至其他工作区，已取消跨工作区跳转");
+        }
+        if (requestedRoot?.trim()) {
+          const reqReal = resolveExistingDir(requestedRoot.trim(), "工作区根目录");
+          if (reqReal !== mainReal) {
+            throw new SandboxError("STALE_WORKSPACE", "主窗口已切换至其他工作区，已取消跨工作区跳转");
+          }
+        }
         if (typeof relPath === "string" && relPath.trim()) {
           deps.focusMainAndOpenFile(relPath.trim());
         }

@@ -6,6 +6,7 @@ import type {
 } from "../../shared/types";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
 import { toBookRelPath, toWorkspaceRelPath } from "../stores/board-store";
+import { useWorkspaceStore } from "../stores/workspace-store";
 
 export interface BookMdChoice {
   bookRelPath: string;
@@ -71,12 +72,17 @@ export async function openBoardLinkedFile(
   book: Pick<BookContextInfo, "id"> | null,
   mode: WorkspaceMode,
   bookRelPath: string,
-  isPopoutWindow = false
+  isPopoutWindow = false,
+  workspaceRoot?: string
 ): Promise<void> {
   const workspaceRelPath = toWorkspaceRelPath(book, mode, bookRelPath);
   if (!workspaceRelPath) return;
   if (isPopoutWindow && window.novelApi) {
-    await window.novelApi.window.focusMainAndOpenFile(workspaceRelPath);
+    const wsRoot = workspaceRoot ?? useWorkspaceStore.getState().snapshot?.workspaceRoot;
+    const res = await window.novelApi.window.focusMainAndOpenFile(workspaceRelPath, wsRoot);
+    if (!res.ok) {
+      useWorkspaceStore.getState().flashStatus(res.error);
+    }
     return;
   }
   await openWorkspaceTab(workspaceRelPath);

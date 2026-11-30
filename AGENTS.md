@@ -51,7 +51,7 @@ novel-studio-app/
 │       ├── settings/        # 设置中心（十大平台向导、Harness 探测、Skills 管理、参考书架）与导出弹窗
 │       ├── stores/          # Zustand 状态仓库（workspace/board/assistant/settings/editor-prefs/draft）
 │       └── styles/          # 温润纸墨 / 深夜墨韵 / 护眼微黄三套 Design Tokens 与模块样式
-└── tests/                   # 17 套 Vitest 自动化测试（os.tmpdir() 隔离 + 全仓卫生门禁）
+└── tests/                   # 20 套 Vitest 自动化测试（os.tmpdir() 隔离 + 全仓卫生门禁）
 ```
 
 ## 4. 常用开发与验证命令

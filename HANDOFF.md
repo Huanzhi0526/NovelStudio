@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0 ~ Milestone 6 全量开发、**Claude Opus 5.5 前端视觉与交互体验审阅**优化落地，以及 **Codex GPT 6.2 Sol 第一轮全项目验收**全部 16 项缺陷（`C1–C3`、`H1–H6`、`M1–M6`、`L1`）根因修复与回归测试补齐
-- **下一步**：启动 **Codex GPT 6.2 Sol 第二轮验收复检**，闭环后执行最终打包校验并推送至 GitHub 仓库
+- **已完成**：Milestone 0 ~ Milestone 6 全量开发、**Claude Opus 5.5 前端视觉与交互体验审阅**优化落地、**Codex GPT 6.2 Sol 第一轮验收（16 项）**与**第二轮验收（12 项）**全部根因修复及回归测试补齐
+- **下一步**：启动 **Codex GPT 6.2 Sol 第三轮终审验收**，随后执行最终 Linux 打包冒烟校验并推送至 GitHub 仓库
 
 ## 已完成里程碑记录
 
@@ -88,6 +88,23 @@
   - 保留时光机路径段空格并联动 `file:rename` 与 `workspace:normalizeChapters`（两阶段防交换碰撞）迁移历史快照；SSE 校验结束标记（截断抛出 `STREAM_TRUNCATED`）并严禁非法工具参数静默回退 `{}`；修复 ACP 半初始化残留、`SIGKILL` 升级失效与退出前 3s 有界清理；导出器跳过符号链接（含 `正文/` 本体检查）并轻量化分卷计数；参考书与技能包导入加设体积与解压预算上限；`fetch-opencode.mjs` 强制校验官方 `v1.19.6` 六平台 SHA-256，Release 流水线增设二进制 `--version` 冒烟与 `if-no-files-found: error`；支持大小写不敏感卷两步改大小写重命名。
 - **主控增补审计修复**：补齐 `workspace-ipc.ts` 全量 `assertTrustedIpcSender`、封堵 `settings:updateApp` 注入 `externalReferenceDbPath` 旁路、清理未使用 `popoutBoardBindings` 并校验 `window:openBoardPopout`、为 `workspace:normalizeChapters` 接入两阶段时光机迁移、为 `book-exporter.ts`/`vault-book-adapter.ts` 补齐 `正文/` 本体符号链接检查。
 - **验证结果**：`check-licenses`（603 包 0 违规）、`typecheck`（0 errors）、`vitest`（19 套件 76 用例全绿）、`electron-vite build` 全通过。
+
+### GPT 6.2 Sol 第二轮全项目验收修复（2026-12-01）
+- **Critical（F1）**：重构 OpenCode 子进程沙盒隔离：`buildAcpChildEnv` 剥离所有继承的 `OPENCODE_*` 环境变量，`writeIsolatedOpencodeConfig` 为 `chat`/`expansion` 创建独立 `<userData>/opencode-sandbox/<mode>/{home,config,data,state,cache}` 并显式注入 `HOME`/`USERPROFILE`/`XDG_*`/`APPDATA`/`LOCALAPPDATA`/`OPENCODE_PURE=1`/`OPENCODE_DISABLE_PROJECT_CONFIG=1`/`OPENCODE_CONFIG_CONTENT`/`OPENCODE_PERMISSION`（零明文密钥）；`auto` 模式与扩写回退仅自动选用已固定校验的 `opencode-bundled`，不再自动拉起未知版本的 `opencode-system`。
+- **High（F2–F5）**：
+  - **F2**：`workspace:normalizeChapters` 返回工作区相对路径映射 `renamedRelPaths` 并广播 `workspace:entriesRenamed`，两阶段原子同步主进程 `popoutFileBindings`/`popoutWindows`、前端 `shiftOpenBuffersBatch`、Dockview `syncRenamedWorkspaceTabsBatch` 与副窗口 `currentRelPath`，彻底消除互换章号后的错存风险。
+  - **F3**：`file:write` 仅在落盘成功后登记 `{ expiresAt, contentHash }` 自写抑制并调用 `broadcastExcept` 实时通知其他窗口；`isSuppressedSelfWrite` 核对磁盘内容哈希防止吞掉外部修改；渲染端 `saveFile` 校验 `workspaceEpoch` 与 `bufferGenByPath` 丢弃过期跨工作区回执（并优化 `PopoutWindow` 静默外部重载与冲突提示不遮蔽未保存正文）。
+  - **F4**：主进程统一维护 `popoutFileBindings` 与 `popoutBoardBindings` 及 `getWorkspaceRootForSender(senderId)`，全面接入 `workspace:open`/`refresh`、`editor-ipc`、`board-ipc`、`m5-ipc`；`window:focusMainAndOpenFile` 校验发送窗口与主窗口工作区一致（失配返回 `STALE_WORKSPACE`）。
+  - **F5**：`SecretVault` 对 Linux `basic_text` 下旧版 v1 `safeStorage` 信封支持一次性兼容解密并立即原子迁移至 v2 CSPRNG `0o600` 密钥文件，新写入与 v2 仍严格拒绝 `basic_text`。
+- **Medium / Low（F6–F12）**：
+  - **F6**：Anthropic SSE 严格校验 `message_stop` 与内容块全部闭合（缺终止事件抛 `STREAM_TRUNCATED`），`parseToolArgsStrict` 拒绝空/空白参数 JSON。
+  - **F7**：时光机前缀迁移改用 SQLite `length(?)` 支持 emoji 等补充平面字符，新增 `migrateBookRoot` 在 `vault` 顶层作品改名时无缝迁移 `.sqlite`。
+  - **F8**：`WorkbenchShell` 收敛看板加载依赖为 `[activeBookIdResolved, activeBookRoot]`，`board-store.ts` 同书刷新不清空已加载看板与卸载编辑状态。
+  - **F9**：新增 `src/main/book/zip-budget.ts` 实现基于 `nodeStream` 的流式上限解压，归档条目计数包含目录项，并对 `SkillsManager.importFolder` 增加递归符号链接/条目数/体积预检。
+  - **F10**：补齐 `app:getInfo` `assertTrustedIpcSender` 守卫并在 `tests/repo-hygiene.test.ts` 增加全仓 `ipcMain.handle` 静态覆盖断言。
+  - **F11**：`fetch-opencode.mjs` 固定版本摘要优先于 `--sha256` 覆盖，拒绝篡改已固定版本摘要。
+  - **F12**：`workspace-fs.ts` 通过 `readdirSync` 检查目标精确拼写，避免在大小写敏感卷上误将同 inode 硬链接识别为纯改大小写重命名。
+- **验证结果**：`check-licenses`（603 包 0 违规）、`typecheck`（0 errors）、`vitest`（20 套件 84 用例全绿）、`electron-vite build` 全通过。
 
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板

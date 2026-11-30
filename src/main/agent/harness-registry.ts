@@ -42,6 +42,7 @@ export interface AcpLaunchSpec {
   command: string;
   args: string[];
   envVars: Record<string, string>;
+  stripEnvPrefixes?: string[];
 }
 
 function isExecutableFile(filePath: string, plat: NodeJS.Platform): boolean {
@@ -261,35 +262,36 @@ export class HarnessRegistry {
       return "direct";
     }
 
-    // 2. Without a key, only allow controlled OpenCode (with strict permission lock); never auto-select third-party CLIs.
+    // 2. Without a key, only allow pinned bundled OpenCode (strict permission lock); never auto-select system or third-party CLIs.
     if (isAvail("opencode-bundled")) return "opencode-bundled";
-    if (isAvail("opencode-system")) return "opencode-system";
     return "direct";
   }
 
-  resolveFirstAvailableAcpHarness(): "opencode-bundled" | "opencode-system" | null {
+  resolveFirstAvailableAcpHarness(): "opencode-bundled" | null {
     const harnesses = this.detectAll(false);
-    for (const candidate of ["opencode-bundled", "opencode-system"] as const) {
-      if (harnesses.some((h) => h.id === candidate && h.available)) {
-        return candidate;
-      }
+    if (harnesses.some((h) => h.id === "opencode-bundled" && h.available)) {
+      return "opencode-bundled";
     }
     return null;
   }
 
   /**
-   * Generates an isolated OpenCode config directory under <userData>/opencode-config/
-   * (or opencode-expansion-config/ for pure text expansion) without touching ~/.config/opencode/.
+   * Generates a fully isolated OpenCode sandbox under <userData>/opencode-sandbox/<mode>/
+   * ({home, config, data, state, cache}) without touching ~/.config/opencode/.
    * Secrets are referenced solely via {env:...} placeholders and tool permissions are locked down.
    */
   writeIsolatedOpencodeConfig(input: IsolatedOpencodeConfigInput): IsolatedOpencodeConfigResult {
     const mode = input.mode ?? "chat";
-    const configDir = join(
-      this.userDataDir,
-      mode === "expansion" ? "opencode-expansion-config" : "opencode-config"
-    );
+    const sandboxRoot = join(this.userDataDir, "opencode-sandbox", mode);
+    const homeDir = join(sandboxRoot, "home");
+    const configDir = join(sandboxRoot, "config");
+    const dataDir = join(sandboxRoot, "data");
+    const stateDir = join(sandboxRoot, "state");
+    const cacheDir = join(sandboxRoot, "cache");
+    for (const dir of [homeDir, configDir, dataDir, stateDir, cacheDir]) {
+      mkdirSync(dir, { recursive: true });
+    }
     const configPath = join(configDir, "opencode.json");
-    mkdirSync(configDir, { recursive: true });
 
     const npmPackage =
       input.protocol === "anthropic" ? "@ai-sdk/anthropic" : "@ai-sdk/openai-compatible";
@@ -372,8 +374,21 @@ export class HarnessRegistry {
     }
 
     const envVars: Record<string, string> = {
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      XDG_CONFIG_HOME: configDir,
+      APPDATA: configDir,
+      XDG_DATA_HOME: dataDir,
+      LOCALAPPDATA: dataDir,
+      XDG_STATE_HOME: stateDir,
+      XDG_CACHE_HOME: cacheDir,
+      OPENCODE_PURE: "1",
+      OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+      OPENCODE_DISABLE_AUTOUPDATE: "1",
+      OPENCODE_CONFIG: configPath,
       OPENCODE_CONFIG_DIR: configDir,
-      OPENCODE_CONFIG: configPath
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(configObj),
+      OPENCODE_PERMISSION: JSON.stringify(permission)
     };
     if (input.hasApiKey && input.apiKey) {
       envVars.NOVEL_STUDIO_PROVIDER_KEY = input.apiKey;
@@ -402,7 +417,8 @@ export class HarnessRegistry {
           harnessId,
           command: info.commandPath,
           args: ["acp"],
-          envVars: isolated ? isolated.envVars : {}
+          envVars: isolated ? isolated.envVars : {},
+          stripEnvPrefixes: ["OPENCODE_"]
         };
       }
       case "gemini":

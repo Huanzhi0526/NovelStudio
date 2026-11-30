@@ -141,12 +141,12 @@ function CanvasBoardInner({ relPath, standaloneBuffer }: CanvasBoardPaneProps) {
       const wsPath = resolveWorkspaceFilePath(rawFile);
       if (!wsPath) return;
       if (isPopout && window.novelApi) {
-        void window.novelApi.window.focusMainAndOpenFile(wsPath);
+        void window.novelApi.window.focusMainAndOpenFile(wsPath, snapshot?.workspaceRoot);
       } else {
         void openWorkspaceTab(wsPath);
       }
     },
-    [resolveWorkspaceFilePath, isPopout]
+    [resolveWorkspaceFilePath, isPopout, snapshot?.workspaceRoot]
   );
 
   const handleUpdateNode = useCallback(

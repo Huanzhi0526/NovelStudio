@@ -266,23 +266,34 @@ export class SecretVault {
     }
 
     if (envelope.mode === "safeStorage") {
-      if (!this.canUseSafeStorage() || !this.safeStorage) {
+      const canUseRealSafeStorage = this.canUseSafeStorage();
+      const canMigrateLegacyV1 =
+        !canUseRealSafeStorage &&
+        envelope.version === 1 &&
+        Boolean(this.safeStorage?.isEncryptionAvailable());
+
+      if ((!canUseRealSafeStorage && !canMigrateLegacyV1) || !this.safeStorage) {
         throw new SecretVaultError("SAFE_STORAGE_UNAVAILABLE", "safeStorage encryption is unavailable to decrypt vault");
       }
       if (typeof envelope.payload !== "string" || !envelope.payload) {
         throw new SecretVaultError("VAULT_CORRUPT", "Missing safeStorage payload");
       }
+      let obj: Record<string, string>;
       try {
         const encryptedBuf = Buffer.from(envelope.payload, "base64");
         if (encryptedBuf.length === 0) throw new Error("Empty buffer");
         const plain = this.safeStorage.decryptString(encryptedBuf);
-        const obj = JSON.parse(plain) as unknown;
-        if (!isPlainStringRecord(obj)) throw new Error("Invalid decrypted secret map");
-        return obj;
+        const parsedObj = JSON.parse(plain) as unknown;
+        if (!isPlainStringRecord(parsedObj)) throw new Error("Invalid decrypted secret map");
+        obj = parsedObj;
       } catch (err) {
         if (err instanceof SecretVaultError) throw err;
         throw new SecretVaultError("VAULT_TAMPERED_OR_CORRUPT", "Failed to decrypt safeStorage vault payload");
       }
+      if (canMigrateLegacyV1) {
+        this.saveSecrets(obj);
+      }
+      return obj;
     }
 
     if (envelope.version === 1 && envelope.mode === "aes-256-gcm") {

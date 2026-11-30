@@ -83,20 +83,19 @@ export function WorkbenchShell() {
     return () => clearTimeout(timer);
   }, [focusMode]);
 
+  const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+  const activeBookIdResolved = activeBook?.id ?? null;
+  const activeBookRoot = activeBook?.bookRoot ?? null;
+
   useEffect(() => {
-    if (!snapshot) {
+    if (!activeBookIdResolved || !activeBookRoot) {
       clearBoard();
       return;
     }
-    const book = snapshot.books.find((b) => b.id === activeBookId) ?? snapshot.books[0];
-    if (book) {
-      void loadBookContextData(book.id, book.bookRoot);
-      void loadBoard(book.id, book.bookRoot);
-      void loadAutoOutline(book.id, book.bookRoot);
-    } else {
-      clearBoard();
-    }
-  }, [snapshot, activeBookId, loadBookContextData, loadBoard, loadAutoOutline, clearBoard]);
+    void loadBookContextData(activeBookIdResolved, activeBookRoot);
+    void loadBoard(activeBookIdResolved, activeBookRoot);
+    void loadAutoOutline(activeBookIdResolved, activeBookRoot);
+  }, [activeBookIdResolved, activeBookRoot, loadBookContextData, loadBoard, loadAutoOutline, clearBoard]);
 
   useEffect(() => {
     if (settings?.expansionPrefs) {
@@ -211,7 +210,6 @@ export function WorkbenchShell() {
   };
 
   const showLeftSidebar = !focusMode && leftSidebarOpen && !layoutBudget.autoCollapsedLeft;
-  const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
   const activeBookStats = activeBook ? writingStatsById[activeBook.id] : undefined;
   const activeWords = getActiveFileNetWords(
     { openFiles, activeRelPath },

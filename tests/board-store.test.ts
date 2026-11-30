@@ -71,4 +71,55 @@ describe("useBoardStore cross-book isolation (H6)", () => {
     expect(blocked).toBe(false);
     expect(writeCalls).toBe(0);
   });
+
+  it("does not clear board or loadedBookRoot when reloading the same already-loaded bookRoot (F8)", async () => {
+    const boardB1 = createEmptyBoard("2026-12-01T00:00:00.000Z");
+    boardB1.storylineBoard.cards.push({
+      id: "card-1",
+      title: "初版事件",
+      position: { x: 0, y: 0 }
+    });
+    const boardB2 = createEmptyBoard("2026-12-01T00:00:05.000Z");
+    boardB2.storylineBoard.cards.push({
+      id: "card-1",
+      title: "更新后事件",
+      position: { x: 20, y: 20 }
+    });
+
+    let callCount = 0;
+    let resolveSecond!: (v: unknown) => void;
+    (globalThis as Record<string, unknown>).window = {
+      novelApi: {
+        board: {
+          read: () => {
+            callCount += 1;
+            if (callCount === 1) {
+              return Promise.resolve({ ok: true, data: boardB1 });
+            }
+            return new Promise((r) => {
+              resolveSecond = r;
+            });
+          },
+          write: () => Promise.resolve({ ok: true, data: boardB2 }),
+          patch: () => Promise.resolve({ ok: true, data: boardB2 }),
+          getAutoOutline: () => Promise.resolve({ ok: true, data: [] })
+        }
+      }
+    };
+
+    await useBoardStore.getState().loadBoard("B", "/vault/B");
+    expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
+    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("初版事件");
+
+    // Trigger reload for the exact same bookRoot (e.g. after file save / snapshot refresh)
+    const reloadPromise = useBoardStore.getState().loadBoard("B", "/vault/B");
+    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("初版事件");
+    expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
+    expect(useBoardStore.getState().loading).toBe(false);
+
+    resolveSecond({ ok: true, data: boardB2 });
+    await reloadPromise;
+    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("更新后事件");
+    expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
+  });
 });

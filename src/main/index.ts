@@ -1,10 +1,10 @@
 import { app, BrowserWindow, ipcMain, safeStorage, shell } from "electron";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP_ID, APP_NAME, APP_VERSION_FALLBACK, MANUSCRIPT_DIR_NAME } from "../shared/brand";
-import type { AppInfo, IpcResult } from "../shared/types";
+import type { AppInfo, IpcResult, WorkspaceRenamedPair } from "../shared/types";
 import { AssistantService } from "./agent/assistant-service";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
@@ -13,6 +13,7 @@ import { detectWorkspaceMode } from "./book/workspace-scope";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
+import { assertTrustedIpcSender } from "./ipc/ipc-guard";
 import { registerM5IpcHandlers } from "./ipc/m5-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
@@ -26,11 +27,50 @@ import { AppSettingsStore } from "./workspace/app-settings-store";
 let mainWindow: BrowserWindow | null = null;
 const popoutWindows = new Map<string, BrowserWindow>();
 const popoutFileBindings = new Map<number, { workspaceRoot: string; relPath: string }>();
+const popoutBoardBindings = new Map<number, { workspaceRoot: string; bookRoot: string }>();
 let runtimeController: WorkspaceRuntimeController | null = null;
 let assistantService: AssistantService | null = null;
 let shelfStore: ReferenceShelfStore | null = null;
 let timeMachineService: BookTimeMachineService | null = null;
 let quitReady = false;
+
+function canonicalizePath(targetPath: string): string {
+  try {
+    return realpathSync(resolve(targetPath));
+  } catch {
+    return resolve(targetPath);
+  }
+}
+
+function getBoundPopoutRoot(senderId: number): string | null {
+  return (
+    popoutFileBindings.get(senderId)?.workspaceRoot ??
+    popoutBoardBindings.get(senderId)?.workspaceRoot ??
+    null
+  );
+}
+
+function getWorkspaceRootForSender(senderId: number): string | null {
+  return getBoundPopoutRoot(senderId) ?? runtimeController?.getActiveRoot() ?? null;
+}
+
+function applyRenamedPairsToPath(relPath: string, pairs: readonly WorkspaceRenamedPair[]): string {
+  for (const pair of pairs) {
+    if (relPath === pair.from) return pair.to;
+    if (relPath.startsWith(`${pair.from}/`)) {
+      return `${pair.to}${relPath.slice(pair.from.length)}`;
+    }
+  }
+  return relPath;
+}
+
+function removeWindowFromPopoutMap(win: BrowserWindow): void {
+  for (const [k, w] of popoutWindows.entries()) {
+    if (w === win) {
+      popoutWindows.delete(k);
+    }
+  }
+}
 
 function broadcastToWindows(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -102,7 +142,8 @@ function loadRendererTarget(win: BrowserWindow, hash?: string): void {
 }
 
 function registerAppIpc(): void {
-  ipcMain.handle("app:getInfo", (): IpcResult<AppInfo> => {
+  ipcMain.handle("app:getInfo", (event): IpcResult<AppInfo> => {
+    assertTrustedIpcSender(event);
     return {
       ok: true,
       data: {
@@ -146,12 +187,7 @@ function createMainWindow(): BrowserWindow {
 }
 
 function openPopoutWindow(workspaceRoot: string, relPath: string, title?: string): number {
-  let canonicalRoot = workspaceRoot;
-  try {
-    canonicalRoot = realpathSync(resolve(workspaceRoot));
-  } catch {
-    canonicalRoot = resolve(workspaceRoot);
-  }
+  const canonicalRoot = canonicalizePath(workspaceRoot);
   const key = `${canonicalRoot}::${relPath}`;
   const existing = popoutWindows.get(key);
   if (existing && !existing.isDestroyed()) {
@@ -183,21 +219,21 @@ function openPopoutWindow(workspaceRoot: string, relPath: string, title?: string
 
   win.on("closed", () => {
     popoutFileBindings.delete(wcId);
-    if (popoutWindows.get(key) === win) {
-      popoutWindows.delete(key);
-    }
+    removeWindowFromPopoutMap(win);
   });
 
   return win.id;
 }
 
 function openBoardPopoutWindow(payload?: {
+  workspaceRoot?: string;
   bookId?: string;
   bookRoot?: string;
   tab?: string;
   title?: string;
 }): number {
-  const key = `__popout_board__:${payload?.bookRoot ?? "active"}`;
+  const canonicalBookRoot = payload?.bookRoot ? canonicalizePath(payload.bookRoot) : undefined;
+  const key = `__popout_board__:${canonicalBookRoot ?? "active"}`;
   const existing = popoutWindows.get(key);
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
@@ -215,7 +251,14 @@ function openBoardPopoutWindow(payload?: {
     webPreferences: createSharedWebPreferences()
   });
 
+  const wcId = win.webContents.id;
   popoutWindows.set(key, win);
+  if (payload?.workspaceRoot && canonicalBookRoot) {
+    popoutBoardBindings.set(wcId, {
+      workspaceRoot: canonicalizePath(payload.workspaceRoot),
+      bookRoot: canonicalBookRoot
+    });
+  }
   attachExternalLinkHandler(win);
   win.once("ready-to-show", () => {
     win.show();
@@ -230,9 +273,8 @@ function openBoardPopoutWindow(payload?: {
   loadRendererTarget(win, hash);
 
   win.on("closed", () => {
-    if (popoutWindows.get(key) === win) {
-      popoutWindows.delete(key);
-    }
+    popoutBoardBindings.delete(wcId);
+    removeWindowFromPopoutMap(win);
   });
 
   return win.id;
@@ -314,6 +356,7 @@ app.whenReady().then(() => {
     getMainWindow: () => mainWindow,
     openPopoutWindow,
     getPopoutFileBinding: (senderId) => popoutFileBindings.get(senderId) ?? null,
+    getBoundPopoutRoot,
     onEntryRenamed: ({ workspaceRoot, oldRelPath, newRelPath }) => {
       if (!timeMachineService) return;
       try {
@@ -323,6 +366,11 @@ app.whenReady().then(() => {
           if (oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
             timeMachineService.migratePathPrefix(workspaceRoot, oldRelPath, newRelPath);
           }
+        } else if (oldParts.length === 1) {
+          timeMachineService.migrateBookRoot(
+            join(workspaceRoot, oldRelPath),
+            join(workspaceRoot, newRelPath)
+          );
         } else if (oldParts.length >= 3 && oldParts[1] === MANUSCRIPT_DIR_NAME) {
           const bookRoot = join(workspaceRoot, oldParts[0]);
           if (existsSync(bookRoot)) {
@@ -332,6 +380,45 @@ app.whenReady().then(() => {
       } catch {
         // ignore snapshot migration failure on non-manuscript entries
       }
+    },
+    onEntriesBatchRenamed: ({ workspaceRoot, pairs }) => {
+      if (pairs.length === 0) return;
+      const canonicalRoot = canonicalizePath(workspaceRoot);
+
+      // Phase 1: collect affected popout bindings and detach old popoutWindows keys atomically
+      const stagedWindows: Array<{
+        wcId: number;
+        newRel: string;
+        newKey: string;
+        win: BrowserWindow;
+      }> = [];
+      for (const [wcId, binding] of popoutFileBindings.entries()) {
+        if (binding.workspaceRoot !== canonicalRoot) continue;
+        const nextRel = applyRenamedPairsToPath(binding.relPath, pairs);
+        if (nextRel === binding.relPath) continue;
+
+        const oldKey = `${canonicalRoot}::${binding.relPath}`;
+        const newKey = `${canonicalRoot}::${nextRel}`;
+        const win = popoutWindows.get(oldKey);
+        popoutFileBindings.set(wcId, { workspaceRoot: canonicalRoot, relPath: nextRel });
+        if (win) {
+          popoutWindows.delete(oldKey);
+          stagedWindows.push({ wcId, newRel: nextRel, newKey, win });
+        }
+      }
+
+      // Phase 2: re-attach popoutWindows under new keys (collision-free on swap renames)
+      for (const item of stagedWindows) {
+        popoutWindows.set(item.newKey, item.win);
+        if (!item.win.isDestroyed()) {
+          item.win.setTitle(`${basename(item.newRel)} - ${APP_NAME}`);
+        }
+      }
+
+      broadcastToWindows("workspace:entriesRenamed", {
+        workspaceRoot: canonicalRoot,
+        pairs
+      });
     },
     onChaptersNormalized: ({ bookRoot, dirRelPath, renamed }) => {
       if (!timeMachineService || renamed.length === 0) return;
@@ -363,13 +450,14 @@ app.whenReady().then(() => {
   runtimeController.registerHandlers();
 
   registerEditorIpcHandlers({
-    getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
+    getWorkspaceRootForSender,
     statsDir: userDataDir,
     broadcastExpansionChunk: (event) => broadcastToWindows("expansion:chunk", event)
   });
 
   registerBoardIpcHandlers({
     getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
+    getWorkspaceRootForSender,
     broadcastBoardChanged: (event) => broadcastToWindows("board:changed", event),
     openBoardPopoutWindow,
     focusMainAndOpenFile: (relPath) => {
@@ -395,7 +483,7 @@ app.whenReady().then(() => {
   registerM5IpcHandlers({
     shelfStore,
     timeMachine: timeMachineService,
-    getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
+    getWorkspaceRootForSender,
     getMainWindow: () => mainWindow
   });
 

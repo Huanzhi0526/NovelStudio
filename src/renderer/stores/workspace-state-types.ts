@@ -7,6 +7,7 @@ import type {
   ReferenceSourceKind,
   ThemeMode,
   WorkspaceChangeEvent,
+  WorkspaceRenamedPair,
   WorkspaceSearchMatch,
   WorkspaceSnapshot
 } from "../../shared/types";
@@ -189,30 +190,43 @@ export function getActiveFileNetWords(
   return countNovelNetWords(buf.content, expansionOptions);
 }
 
+function applyBatchRenamePairs(relPath: string, pairs: ReadonlyArray<WorkspaceRenamedPair>): string {
+  for (const pair of pairs) {
+    if (relPath === pair.from) return pair.to;
+    if (relPath.startsWith(`${pair.from}/`)) {
+      return `${pair.to}${relPath.slice(pair.from.length)}`;
+    }
+  }
+  return relPath;
+}
+
+export function shiftOpenBuffersBatch(
+  openFiles: Record<string, OpenFileBuffer>,
+  activeRelPath: string | null,
+  pairs: ReadonlyArray<WorkspaceRenamedPair>
+): { openFiles: Record<string, OpenFileBuffer>; activeRelPath: string | null } {
+  if (pairs.length === 0) {
+    return { openFiles, activeRelPath };
+  }
+  const nextOpen: Record<string, OpenFileBuffer> = {};
+  for (const [k, buf] of Object.entries(openFiles)) {
+    const target = applyBatchRenamePairs(k, pairs);
+    if (target !== k) {
+      const updatedName = target.split("/").pop() ?? target;
+      nextOpen[target] = { ...buf, relPath: target, name: updatedName };
+    } else {
+      nextOpen[k] = buf;
+    }
+  }
+  const nextActive = activeRelPath ? applyBatchRenamePairs(activeRelPath, pairs) : null;
+  return { openFiles: nextOpen, activeRelPath: nextActive };
+}
+
 export function shiftOpenBuffersOnRename(
   openFiles: Record<string, OpenFileBuffer>,
   activeRelPath: string | null,
   oldRelPath: string,
   newRelPath: string
 ): { openFiles: Record<string, OpenFileBuffer>; activeRelPath: string | null } {
-  const nextOpen: Record<string, OpenFileBuffer> = {};
-  for (const [k, buf] of Object.entries(openFiles)) {
-    if (k === oldRelPath) {
-      const updatedName = newRelPath.split("/").pop() ?? newRelPath;
-      nextOpen[newRelPath] = { ...buf, relPath: newRelPath, name: updatedName };
-    } else if (k.startsWith(`${oldRelPath}/`)) {
-      const shifted = `${newRelPath}${k.slice(oldRelPath.length)}`;
-      nextOpen[shifted] = { ...buf, relPath: shifted };
-    } else {
-      nextOpen[k] = buf;
-    }
-  }
-  const nextActive =
-    activeRelPath === oldRelPath
-      ? newRelPath
-      : activeRelPath?.startsWith(`${oldRelPath}/`)
-        ? `${newRelPath}${activeRelPath.slice(oldRelPath.length)}`
-        : activeRelPath;
-
-  return { openFiles: nextOpen, activeRelPath: nextActive };
+  return shiftOpenBuffersBatch(openFiles, activeRelPath, [{ from: oldRelPath, to: newRelPath }]);
 }
