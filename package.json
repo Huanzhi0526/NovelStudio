@@ -12,8 +12,13 @@
     "check-licenses": "node scripts/check-licenses.mjs"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "chokidar": "^4.0.3",
+    "dockview": "^8.11.0",
+    "dockview-react": "^8.11.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
+    "react-arborist": "^5.0.0",
     "react-dom": "^19.1.0",
     "zustand": "^5.0.5"
   },

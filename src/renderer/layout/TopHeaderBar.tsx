@@ -1,0 +1,175 @@
+import {
+  BookOpen,
+  Command,
+  FolderOpen,
+  Maximize2,
+  Minimize2,
+  Moon,
+  Palette,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  Pin,
+  PinOff,
+  Sun
+} from "lucide-react";
+import { APP_NAME } from "../../shared/brand";
+import type { ThemeMode } from "../../shared/types";
+import { useWorkspaceStore } from "../stores/workspace-store";
+
+const THEME_ITEMS: ReadonlyArray<{ id: ThemeMode; label: string; icon: typeof Sun }> = [
+  { id: "light", label: "日间", icon: Sun },
+  { id: "sepia", label: "护眼", icon: Palette },
+  { id: "dark", label: "夜间", icon: Moon }
+];
+
+export function TopHeaderBar() {
+  const theme = useWorkspaceStore((s) => s.theme);
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const bookLocked = useWorkspaceStore((s) => s.bookLocked);
+  const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
+  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
+  const bottomDrawerOpen = useWorkspaceStore((s) => s.bottomDrawerOpen);
+  const focusMode = useWorkspaceStore((s) => s.focusMode);
+
+  const setTheme = useWorkspaceStore((s) => s.setTheme);
+  const pickAndOpenFolder = useWorkspaceStore((s) => s.pickAndOpenFolder);
+  const setActiveBook = useWorkspaceStore((s) => s.setActiveBook);
+  const toggleBookLock = useWorkspaceStore((s) => s.toggleBookLock);
+  const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
+  const toggleLeftSidebar = useWorkspaceStore((s) => s.toggleLeftSidebar);
+  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
+  const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
+  const toggleFocusMode = useWorkspaceStore((s) => s.toggleFocusMode);
+
+  const books = snapshot?.books ?? [];
+
+  return (
+    <header className="ns-topbar">
+      <div className="ns-topbar-group">
+        <div className="ns-brand-badge">
+          <BookOpen size={15} style={{ color: "var(--accent-primary)" }} />
+          <span className="ns-brand-name">{snapshot ? snapshot.workspaceName : APP_NAME}</span>
+          {snapshot && (
+            <span className="ns-mode-pill">
+              {snapshot.mode === "vault" ? "书库" : "单书"}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact"
+          onClick={() => void pickAndOpenFolder()}
+          title="打开小说工作区或单书文件夹"
+        >
+          <FolderOpen size={13} />
+          <span>打开文件夹</span>
+        </button>
+
+        {snapshot && books.length > 0 && (
+          <div className="ns-book-switcher">
+            <select
+              aria-label="切换当前作品"
+              className="ns-select-compact"
+              value={activeBookId ?? books[0].id}
+              onChange={(e) => setActiveBook(e.target.value)}
+            >
+              {books.map((book) => (
+                <option key={book.id} value={book.id}>
+                  《{book.title}》
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className={`ns-icon-btn ${bookLocked ? "is-active" : ""}`}
+              onClick={toggleBookLock}
+              aria-pressed={bookLocked}
+              title={
+                bookLocked
+                  ? "已锁定当前作品（点击取消锁定，恢复自动跟随当前编辑文件）"
+                  : "自动跟随当前编辑文件切换作品（点击锁定当前作品）"
+              }
+            >
+              {bookLocked ? <Pin size={13} /> : <PinOff size={13} />}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="ns-topbar-group">
+        {snapshot && (
+          <button
+            type="button"
+            className="ns-cmd-trigger"
+            onClick={() => setCommandPaletteOpen(true)}
+            title="打开全局命令与文件跳转面板 (Ctrl+P)"
+          >
+            <Command size={12} />
+            <span>跳转文件或指令…</span>
+            <kbd>Ctrl+P</kbd>
+          </button>
+        )}
+
+        <div className="ns-segmented" role="group" aria-label="主题切换">
+          {THEME_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = theme === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`ns-seg-btn ${active ? "is-active" : ""}`}
+                onClick={() => void setTheme(item.id)}
+                aria-pressed={active}
+                title={item.label}
+              >
+                <Icon size={12} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="ns-divider-v" />
+
+        <div className="ns-panel-toggles">
+          <button
+            type="button"
+            className={`ns-icon-btn ${leftSidebarOpen && !focusMode ? "is-active" : ""}`}
+            onClick={toggleLeftSidebar}
+            title="切换左侧目录栏"
+          >
+            <PanelLeft size={15} />
+          </button>
+          <button
+            type="button"
+            className={`ns-icon-btn ${bottomDrawerOpen && !focusMode ? "is-active" : ""}`}
+            onClick={toggleBottomDrawer}
+            title="切换底部故事看板 (Alt+B)"
+          >
+            <PanelBottom size={15} />
+          </button>
+          <button
+            type="button"
+            className={`ns-icon-btn ${rightSidebarOpen && !focusMode ? "is-active" : ""}`}
+            onClick={toggleRightSidebar}
+            title="切换右侧创作助手栏"
+          >
+            <PanelRight size={15} />
+          </button>
+          <button
+            type="button"
+            className={`ns-icon-btn ${focusMode ? "is-active" : ""}`}
+            onClick={toggleFocusMode}
+            title="专注模式 (F11 / Ctrl+Shift+Z)"
+          >
+            {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

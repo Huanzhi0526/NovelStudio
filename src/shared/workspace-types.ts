@@ -1,0 +1,81 @@
+import type { BookContextInfo, ThemeMode, WorkspaceMode } from "./types";
+
+export interface FileTreeNode {
+  id: string;
+  name: string;
+  relPath: string;
+  kind: "folder" | "file";
+  extension?: string;
+  bookId?: string;
+  children?: FileTreeNode[];
+}
+
+export interface WorkspaceSnapshot {
+  workspaceRoot: string;
+  workspaceName: string;
+  mode: WorkspaceMode;
+  books: BookContextInfo[];
+  tree: FileTreeNode[];
+}
+
+export type WorkspaceSearchCategory = "manuscript" | "outline" | "lore" | "other";
+
+export interface WorkspaceSearchMatch {
+  relPath: string;
+  bookId?: string;
+  category: WorkspaceSearchCategory;
+  lineNumber: number;
+  lineText: string;
+  matchStart: number;
+  matchEnd: number;
+}
+
+export interface RecentWorkspaceEntry {
+  path: string;
+  name: string;
+  mode: WorkspaceMode;
+  lastOpenedAt: string;
+}
+
+export interface WorkspaceChangeEvent {
+  type: "add" | "change" | "unlink" | "addDir" | "unlinkDir";
+  relPath: string;
+}
+
+export interface AppSettings {
+  version: 1;
+  theme: ThemeMode;
+  lastWorkspacePath: string | null;
+  recentWorkspaces: RecentWorkspaceEntry[];
+}
+
+export interface ReadWorkspaceFileResult {
+  relPath: string;
+  name: string;
+  extension: string;
+  content: string;
+  mtimeMs: number;
+  size: number;
+}
+
+export interface WriteWorkspaceFileResult {
+  relPath: string;
+  mtimeMs: number;
+  size: number;
+}
+
+export interface RenameWorkspaceEntryResult {
+  oldRelPath: string;
+  newRelPath: string;
+  scaffolded: boolean;
+}
+
+export interface NormalizeChapterItem {
+  from: string;
+  to: string;
+}
+
+export interface NormalizeChaptersResult {
+  dirRelPath: string;
+  renamed: NormalizeChapterItem[];
+}

@@ -1,0 +1,183 @@
+import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  BarChart3,
+  ChevronDown,
+  GitBranch,
+  Maximize2,
+  Minimize2,
+  Network,
+  Pin,
+  TrendingUp
+} from "lucide-react";
+import {
+  getActiveFileNetWords,
+  useWorkspaceStore,
+  type BottomBoardTab
+} from "../stores/workspace-store";
+
+const BOARD_TABS: ReadonlyArray<{ id: BottomBoardTab; label: string; icon: typeof Network }> = [
+  { id: "storyline", label: "故事线卡片墙", icon: Network },
+  { id: "curve", label: "节奏折线图", icon: TrendingUp },
+  { id: "outline", label: "树状卷纲", icon: GitBranch }
+];
+
+export function BottomBoardDrawer() {
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const bookLocked = useWorkspaceStore((s) => s.bookLocked);
+  const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
+  const bottomDrawerOpen = useWorkspaceStore((s) => s.bottomDrawerOpen);
+  const bottomDrawerHeight = useWorkspaceStore((s) => s.bottomDrawerHeight);
+  const bottomDrawerMaximized = useWorkspaceStore((s) => s.bottomDrawerMaximized);
+  const bottomBoardTab = useWorkspaceStore((s) => s.bottomBoardTab);
+  const statusMessage = useWorkspaceStore((s) => s.statusMessage);
+
+  const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
+  const setBottomDrawerHeight = useWorkspaceStore((s) => s.setBottomDrawerHeight);
+  const toggleBottomDrawerMaximized = useWorkspaceStore((s) => s.toggleBottomDrawerMaximized);
+  const setBottomBoardTab = useWorkspaceStore((s) => s.setBottomBoardTab);
+
+  const dragStartRef = useRef<{ y: number; height: number } | null>(null);
+
+  const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+  const activeWords = getActiveFileNetWords({ openFiles, activeRelPath });
+
+  const handleResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (bottomDrawerMaximized) return;
+    e.preventDefault();
+    dragStartRef.current = { y: e.clientY, height: bottomDrawerHeight };
+
+    const onMove = (ev: PointerEvent) => {
+      if (!dragStartRef.current) return;
+      const delta = dragStartRef.current.y - ev.clientY;
+      setBottomDrawerHeight(dragStartRef.current.height + delta);
+    };
+    const onUp = () => {
+      dragStartRef.current = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <>
+      {bottomDrawerOpen && (
+        <section
+          className={`ns-bottom-drawer ${bottomDrawerMaximized ? "is-maximized" : ""}`}
+          style={bottomDrawerMaximized ? undefined : { height: `${bottomDrawerHeight}px` }}
+          aria-label="底部图形化故事看板"
+        >
+          {!bottomDrawerMaximized && (
+            <div
+              className="ns-drawer-resizer"
+              onPointerDown={handleResizePointerDown}
+              title="上下拖拽调节看板高度"
+            />
+          )}
+
+          <div className="ns-drawer-header">
+            <div className="ns-drawer-tabs" role="tablist">
+              {BOARD_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const active = bottomBoardTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`ns-drawer-tab ${active ? "is-active" : ""}`}
+                    onClick={() => setBottomBoardTab(tab.id)}
+                  >
+                    <Icon size={13} />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="ns-drawer-actions">
+              {activeBook && (
+                <span className="ns-drawer-book-hint">
+                  当前作品：《{activeBook.title}》
+                </span>
+              )}
+              <button
+                type="button"
+                className="ns-icon-btn"
+                title={bottomDrawerMaximized ? "还原抽屉高度" : "最大化铺满工作区"}
+                onClick={toggleBottomDrawerMaximized}
+              >
+                {bottomDrawerMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+              <button
+                type="button"
+                className="ns-icon-btn"
+                title="收起故事看板 (Alt+B)"
+                onClick={toggleBottomDrawer}
+              >
+                <ChevronDown size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="ns-drawer-body">
+            <div className="ns-drawer-placeholder">
+              <h4>
+                {BOARD_TABS.find((t) => t.id === bottomBoardTab)?.label}
+                <span className="ns-mode-pill" style={{ marginLeft: 8 }}>
+                  Milestone 4 就绪插槽
+                </span>
+              </h4>
+              <p>
+                {activeBook
+                  ? `已绑定作品《${activeBook.title}》的 .novel-studio/board.json 沙盒契约。Milestone 4 将在此挂载 @xyflow/react 故事线卡片墙、多序列起伏折线图与树状卷纲，支持点击图形节点直接跳转打开上方标签页。`
+                  : "请先打开一个小说工作区，即可按作品独立挂载图形化故事看板。"}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <footer className="ns-statusbar">
+        <div className="ns-statusbar-left">
+          <button
+            type="button"
+            className={`ns-board-pill ${bottomDrawerOpen ? "is-active" : ""}`}
+            onClick={toggleBottomDrawer}
+            title="唤起/收起图形化故事看板 (Alt+B)"
+          >
+            <BarChart3 size={13} />
+            <span>故事看板 (Alt+B)</span>
+          </button>
+
+          {activeRelPath && (
+            <span className="ns-status-item">
+              当前文档净字数：<strong>{activeWords.toLocaleString("zh-CN")}</strong>
+            </span>
+          )}
+
+          {statusMessage && <span className="ns-status-flash">{statusMessage}</span>}
+        </div>
+
+        <div className="ns-statusbar-right">
+          {activeBook && (
+            <span className="ns-status-item">
+              {bookLocked && <Pin size={11} style={{ color: "var(--accent-primary)" }} />}
+              <span>《{activeBook.title}》</span>
+            </span>
+          )}
+          {snapshot && (
+            <span className="ns-status-item ns-status-muted">
+              {snapshot.mode === "vault" ? "多书总书库" : "单书专享模式"}
+            </span>
+          )}
+        </div>
+      </footer>
+    </>
+  );
+}

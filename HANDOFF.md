@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0（Linux 跨平台脚手架、设计系统基座与核心沙盒/纯算法构建）
-- **下一步**：Milestone 1（类 Obsidian 工作台外壳、章节拖拽树与双模式书库管理）
+- **已完成**：Milestone 0、Milestone 1（类 Obsidian 多窗格工作台、章节拖拽树与双模式书库管理）
+- **下一步**：Milestone 2（CodeMirror 6 小说增强编辑器与 `Alt+E` 原位括号扩写）
 
 ## 已完成里程碑记录
 
@@ -22,8 +22,14 @@
   - `book/vault-book-adapter.ts` + `book/book-sandbox-fs.ts` + `book/book-config-schema.ts`：单书 `realpath` 沙盒、`正文/` 硬性只读拦截（`FORBIDDEN_MANUSCRIPT_WRITE`）、符号链接写入拦截，以及 `.novel-studio/{board,order,book}.json` 结构化校验读写与快照还原。
 - **验证结果**：`check-licenses`（173 包 0 违规）、`typecheck`（0 errors）、`vitest`（6 套件全绿）、`electron-vite build` 全通过。
 
+### Milestone 1（2026-11-30）
+- **多书库/单书双模式管理**：实现 `workspace-scope.ts`、`workspace-fs.ts`、`workspace-order.ts`、`workspace-search.ts`、`file-watcher.ts` 与 `app-settings-store.ts`，自动兼容 Obsidian 多书库与单书文件夹，支持幂等建书（忽略 `未命名`/`Untitled`/`.`/`_`/`模板`）、`.novel-studio/order.json` 拖拽排章持久化（不篡改文件名）、`正文/` 章节前缀批量规范化以及按正文/大纲/设定分组的全文搜索。
+- **四区弹性桌面外壳**：集成 `dockview-react`、`react-arborist`、`chokidar@4` 与 Zustand 状态管理，实现顶栏切书+锁定图钉、三主题同步、左侧虚拟化拖拽文件树与右键菜单、中央多标签分屏与独立 Electron 副窗口（`#popout`）、`Alt+B` 底部可调高抽屉与 `Ctrl+P` 模糊命令面板。
+- **主控边界修复**：为 `DockviewReact` 增加按 `workspaceRoot` 隔离挂载与卸载清理（避免切换工作区残留旧标签页），修复 `PopoutWindow` 外部变更重载逻辑为 `dirtyRef` 避免 React state updater 副作用。
+- **验证结果**：`check-licenses`（189 包 0 违规）、`typecheck`（0 errors）、`vitest`（8 套件 35 用例全绿）、`electron-vite build` 全通过。
+
 ## 后续路线图
-- [ ] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
+- [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
 - [ ] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
 - [ ] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
 - [ ] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱

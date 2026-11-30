@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import "dockview/dist/styles/dockview.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/workbench.css";
 import { App } from "./App";
 
 const rootEl = document.getElementById("root");

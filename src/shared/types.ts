@@ -193,3 +193,18 @@ export interface AppInfo {
 export type IpcResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: string; code?: string };
+
+export type {
+  AppSettings,
+  FileTreeNode,
+  NormalizeChapterItem,
+  NormalizeChaptersResult,
+  ReadWorkspaceFileResult,
+  RecentWorkspaceEntry,
+  RenameWorkspaceEntryResult,
+  WorkspaceChangeEvent,
+  WorkspaceSearchCategory,
+  WorkspaceSearchMatch,
+  WorkspaceSnapshot,
+  WriteWorkspaceFileResult
+} from "./workspace-types";

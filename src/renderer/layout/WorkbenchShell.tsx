@@ -1,0 +1,200 @@
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { AlertCircle, Files, Minimize2, Search, X } from "lucide-react";
+import { useWorkspaceStore } from "../stores/workspace-store";
+import { BottomBoardDrawer } from "./BottomBoardDrawer";
+import { CommandPalette } from "./CommandPalette";
+import { DockviewWorkspace } from "./DockviewWorkspace";
+import { RightAssistantShell } from "./RightAssistantShell";
+import { SidebarFilesTree } from "./SidebarFilesTree";
+import { SidebarSearchPanel } from "./SidebarSearchPanel";
+import { TopHeaderBar } from "./TopHeaderBar";
+import { WorkspacePromptModal } from "./WorkspacePromptModal";
+
+export function WorkbenchShell() {
+  const theme = useWorkspaceStore((s) => s.theme);
+  const sidebarTab = useWorkspaceStore((s) => s.sidebarTab);
+  const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
+  const leftSidebarWidth = useWorkspaceStore((s) => s.leftSidebarWidth);
+  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
+  const focusMode = useWorkspaceStore((s) => s.focusMode);
+  const errorMessage = useWorkspaceStore((s) => s.errorMessage);
+
+  const init = useWorkspaceStore((s) => s.init);
+  const applyThemeLocal = useWorkspaceStore((s) => s.applyThemeLocal);
+  const handleWorkspaceChanged = useWorkspaceStore((s) => s.handleWorkspaceChanged);
+  const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
+  const setLeftSidebarWidth = useWorkspaceStore((s) => s.setLeftSidebarWidth);
+  const toggleFocusMode = useWorkspaceStore((s) => s.toggleFocusMode);
+  const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
+  const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
+  const saveFile = useWorkspaceStore((s) => s.saveFile);
+  const clearError = useWorkspaceStore((s) => s.clearError);
+
+  const dragStartRef = useRef<{ x: number; width: number } | null>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    void init();
+    const api = window.novelApi;
+    if (!api) return;
+
+    const unsubWs = api.onWorkspaceChanged((events) => {
+      void handleWorkspaceChanged(events);
+    });
+    const unsubTheme = api.onThemeChanged((nextTheme) => {
+      applyThemeLocal(nextTheme);
+    });
+
+    return () => {
+      unsubWs();
+      unsubTheme();
+    };
+  }, [init, handleWorkspaceChanged, applyThemeLocal]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const lower = e.key.toLowerCase();
+
+      if (mod && !e.shiftKey && lower === "p") {
+        e.preventDefault();
+        const cur = useWorkspaceStore.getState().commandPaletteOpen;
+        setCommandPaletteOpen(!cur);
+        return;
+      }
+      if (mod && e.shiftKey && lower === "f") {
+        e.preventDefault();
+        setSidebarTab("search");
+        return;
+      }
+      if (e.altKey && !mod && lower === "b") {
+        e.preventDefault();
+        toggleBottomDrawer();
+        return;
+      }
+      if (e.key === "F11" || (mod && e.shiftKey && lower === "z")) {
+        e.preventDefault();
+        toggleFocusMode();
+        return;
+      }
+      if (mod && !e.shiftKey && lower === "s") {
+        const active = useWorkspaceStore.getState().activeRelPath;
+        if (active) {
+          e.preventDefault();
+          void saveFile(active);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setCommandPaletteOpen, setSidebarTab, toggleBottomDrawer, toggleFocusMode, saveFile]);
+
+  const handleLeftResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragStartRef.current = { x: e.clientX, width: leftSidebarWidth };
+    const onMove = (ev: PointerEvent) => {
+      if (!dragStartRef.current) return;
+      const delta = ev.clientX - dragStartRef.current.x;
+      setLeftSidebarWidth(dragStartRef.current.width + delta);
+    };
+    const onUp = () => {
+      dragStartRef.current = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <div className={`ns-workbench-root ${focusMode ? "is-focus-mode" : ""}`}>
+      {!focusMode && <TopHeaderBar />}
+
+      {errorMessage && (
+        <div className="ns-error-banner" role="alert">
+          <AlertCircle size={14} />
+          <span>{errorMessage}</span>
+          <button
+            type="button"
+            className="ns-icon-btn"
+            aria-label="关闭错误提示"
+            onClick={clearError}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      <div className="ns-workbench-main">
+        {!focusMode && leftSidebarOpen && (
+          <aside
+            className="ns-left-sidebar"
+            style={{ width: `${leftSidebarWidth}px` }}
+            aria-label="左侧作品目录与全书搜索"
+          >
+            <div className="ns-sidebar-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "files"}
+                className={`ns-sidebar-tab ${sidebarTab === "files" ? "is-active" : ""}`}
+                onClick={() => setSidebarTab("files")}
+              >
+                <Files size={13} />
+                <span>目录树</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "search"}
+                className={`ns-sidebar-tab ${sidebarTab === "search" ? "is-active" : ""}`}
+                onClick={() => setSidebarTab("search")}
+              >
+                <Search size={13} />
+                <span>全书搜索</span>
+              </button>
+            </div>
+
+            <div className="ns-sidebar-content">
+              {sidebarTab === "files" ? <SidebarFilesTree /> : <SidebarSearchPanel />}
+            </div>
+
+            <div
+              className="ns-sash-vertical is-right"
+              onPointerDown={handleLeftResizePointerDown}
+              title="左右拖拽调节左侧栏宽度"
+            />
+          </aside>
+        )}
+
+        <div className="ns-center-column">
+          <div className="ns-center-editor-area">
+            <DockviewWorkspace />
+          </div>
+          {!focusMode && <BottomBoardDrawer />}
+        </div>
+
+        {!focusMode && rightSidebarOpen && <RightAssistantShell />}
+      </div>
+
+      {focusMode && (
+        <button
+          type="button"
+          className="ns-exit-focus-pill"
+          onClick={toggleFocusMode}
+          title="退出专注模式 (F11 / Ctrl+Shift+Z)"
+        >
+          <Minimize2 size={13} />
+          <span>退出专注模式</span>
+        </button>
+      )}
+
+      <CommandPalette />
+      <WorkspacePromptModal />
+    </div>
+  );
+}

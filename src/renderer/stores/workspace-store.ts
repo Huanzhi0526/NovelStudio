@@ -1,0 +1,285 @@
+import { create } from "zustand";
+import { createFileStoreActions } from "./workspace-file-ops";
+import {
+  flattenWorkspaceFiles,
+  getActiveFileNetWords,
+  pickInitialBookId,
+  resolveBookIdForRelPath,
+  type BottomBoardTab,
+  type OpenFileBuffer,
+  type PromptDialogState,
+  type SidebarTab,
+  type WorkspaceState
+} from "./workspace-state-types";
+
+export {
+  flattenWorkspaceFiles,
+  getActiveFileNetWords,
+  type BottomBoardTab,
+  type OpenFileBuffer,
+  type PromptDialogState,
+  type SidebarTab,
+  type WorkspaceState
+};
+
+function getApi() {
+  return window.novelApi;
+}
+
+let statusTimer: ReturnType<typeof setTimeout> | null = null;
+
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
+  initialized: false,
+  theme: "light",
+  settings: null,
+  snapshot: null,
+  activeBookId: null,
+  bookLocked: false,
+  openFiles: {},
+  activeRelPath: null,
+  sidebarTab: "files",
+  leftSidebarOpen: true,
+  leftSidebarWidth: 268,
+  rightSidebarOpen: true,
+  rightSidebarWidth: 336,
+  bottomDrawerOpen: false,
+  bottomDrawerHeight: 320,
+  bottomDrawerMaximized: false,
+  bottomBoardTab: "storyline",
+  focusMode: false,
+  commandPaletteOpen: false,
+  searchQuery: "",
+  searchResults: [],
+  searchLoading: false,
+  searchOnlyActiveBook: false,
+  statusMessage: null,
+  errorMessage: null,
+  promptDialog: null,
+
+  init: async () => {
+    const api = getApi();
+    if (!api) {
+      set({ initialized: true });
+      return;
+    }
+    const settingsRes = await api.workspace.getSettings();
+    if (settingsRes.ok) {
+      set({ settings: settingsRes.data, theme: settingsRes.data.theme });
+    }
+    const openRes = await api.workspace.open();
+    if (openRes.ok && openRes.data) {
+      const refreshedSettings = await api.workspace.getSettings();
+      set({
+        snapshot: openRes.data,
+        activeBookId: pickInitialBookId(openRes.data, null),
+        settings: refreshedSettings.ok ? refreshedSettings.data : get().settings,
+        initialized: true
+      });
+    } else {
+      set({ initialized: true });
+    }
+  },
+
+  setTheme: async (theme) => {
+    set({ theme });
+    const api = getApi();
+    if (!api) return;
+    const res = await api.workspace.setTheme(theme);
+    if (res.ok) {
+      set({ settings: res.data, theme: res.data.theme });
+    }
+  },
+
+  applyThemeLocal: (theme) => set({ theme }),
+
+  pickAndOpenFolder: async () => {
+    const api = getApi();
+    if (!api) return;
+    const pick = await api.workspace.pickFolder();
+    if (!pick.ok) {
+      set({ errorMessage: pick.error });
+      return;
+    }
+    if (pick.data.canceled || !pick.data.path) return;
+    await get().openWorkspace(pick.data.path);
+  },
+
+  openWorkspace: async (targetPath) => {
+    const api = getApi();
+    if (!api) return;
+    const res = await api.workspace.open(targetPath);
+    if (!res.ok) {
+      set({ errorMessage: res.error });
+      return;
+    }
+    const settingsRes = await api.workspace.getSettings();
+    set({
+      snapshot: res.data,
+      activeBookId: pickInitialBookId(res.data, null),
+      bookLocked: false,
+      openFiles: {},
+      activeRelPath: null,
+      searchResults: [],
+      settings: settingsRes.ok ? settingsRes.data : get().settings,
+      errorMessage: null
+    });
+    if (res.data) {
+      get().flashStatus(`已打开工作区：${res.data.workspaceName}`);
+    }
+  },
+
+  createDemoVault: async () => {
+    const api = getApi();
+    if (!api) return;
+    const res = await api.workspace.createDemoVault();
+    if (!res.ok) {
+      set({ errorMessage: res.error });
+      return;
+    }
+    if (!res.data) return;
+    const settingsRes = await api.workspace.getSettings();
+    set({
+      snapshot: res.data,
+      activeBookId: pickInitialBookId(res.data, null),
+      bookLocked: false,
+      openFiles: {},
+      activeRelPath: null,
+      settings: settingsRes.ok ? settingsRes.data : get().settings,
+      errorMessage: null
+    });
+    get().flashStatus(`已创建示例书库：${res.data.workspaceName}`);
+  },
+
+  refreshWorkspace: async () => {
+    const api = getApi();
+    if (!api) return;
+    const res = await api.workspace.refresh();
+    if (res.ok) {
+      set((state) => ({
+        snapshot: res.data,
+        activeBookId: pickInitialBookId(res.data, state.activeBookId)
+      }));
+    }
+  },
+
+  closeWorkspace: async () => {
+    const api = getApi();
+    if (!api) return;
+    await api.workspace.close();
+    set({
+      snapshot: null,
+      activeBookId: null,
+      bookLocked: false,
+      openFiles: {},
+      activeRelPath: null,
+      searchResults: []
+    });
+  },
+
+  removeRecentWorkspace: async (targetPath) => {
+    const api = getApi();
+    if (!api) return;
+    const res = await api.workspace.removeRecent(targetPath);
+    if (res.ok) set({ settings: res.data });
+  },
+
+  setActiveBook: (bookId) => set({ activeBookId: bookId }),
+  toggleBookLock: () => set((state) => ({ bookLocked: !state.bookLocked })),
+
+  syncActiveBookFromFile: (relPath) => {
+    const state = get();
+    if (state.bookLocked || !state.snapshot) return;
+    const bookId = resolveBookIdForRelPath(state.snapshot, relPath);
+    if (bookId && bookId !== state.activeBookId) {
+      set({ activeBookId: bookId });
+    }
+  },
+
+  setActiveRelPath: (relPath) => {
+    set({ activeRelPath: relPath });
+    if (relPath) get().syncActiveBookFromFile(relPath);
+  },
+
+  updateFileContent: (relPath, content) => {
+    set((state) => {
+      const buf = state.openFiles[relPath];
+      if (!buf) return state;
+      return {
+        openFiles: {
+          ...state.openFiles,
+          [relPath]: { ...buf, content, dirty: content !== buf.savedContent }
+        }
+      };
+    });
+  },
+
+  closeFileBuffer: (relPath) => {
+    set((state) => {
+      const next = { ...state.openFiles };
+      delete next[relPath];
+      return {
+        openFiles: next,
+        activeRelPath: state.activeRelPath === relPath ? null : state.activeRelPath
+      };
+    });
+  },
+
+  handleWorkspaceChanged: async (events) => {
+    await get().refreshWorkspace();
+    const state = get();
+    if (!getApi()) return;
+    for (const ev of events) {
+      if (ev.type === "change") {
+        const buf = state.openFiles[ev.relPath];
+        if (buf && !buf.dirty && !buf.saving) {
+          await get().openFile(ev.relPath, true);
+        }
+      }
+    }
+  },
+
+  ...createFileStoreActions(set, get),
+
+  setSidebarTab: (sidebarTab) => set({ sidebarTab, leftSidebarOpen: true }),
+  setSearchQuery: (searchQuery) => set({ searchQuery }),
+  setSearchOnlyActiveBook: (searchOnlyActiveBook) => set({ searchOnlyActiveBook }),
+
+  runSearch: async (explicitQuery) => {
+    const api = getApi();
+    const state = get();
+    const q = (explicitQuery ?? state.searchQuery).trim();
+    if (!api || !state.snapshot) return;
+    if (!q) {
+      set({ searchResults: [], searchLoading: false });
+      return;
+    }
+    set({ searchLoading: true });
+    const bookId = state.searchOnlyActiveBook ? (state.activeBookId ?? undefined) : undefined;
+    const res = await api.workspace.search({ query: q, bookId });
+    if (!res.ok) {
+      set({ searchLoading: false, errorMessage: res.error });
+      return;
+    }
+    set({ searchResults: res.data, searchLoading: false });
+  },
+
+  toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen, focusMode: false })),
+  setLeftSidebarWidth: (width) => set({ leftSidebarWidth: Math.min(460, Math.max(200, width)) }),
+  toggleRightSidebar: () => set((s) => ({ rightSidebarOpen: !s.rightSidebarOpen, focusMode: false })),
+  setRightSidebarWidth: (width) => set({ rightSidebarWidth: Math.min(540, Math.max(250, width)) }),
+  toggleBottomDrawer: () => set((s) => ({ bottomDrawerOpen: !s.bottomDrawerOpen, focusMode: false })),
+  setBottomDrawerOpen: (open) => set({ bottomDrawerOpen: open }),
+  setBottomDrawerHeight: (height) => set({ bottomDrawerHeight: Math.min(680, Math.max(180, height)) }),
+  toggleBottomDrawerMaximized: () => set((s) => ({ bottomDrawerMaximized: !s.bottomDrawerMaximized })),
+  setBottomBoardTab: (bottomBoardTab) => set({ bottomBoardTab }),
+  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  setPromptDialog: (promptDialog) => set({ promptDialog }),
+  clearError: () => set({ errorMessage: null }),
+
+  flashStatus: (msg) => {
+    set({ statusMessage: msg });
+    if (statusTimer) clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => set({ statusMessage: null }), 3200);
+  }
+}));

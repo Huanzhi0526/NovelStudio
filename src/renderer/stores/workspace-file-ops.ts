@@ -1,0 +1,249 @@
+import type { StoreApi } from "zustand";
+import {
+  pickInitialBookId,
+  shiftOpenBuffersOnRename,
+  type OpenFileBuffer,
+  type WorkspaceState
+} from "./workspace-state-types";
+
+type SetState = StoreApi<WorkspaceState>["setState"];
+type GetState = StoreApi<WorkspaceState>["getState"];
+
+function getApi() {
+  return window.novelApi;
+}
+
+export function createFileStoreActions(set: SetState, get: GetState) {
+  return {
+    openFile: async (relPath: string, forceReload = false): Promise<boolean> => {
+      const api = getApi();
+      if (!api) return false;
+      const existing = get().openFiles[relPath];
+      if (existing && !forceReload && !existing.error) {
+        set({ activeRelPath: relPath });
+        get().syncActiveBookFromFile(relPath);
+        return true;
+      }
+
+      const name = relPath.split("/").pop() ?? relPath;
+      const dotIdx = name.lastIndexOf(".");
+      const extension = dotIdx >= 0 ? name.slice(dotIdx).toLowerCase() : "";
+      set((state) => ({
+        activeRelPath: relPath,
+        openFiles: {
+          ...state.openFiles,
+          [relPath]: existing
+            ? { ...existing, loading: true, error: undefined }
+            : {
+                relPath,
+                name,
+                extension,
+                content: "",
+                savedContent: "",
+                dirty: false,
+                loading: true,
+                saving: false
+              }
+        }
+      }));
+      get().syncActiveBookFromFile(relPath);
+
+      const res = await api.file.read(relPath);
+      if (!res.ok) {
+        set((state) => {
+          const cur = state.openFiles[relPath];
+          if (!cur) return state;
+          return {
+            errorMessage: res.error,
+            openFiles: { ...state.openFiles, [relPath]: { ...cur, loading: false, error: res.error } }
+          };
+        });
+        return false;
+      }
+
+      set((state) => ({
+        openFiles: {
+          ...state.openFiles,
+          [relPath]: {
+            relPath: res.data.relPath,
+            name: res.data.name,
+            extension: res.data.extension,
+            content: res.data.content,
+            savedContent: res.data.content,
+            dirty: false,
+            loading: false,
+            saving: false
+          }
+        }
+      }));
+      return true;
+    },
+
+    saveFile: async (relPath: string): Promise<boolean> => {
+      const api = getApi();
+      const buf = get().openFiles[relPath];
+      if (!api || !buf || buf.loading) return false;
+
+      set((state) => ({
+        openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: true } }
+      }));
+
+      const contentToSave = buf.content;
+      const res = await api.file.write({ relPath, content: contentToSave });
+      if (!res.ok) {
+        set((state) => ({
+          errorMessage: res.error,
+          openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: false } }
+        }));
+        return false;
+      }
+
+      set((state) => {
+        const latest = state.openFiles[relPath];
+        if (!latest) return state;
+        return {
+          openFiles: {
+            ...state.openFiles,
+            [relPath]: {
+              ...latest,
+              savedContent: contentToSave,
+              dirty: latest.content !== contentToSave,
+              saving: false
+            }
+          }
+        };
+      });
+      get().flashStatus(`已保存 ${buf.name}`);
+      return true;
+    },
+
+    createFile: async (relPath: string, content?: string): Promise<boolean> => {
+      const api = getApi();
+      if (!api) return false;
+      const res = await api.file.create({ relPath, content });
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return false;
+      }
+      set((state) => ({
+        snapshot: res.data.snapshot,
+        activeBookId: pickInitialBookId(res.data.snapshot, state.activeBookId)
+      }));
+      return true;
+    },
+
+    createFolder: async (relPath: string): Promise<boolean> => {
+      const api = getApi();
+      if (!api) return false;
+      const res = await api.file.createFolder(relPath);
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return false;
+      }
+      set((state) => ({
+        snapshot: res.data.snapshot,
+        activeBookId: pickInitialBookId(res.data.snapshot, state.activeBookId)
+      }));
+      if (res.data.scaffolded) {
+        get().flashStatus(`已初始化新作品结构：${relPath}`);
+      }
+      return true;
+    },
+
+    createBook: async (title: string) => {
+      const api = getApi();
+      if (!api) return null;
+      const res = await api.workspace.createBook(title);
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return null;
+      }
+      set({ snapshot: res.data.snapshot, activeBookId: res.data.book.id });
+      get().flashStatus(`已新建作品《${res.data.book.title}》`);
+      return res.data.book;
+    },
+
+    renameEntry: async (relPath: string, newName: string): Promise<string | null> => {
+      const api = getApi();
+      if (!api) return null;
+      const res = await api.file.rename({ relPath, newName });
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return null;
+      }
+      const { oldRelPath, newRelPath, scaffolded, snapshot } = res.data;
+      set((state) => {
+        const shifted = shiftOpenBuffersOnRename(
+          state.openFiles,
+          state.activeRelPath,
+          oldRelPath,
+          newRelPath
+        );
+        return {
+          snapshot,
+          ...shifted,
+          activeBookId: pickInitialBookId(snapshot, state.activeBookId)
+        };
+      });
+      if (scaffolded) {
+        get().flashStatus(`已自动初始化作品《${newName}》目录结构`);
+      }
+      return newRelPath;
+    },
+
+    deleteEntry: async (relPath: string): Promise<boolean> => {
+      const api = getApi();
+      if (!api) return false;
+      const res = await api.file.delete(relPath);
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return false;
+      }
+      set((state) => {
+        const nextOpen: Record<string, OpenFileBuffer> = {};
+        for (const [k, buf] of Object.entries(state.openFiles)) {
+          if (k !== relPath && !k.startsWith(`${relPath}/`)) nextOpen[k] = buf;
+        }
+        const deletedActive =
+          state.activeRelPath === relPath || state.activeRelPath?.startsWith(`${relPath}/`);
+        return {
+          snapshot: res.data.snapshot,
+          openFiles: nextOpen,
+          activeRelPath: deletedActive ? null : state.activeRelPath,
+          activeBookId: pickInitialBookId(res.data.snapshot, state.activeBookId)
+        };
+      });
+      get().flashStatus(`已删除 ${relPath}`);
+      return true;
+    },
+
+    reorderDirectory: async (
+      bookRoot: string,
+      dirRelPath: string,
+      orderedNames: string[]
+    ): Promise<void> => {
+      const api = getApi();
+      if (!api) return;
+      const res = await api.workspace.reorderDirectory({ bookRoot, dirRelPath, orderedNames });
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return;
+      }
+      set({ snapshot: res.data });
+      get().flashStatus("章节排序已保存至 .novel-studio/order.json");
+    },
+
+    normalizeChapters: async (bookRoot: string, dirRelPath: string): Promise<void> => {
+      const api = getApi();
+      if (!api) return;
+      const res = await api.workspace.normalizeChapters({ bookRoot, dirRelPath });
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return;
+      }
+      set({ snapshot: res.data.snapshot });
+      const count = res.data.result.renamed.length;
+      get().flashStatus(count > 0 ? `已规范化 ${count} 个章节前缀编号` : "当前章节编号已规范");
+    }
+  };
+}
