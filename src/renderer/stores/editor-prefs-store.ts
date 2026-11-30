@@ -1,0 +1,343 @@
+import { create } from "zustand";
+import type {
+  BookIndexData,
+  BookPreferences,
+  BookWritingStats,
+  ExpansionTargetLength,
+  ExpansionTriggerSyntax,
+  SelectionQuickAction
+} from "../../shared/types";
+
+const PREFS_STORAGE_KEY = "novel-studio:editor-prefs:v1";
+
+export const DEFAULT_SELECTION_QUICK_ACTIONS: SelectionQuickAction[] = [
+  {
+    id: "polish",
+    label: "润色文笔",
+    prompt: "请在不改变原剧情事实与人设的前提下，润色所选片段的画面感、节奏与对话张力。"
+  },
+  {
+    id: "continuity",
+    label: "排查设定冲突",
+    prompt: "请结合本书人物卡、世界观设定与时间线，检查所选片段是否存在吃书、战力或称呼矛盾。"
+  },
+  {
+    id: "tighten",
+    label: "压缩提炼",
+    prompt: "请评估所选片段是否存在冗余水字或重复描写，给出更紧凑有力的改写建议。"
+  },
+  {
+    id: "continue",
+    label: "推演后续",
+    prompt: "请基于所选片段与当前卷纲，推演接下来 2~3 个自然衔接的场景推进方向。"
+  }
+];
+
+interface PersistedGlobalPrefs {
+  livePreview: boolean;
+  expansionSyntax: ExpansionTriggerSyntax;
+  expansionPrefix: string;
+  expansionQuickMode: boolean;
+  expansionDefaultLength: ExpansionTargetLength;
+  autoIncludeMaterials: boolean;
+  selectionQuickActions: SelectionQuickAction[];
+}
+
+function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
+  const fallback: PersistedGlobalPrefs = {
+    livePreview: true,
+    expansionSyntax: "prefixed",
+    expansionPrefix: "AI",
+    expansionQuickMode: true,
+    expansionDefaultLength: "default",
+    autoIncludeMaterials: true,
+    selectionQuickActions: DEFAULT_SELECTION_QUICK_ACTIONS
+  };
+  if (typeof window === "undefined" || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedGlobalPrefs>;
+    return {
+      livePreview: typeof parsed.livePreview === "boolean" ? parsed.livePreview : fallback.livePreview,
+      expansionSyntax:
+        parsed.expansionSyntax === "paren" ||
+        parsed.expansionSyntax === "double" ||
+        parsed.expansionSyntax === "prefixed"
+          ? parsed.expansionSyntax
+          : fallback.expansionSyntax,
+      expansionPrefix:
+        typeof parsed.expansionPrefix === "string" && parsed.expansionPrefix.trim()
+          ? parsed.expansionPrefix.trim()
+          : fallback.expansionPrefix,
+      expansionQuickMode:
+        typeof parsed.expansionQuickMode === "boolean"
+          ? parsed.expansionQuickMode
+          : fallback.expansionQuickMode,
+      expansionDefaultLength:
+        parsed.expansionDefaultLength === "default" ||
+        parsed.expansionDefaultLength === "short" ||
+        parsed.expansionDefaultLength === "medium" ||
+        parsed.expansionDefaultLength === "long"
+          ? parsed.expansionDefaultLength
+          : fallback.expansionDefaultLength,
+      autoIncludeMaterials:
+        typeof parsed.autoIncludeMaterials === "boolean"
+          ? parsed.autoIncludeMaterials
+          : fallback.autoIncludeMaterials,
+      selectionQuickActions:
+        Array.isArray(parsed.selectionQuickActions) && parsed.selectionQuickActions.length === 4
+          ? parsed.selectionQuickActions
+          : fallback.selectionQuickActions
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function savePersistedGlobalPrefs(prefs: PersistedGlobalPrefs): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+export interface ActiveEditorActionHandlers {
+  jumpToNextExpansion: () => void;
+  copyPureManuscript: () => Promise<void>;
+}
+
+let activeEditorHandlers: ActiveEditorActionHandlers | null = null;
+
+export function registerActiveEditorHandlers(handlers: ActiveEditorActionHandlers | null): void {
+  activeEditorHandlers = handlers;
+}
+
+export function getActiveEditorHandlers(): ActiveEditorActionHandlers | null {
+  return activeEditorHandlers;
+}
+
+export interface EditorPrefsState extends PersistedGlobalPrefs {
+  firstLineIndent: boolean;
+  entityHighlightEnabled: boolean;
+  typewriterMode: boolean;
+  dailyWordGoal: number;
+  lastLostDraft: string | null;
+  bookIndexById: Record<string, BookIndexData>;
+  writingStatsById: Record<string, BookWritingStats>;
+  bookPrefsById: Record<string, BookPreferences>;
+
+  loadBookContextData(bookId: string, bookRoot?: string): Promise<void>;
+  refreshBookIndex(bookId: string, bookRoot?: string): Promise<void>;
+  refreshWritingStats(bookId: string, bookRoot?: string): Promise<void>;
+  toggleLivePreview(): void;
+  toggleFirstLineIndent(bookId?: string | null, bookRoot?: string): Promise<void>;
+  toggleEntityHighlight(bookId?: string | null, bookRoot?: string): Promise<void>;
+  toggleTypewriterMode(bookId?: string | null, bookRoot?: string): Promise<void>;
+  setExpansionSyntax(syntax: ExpansionTriggerSyntax, prefix?: string): void;
+  setExpansionQuickMode(enabled: boolean): void;
+  setExpansionDefaultLength(length: ExpansionTargetLength): void;
+  setLastLostDraft(draft: string | null): void;
+  updateSelectionQuickAction(id: string, patch: Partial<SelectionQuickAction>): void;
+  clearBookCaches(): void;
+}
+
+const initialGlobal = loadPersistedGlobalPrefs();
+
+function persistFromState(s: EditorPrefsState): void {
+  savePersistedGlobalPrefs({
+    livePreview: s.livePreview,
+    expansionSyntax: s.expansionSyntax,
+    expansionPrefix: s.expansionPrefix,
+    expansionQuickMode: s.expansionQuickMode,
+    expansionDefaultLength: s.expansionDefaultLength,
+    autoIncludeMaterials: s.autoIncludeMaterials,
+    selectionQuickActions: s.selectionQuickActions
+  });
+}
+
+async function persistBookPrefs(
+  bookId: string | null | undefined,
+  bookRoot: string | undefined,
+  nextPrefs: BookPreferences
+): Promise<void> {
+  const api = typeof window !== "undefined" ? window.novelApi : undefined;
+  if (!api || !bookId) return;
+  await api.book.savePrefs({ bookId, bookRoot, prefs: nextPrefs });
+}
+
+export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
+  ...initialGlobal,
+  firstLineIndent: true,
+  entityHighlightEnabled: true,
+  typewriterMode: false,
+  dailyWordGoal: 4000,
+  lastLostDraft: null,
+  bookIndexById: {},
+  writingStatsById: {},
+  bookPrefsById: {},
+
+  loadBookContextData: async (bookId, bookRoot) => {
+    const api = typeof window !== "undefined" ? window.novelApi : undefined;
+    if (!api || !bookId) return;
+
+    const [prefsRes, indexRes, statsRes] = await Promise.all([
+      api.book.getPrefs({ bookId, bookRoot }),
+      api.book.getIndex({ bookId, bookRoot }),
+      api.book.getWritingStats({ bookId, bookRoot })
+    ]);
+
+    set((state) => {
+      const next: Partial<EditorPrefsState> = {};
+      if (prefsRes.ok) {
+        next.firstLineIndent = prefsRes.data.firstLineIndent;
+        next.entityHighlightEnabled = prefsRes.data.entityHighlightEnabled;
+        next.typewriterMode = prefsRes.data.typewriterMode;
+        next.dailyWordGoal = prefsRes.data.dailyWordGoal;
+        next.bookPrefsById = { ...state.bookPrefsById, [bookId]: prefsRes.data };
+      }
+      if (indexRes.ok) {
+        next.bookIndexById = { ...state.bookIndexById, [bookId]: indexRes.data };
+      }
+      if (statsRes.ok) {
+        next.writingStatsById = { ...state.writingStatsById, [bookId]: statsRes.data };
+      }
+      return next;
+    });
+  },
+
+  refreshBookIndex: async (bookId, bookRoot) => {
+    const api = typeof window !== "undefined" ? window.novelApi : undefined;
+    if (!api || !bookId) return;
+    const res = await api.book.getIndex({ bookId, bookRoot });
+    if (res.ok) {
+      set((state) => ({
+        bookIndexById: { ...state.bookIndexById, [bookId]: res.data }
+      }));
+    }
+  },
+
+  refreshWritingStats: async (bookId, bookRoot) => {
+    const api = typeof window !== "undefined" ? window.novelApi : undefined;
+    if (!api || !bookId) return;
+    const res = await api.book.getWritingStats({ bookId, bookRoot });
+    if (res.ok) {
+      set((state) => ({
+        writingStatsById: { ...state.writingStatsById, [bookId]: res.data }
+      }));
+    }
+  },
+
+  toggleLivePreview: () => {
+    set((s) => {
+      const next = { ...s, livePreview: !s.livePreview };
+      persistFromState(next);
+      return { livePreview: next.livePreview };
+    });
+  },
+
+  toggleFirstLineIndent: async (bookId, bookRoot) => {
+    const cur = get();
+    const nextVal = !cur.firstLineIndent;
+    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+      version: 1 as const,
+      dailyWordGoal: cur.dailyWordGoal,
+      firstLineIndent: cur.firstLineIndent,
+      entityHighlightEnabled: cur.entityHighlightEnabled,
+      typewriterMode: cur.typewriterMode
+    };
+    const updated: BookPreferences = { ...existing, firstLineIndent: nextVal };
+    set((s) => ({
+      firstLineIndent: nextVal,
+      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+    }));
+    await persistBookPrefs(bookId, bookRoot, updated);
+  },
+
+  toggleEntityHighlight: async (bookId, bookRoot) => {
+    const cur = get();
+    const nextVal = !cur.entityHighlightEnabled;
+    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+      version: 1 as const,
+      dailyWordGoal: cur.dailyWordGoal,
+      firstLineIndent: cur.firstLineIndent,
+      entityHighlightEnabled: cur.entityHighlightEnabled,
+      typewriterMode: cur.typewriterMode
+    };
+    const updated: BookPreferences = { ...existing, entityHighlightEnabled: nextVal };
+    set((s) => ({
+      entityHighlightEnabled: nextVal,
+      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+    }));
+    await persistBookPrefs(bookId, bookRoot, updated);
+  },
+
+  toggleTypewriterMode: async (bookId, bookRoot) => {
+    const cur = get();
+    const nextVal = !cur.typewriterMode;
+    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+      version: 1 as const,
+      dailyWordGoal: cur.dailyWordGoal,
+      firstLineIndent: cur.firstLineIndent,
+      entityHighlightEnabled: cur.entityHighlightEnabled,
+      typewriterMode: cur.typewriterMode
+    };
+    const updated: BookPreferences = { ...existing, typewriterMode: nextVal };
+    set((s) => ({
+      typewriterMode: nextVal,
+      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+    }));
+    await persistBookPrefs(bookId, bookRoot, updated);
+  },
+
+  setExpansionSyntax: (syntax, prefix) => {
+    set((s) => {
+      const next = {
+        ...s,
+        expansionSyntax: syntax,
+        expansionPrefix: prefix !== undefined ? prefix.trim() || "AI" : s.expansionPrefix
+      };
+      persistFromState(next);
+      return {
+        expansionSyntax: next.expansionSyntax,
+        expansionPrefix: next.expansionPrefix
+      };
+    });
+  },
+
+  setExpansionQuickMode: (enabled) => {
+    set((s) => {
+      const next = { ...s, expansionQuickMode: enabled };
+      persistFromState(next);
+      return { expansionQuickMode: enabled };
+    });
+  },
+
+  setExpansionDefaultLength: (length) => {
+    set((s) => {
+      const next = { ...s, expansionDefaultLength: length };
+      persistFromState(next);
+      return { expansionDefaultLength: length };
+    });
+  },
+
+  setLastLostDraft: (draft) => set({ lastLostDraft: draft }),
+
+  updateSelectionQuickAction: (id, patch) => {
+    set((s) => {
+      const updated = s.selectionQuickActions.map((a) => (a.id === id ? { ...a, ...patch } : a));
+      const next = { ...s, selectionQuickActions: updated };
+      persistFromState(next);
+      return { selectionQuickActions: updated };
+    });
+  },
+
+  clearBookCaches: () =>
+    set({
+      bookIndexById: {},
+      writingStatsById: {},
+      bookPrefsById: {}
+    })
+}));

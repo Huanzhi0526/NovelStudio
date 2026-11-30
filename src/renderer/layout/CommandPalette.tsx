@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
+  AlignCenterVertical,
   BarChart3,
+  BookMarked,
   BookPlus,
+  ClipboardCopy,
   Command,
+  Eye,
   FileText,
   FolderOpen,
   LayoutGrid,
@@ -11,9 +15,15 @@ import {
   Palette,
   PanelLeft,
   PanelRight,
+  Pilcrow,
   Search,
+  Sparkles,
   Sun
 } from "lucide-react";
+import {
+  getActiveEditorHandlers,
+  useEditorPrefsStore
+} from "../stores/editor-prefs-store";
 import { flattenWorkspaceFiles, useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
 
@@ -57,6 +67,14 @@ export function CommandPalette() {
   const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
   const setPromptDialog = useWorkspaceStore((s) => s.setPromptDialog);
   const createBook = useWorkspaceStore((s) => s.createBook);
+  const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const flashStatus = useWorkspaceStore((s) => s.flashStatus);
+
+  const toggleLivePreview = useEditorPrefsStore((s) => s.toggleLivePreview);
+  const toggleFirstLineIndent = useEditorPrefsStore((s) => s.toggleFirstLineIndent);
+  const toggleEntityHighlight = useEditorPrefsStore((s) => s.toggleEntityHighlight);
+  const toggleTypewriterMode = useEditorPrefsStore((s) => s.toggleTypewriterMode);
+  const lastLostDraft = useEditorPrefsStore((s) => s.lastLostDraft);
 
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -122,6 +140,100 @@ export function CommandPalette() {
         shortcut: "Alt+B",
         icon: BarChart3,
         run: () => toggleBottomDrawer()
+      },
+      {
+        id: "act:copy-pure-manuscript",
+        kind: "action",
+        title: "一键复制本章纯净正文",
+        subtitle: "剥离 Markdown 标记、双链括号与未采纳扩写提示后写入剪贴板",
+        shortcut: "Ctrl+Shift+C",
+        icon: ClipboardCopy,
+        run: async () => {
+          const handlers = getActiveEditorHandlers();
+          if (!handlers) {
+            flashStatus("请先打开一篇 Markdown 正文或设定文档");
+            return;
+          }
+          await handlers.copyPureManuscript();
+        }
+      },
+      {
+        id: "act:next-expansion",
+        kind: "action",
+        title: "跳转到下一个待扩写提示",
+        subtitle: "定位当前章下一个待扩写括号并选中",
+        shortcut: "F2",
+        icon: Sparkles,
+        run: () => {
+          const handlers = getActiveEditorHandlers();
+          if (!handlers) {
+            flashStatus("请先打开一篇 Markdown 文档");
+            return;
+          }
+          handlers.jumpToNextExpansion();
+        }
+      },
+      {
+        id: "act:copy-lost-draft",
+        kind: "action",
+        title: "复制上次未采纳的扩写",
+        subtitle: lastLostDraft
+          ? `可找回最近放弃/意外清除的扩写稿（${lastLostDraft.length} 字符）`
+          : "暂无可找回的未采纳扩写稿",
+        icon: ClipboardCopy,
+        run: async () => {
+          if (!lastLostDraft) {
+            flashStatus("暂无可找回的未采纳扩写草稿");
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(lastLostDraft);
+            flashStatus("已复制上次未采纳的扩写草稿到剪贴板");
+          } catch {
+            flashStatus("剪贴板写入失败");
+          }
+        }
+      },
+      {
+        id: "act:toggle-live-preview",
+        kind: "action",
+        title: "切换实时预览 / 源码",
+        subtitle: "切换 CodeMirror 6 Live Preview 语法隐藏与纯源码编辑",
+        icon: Eye,
+        run: () => toggleLivePreview()
+      },
+      {
+        id: "act:toggle-indent",
+        kind: "action",
+        title: "切换段首空两格",
+        subtitle: "视觉级中文段首缩进（不改动底层 .md 文件内容）",
+        icon: Pilcrow,
+        run: () => {
+          const book = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0];
+          return toggleFirstLineIndent(book?.id, book?.bookRoot);
+        }
+      },
+      {
+        id: "act:toggle-entity-highlight",
+        kind: "action",
+        title: "切换防吃书词条高亮",
+        subtitle: "开启或关闭正文内角色/设定词条柔和虚线下划线与悬停卡",
+        icon: BookMarked,
+        run: () => {
+          const book = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0];
+          return toggleEntityHighlight(book?.id, book?.bookRoot);
+        }
+      },
+      {
+        id: "act:toggle-typewriter",
+        kind: "action",
+        title: "切换打字机模式",
+        subtitle: "打字时保持当前光标行居中滚动",
+        icon: AlignCenterVertical,
+        run: () => {
+          const book = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0];
+          return toggleTypewriterMode(book?.id, book?.bookRoot);
+        }
       },
       {
         id: "act:focus",
@@ -196,7 +308,14 @@ export function CommandPalette() {
     toggleFocusMode,
     toggleLeftSidebar,
     toggleRightSidebar,
-    setTheme
+    setTheme,
+    activeBookId,
+    flashStatus,
+    lastLostDraft,
+    toggleLivePreview,
+    toggleFirstLineIndent,
+    toggleEntityHighlight,
+    toggleTypewriterMode
   ]);
 
   const filtered = useMemo(() => {

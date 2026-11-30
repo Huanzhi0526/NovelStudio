@@ -18,6 +18,7 @@ import {
   X
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
+import { NovelEditorPane } from "../editor/NovelEditorPane";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BasicMarkdownPane } from "./BasicMarkdownPane";
 import { setDockviewApi } from "./dockview-bridge";
@@ -33,7 +34,10 @@ const NOVEL_DOCKVIEW_THEME: DockviewTheme = {
 
 function MarkdownPanelRenderer(props: IDockviewPanelProps<{ relPath: string }>) {
   const relPath = props.params?.relPath ?? props.api.id;
-  return <BasicMarkdownPane relPath={relPath} />;
+  if (relPath.toLowerCase().endsWith(".canvas")) {
+    return <BasicMarkdownPane relPath={relPath} />;
+  }
+  return <NovelEditorPane relPath={relPath} />;
 }
 
 function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }>) {

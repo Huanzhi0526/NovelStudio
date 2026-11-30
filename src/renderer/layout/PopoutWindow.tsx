@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AlertCircle, BookOpen, Save, ShieldCheck } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
-import { countNovelNetWords } from "../../shared/markdown-clean";
 import type { ThemeMode } from "../../shared/types";
+import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
 
 export interface PopoutWindowProps {
   relPath: string;
@@ -22,11 +22,6 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const dirty = content !== savedContent;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
-
-  const netWords = useMemo(() => {
-    if (isCanvas) return 0;
-    return countNovelNetWords(content);
-  }, [content, isCanvas]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -90,12 +85,51 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     setTimeout(() => setFlash(null), 2000);
   }, [relPath, content, loading, saving]);
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const standaloneBuffer = useMemo<StandaloneEditorBuffer>(
+    () => ({
+      relPath,
+      name: relPath.split("/").pop() ?? relPath,
+      content,
+      savedContent,
+      dirty,
+      loading,
+      saving,
+      error: error ?? undefined,
+      onChange: setContent,
+      onSave: handleSave,
+      onNotify: (msg) => {
+        setFlash(msg);
+        setTimeout(() => setFlash(null), 2400);
+      }
+    }),
+    [content, dirty, error, handleSave, loading, relPath, savedContent, saving]
+  );
+
+  const handleCanvasKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       void handleSave();
     }
   };
+
+  if (!isCanvas) {
+    return (
+      <div className="ns-popout-shell">
+        <header className="ns-popout-header">
+          <div className="ns-popout-title-group">
+            <BookOpen size={14} style={{ color: "var(--accent-primary)" }} />
+            <span className="ns-popout-path" title={relPath}>
+              {relPath}
+            </span>
+          </div>
+          {flash && <span className="ns-status-flash">{flash}</span>}
+        </header>
+        <main className="ns-popout-main">
+          <NovelEditorPane relPath={relPath} standaloneBuffer={standaloneBuffer} />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="ns-popout-shell">
@@ -115,9 +149,6 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
 
         <div className="ns-popout-actions">
           {flash && <span className="ns-status-flash">{flash}</span>}
-          {!isCanvas && (
-            <span className="ns-word-stat">净字数 {netWords.toLocaleString("zh-CN")}</span>
-          )}
           <button
             type="button"
             className={`ns-btn ns-btn-compact ${dirty ? "ns-btn-primary" : ""}`}
@@ -141,10 +172,10 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
         ) : (
           <div className="ns-editor-scroll">
             <textarea
-              className={`ns-basic-textarea ${isCanvas ? "is-mono" : "is-prose"}`}
+              className="ns-basic-textarea is-mono"
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              onKeyDown={handleKeyDown}
+              onKeyDown={handleCanvasKeyDown}
               spellCheck={false}
             />
           </div>

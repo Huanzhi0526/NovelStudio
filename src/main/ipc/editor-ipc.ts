@@ -1,0 +1,201 @@
+import { ipcMain } from "electron";
+import type {
+  BookIndexData,
+  BookPreferences,
+  BookWritingStats,
+  ExpansionGenerateRequest,
+  ExpansionGenerateResponse,
+  IpcResult,
+  ResolvedMaterial
+} from "../../shared/types";
+import { BookConfigValidationError } from "../book/book-config-schema";
+import {
+  buildBookIndex,
+  listBookMaterialsList,
+  resolveBookExpansionMaterials,
+  resolveBookRootFromSnapshotBook
+} from "../book/book-index";
+import { isSameOrInside, SandboxError } from "../book/book-sandbox-fs";
+import { VaultBookAdapter } from "../book/vault-book-adapter";
+import { detectWorkspaceMode, resolveExistingDir } from "../book/workspace-scope";
+import { getBookWritingStats } from "../book/writing-stats";
+import {
+  cancelExpansionGeneration,
+  ExpansionContractError,
+  runExpansionGeneration
+} from "../llm/expansion-contract";
+
+export interface EditorIpcDeps {
+  getActiveRoot: () => string | null;
+  statsDir: string;
+}
+
+interface BookScopePayload {
+  bookId?: string;
+  bookRoot?: string;
+}
+
+function toIpcError<T>(err: unknown): IpcResult<T> {
+  if (
+    err instanceof SandboxError ||
+    err instanceof BookConfigValidationError ||
+    err instanceof ExpansionContractError
+  ) {
+    return { ok: false, error: err.message, code: err.code };
+  }
+  if (err instanceof Error) {
+    const maybeCode = "code" in err && typeof err.code === "string" ? err.code : undefined;
+    return { ok: false, error: err.message, ...(maybeCode ? { code: maybeCode } : {}) };
+  }
+  return { ok: false, error: String(err) };
+}
+
+function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
+  return Promise.resolve()
+    .then(fn)
+    .then((data): IpcResult<T> => ({ ok: true, data }))
+    .catch((err) => toIpcError<T>(err));
+}
+
+function resolveScopedBook(
+  getActiveRoot: () => string | null,
+  payload?: BookScopePayload
+): {
+  workspaceRoot: string;
+  bookRoot: string;
+  bookId: string;
+  mode: "vault" | "single-book";
+  vaultDir: string | null;
+} {
+  const active = getActiveRoot();
+  if (!active) {
+    throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
+  }
+  const workspaceRoot = resolveExistingDir(active, "工作区根目录");
+  const mode = detectWorkspaceMode(workspaceRoot);
+  const bookId = payload?.bookId?.trim() || ".";
+
+  let bookRoot: string;
+  if (payload?.bookRoot?.trim()) {
+    bookRoot = resolveExistingDir(payload.bookRoot.trim(), "作品根目录");
+    if (!isSameOrInside(workspaceRoot, bookRoot)) {
+      throw new SandboxError("PATH_TRAVERSAL", "作品目录越界，不在当前工作区内");
+    }
+  } else {
+    bookRoot = resolveBookRootFromSnapshotBook(workspaceRoot, bookId);
+  }
+
+  if (mode === "vault" && bookRoot === workspaceRoot) {
+    throw new SandboxError("NO_BOOK_SELECTED", "当前多书总书库尚未选择具体作品目录");
+  }
+
+  return {
+    workspaceRoot,
+    bookRoot,
+    bookId,
+    mode,
+    vaultDir: mode === "vault" ? workspaceRoot : null
+  };
+}
+
+export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
+  ipcMain.handle(
+    "book:getIndex",
+    (_event, payload: BookScopePayload): Promise<IpcResult<BookIndexData>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        return buildBookIndex(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
+      })
+  );
+
+  ipcMain.handle(
+    "book:getWritingStats",
+    (_event, payload: BookScopePayload): Promise<IpcResult<BookWritingStats>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        return getBookWritingStats({
+          workspaceRoot: scoped.workspaceRoot,
+          bookRoot: scoped.bookRoot,
+          bookId: scoped.bookId,
+          statsDir: deps.statsDir
+        });
+      })
+  );
+
+  ipcMain.handle(
+    "book:getPrefs",
+    (_event, payload: BookScopePayload): Promise<IpcResult<BookPreferences>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const adapter = new VaultBookAdapter({
+          bookRoot: scoped.bookRoot,
+          vaultDir: scoped.vaultDir
+        });
+        return adapter.readBookPrefs();
+      })
+  );
+
+  ipcMain.handle(
+    "book:savePrefs",
+    (
+      _event,
+      payload: BookScopePayload & { prefs: BookPreferences }
+    ): Promise<IpcResult<BookPreferences>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        const adapter = new VaultBookAdapter({
+          bookRoot: scoped.bookRoot,
+          vaultDir: scoped.vaultDir
+        });
+        adapter.writeBookPrefs(payload.prefs);
+        return adapter.readBookPrefs();
+      })
+  );
+
+  ipcMain.handle(
+    "book:resolveExpansionMaterials",
+    (
+      _event,
+      payload: BookScopePayload & {
+        prompt: string;
+        before: string;
+        after: string;
+        maxTotalChars?: number;
+        maxNoteChars?: number;
+        maxNotes?: number;
+      }
+    ): Promise<IpcResult<ResolvedMaterial[]>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        return resolveBookExpansionMaterials(scoped.workspaceRoot, scoped.bookRoot, {
+          prompt: payload?.prompt ?? "",
+          before: payload?.before ?? "",
+          after: payload?.after ?? "",
+          maxTotalChars: payload?.maxTotalChars,
+          maxNoteChars: payload?.maxNoteChars,
+          maxNotes: payload?.maxNotes
+        });
+      })
+  );
+
+  ipcMain.handle(
+    "book:listAllMaterials",
+    (_event, payload: BookScopePayload): Promise<IpcResult<ResolvedMaterial[]>> =>
+      wrapIpc(() => {
+        const scoped = resolveScopedBook(deps.getActiveRoot, payload);
+        return listBookMaterialsList(scoped.workspaceRoot, scoped.bookRoot);
+      })
+  );
+
+  ipcMain.handle(
+    "expansion:generate",
+    (_event, payload: ExpansionGenerateRequest): Promise<IpcResult<ExpansionGenerateResponse>> =>
+      wrapIpc(() => runExpansionGeneration(payload))
+  );
+
+  ipcMain.handle(
+    "expansion:cancel",
+    (_event, requestId: string): Promise<IpcResult<{ cancelled: boolean }>> =>
+      wrapIpc(() => cancelExpansionGeneration(requestId))
+  );
+}

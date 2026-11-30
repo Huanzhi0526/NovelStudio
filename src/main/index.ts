@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import { join } from "node:path";
 import { APP_ID, APP_NAME, APP_VERSION_FALLBACK } from "../shared/brand";
 import type { AppInfo, IpcResult } from "../shared/types";
+import { registerEditorIpcHandlers } from "./ipc/editor-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
 import { AppSettingsStore } from "./workspace/app-settings-store";
 
@@ -128,6 +129,10 @@ app.whenReady().then(() => {
     openPopoutWindow
   });
   runtimeController.registerHandlers();
+  registerEditorIpcHandlers({
+    getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
+    statsDir: app.getPath("userData")
+  });
 
   mainWindow = createMainWindow();
 

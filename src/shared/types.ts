@@ -208,3 +208,20 @@ export type {
   WorkspaceSnapshot,
   WriteWorkspaceFileResult
 } from "./workspace-types";
+
+export type {
+  BacklinkHit,
+  BookIndexData,
+  BookNoteIndexItem,
+  BookNoteKind,
+  BookWritingStats,
+  EntityDictionaryItem,
+  ExpansionGenerateRequest,
+  ExpansionGenerateResponse,
+  ExpansionPromptMaterial,
+  ExpansionResolvedMaterialsResult,
+  ExpansionTargetLength,
+  ResolveExpansionMaterialsPayload,
+  SelectionAttachment,
+  SelectionQuickAction
+} from "./editor-types";

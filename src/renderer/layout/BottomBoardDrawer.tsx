@@ -9,6 +9,7 @@ import {
   Pin,
   TrendingUp
 } from "lucide-react";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import {
   getActiveFileNetWords,
   useWorkspaceStore,
@@ -39,9 +40,23 @@ export function BottomBoardDrawer() {
   const setBottomBoardTab = useWorkspaceStore((s) => s.setBottomBoardTab);
 
   const dragStartRef = useRef<{ y: number; height: number } | null>(null);
+  const writingStatsById = useEditorPrefsStore((s) => s.writingStatsById);
+  const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
+  const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
 
   const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
-  const activeWords = getActiveFileNetWords({ openFiles, activeRelPath });
+  const activeWords = getActiveFileNetWords(
+    { openFiles, activeRelPath },
+    { syntax: expansionSyntax, prefix: expansionPrefix }
+  );
+  const activeBookStats = activeBook ? writingStatsById[activeBook.id] : undefined;
+
+  const formatBookTotal = (words: number): string => {
+    if (words >= 10000) {
+      return `${(words / 10000).toFixed(1)}万`;
+    }
+    return words.toLocaleString("zh-CN");
+  };
 
   const handleResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (bottomDrawerMaximized) return;
@@ -157,7 +172,15 @@ export function BottomBoardDrawer() {
 
           {activeRelPath && (
             <span className="ns-status-item">
-              当前文档净字数：<strong>{activeWords.toLocaleString("zh-CN")}</strong>
+              本章净字数: <strong>{activeWords.toLocaleString("zh-CN")}</strong>
+            </span>
+          )}
+
+          {activeBookStats && (
+            <span className="ns-status-item ns-status-muted">
+              · 全书: <strong>{formatBookTotal(activeBookStats.totalManuscriptWords)}</strong> · 今日:{" "}
+              <strong>+{activeBookStats.todayDelta.toLocaleString("zh-CN")}</strong> /{" "}
+              {activeBookStats.dailyWordGoal.toLocaleString("zh-CN")} ({activeBookStats.progressPercent}%)
             </span>
           )}
 

@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0、Milestone 1（类 Obsidian 多窗格工作台、章节拖拽树与双模式书库管理）
-- **下一步**：Milestone 2（CodeMirror 6 小说增强编辑器与 `Alt+E` 原位括号扩写）
+- **已完成**：Milestone 0、Milestone 1、Milestone 2（CodeMirror 6 小说增强编辑器与 `Alt+E` 非破坏性原位扩写）
+- **下一步**：Milestone 3（内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手）
 
 ## 已完成里程碑记录
 
@@ -28,9 +28,16 @@
 - **主控边界修复**：为 `DockviewReact` 增加按 `workspaceRoot` 隔离挂载与卸载清理（避免切换工作区残留旧标签页），修复 `PopoutWindow` 外部变更重载逻辑为 `dirtyRef` 避免 React state updater 副作用。
 - **验证结果**：`check-licenses`（189 包 0 违规）、`typecheck`（0 errors）、`vitest`（8 套件 35 用例全绿）、`electron-vite build` 全通过。
 
+### Milestone 2（2026-11-30）
+- **CodeMirror 6 小说增强编辑器**：引入 MIT 协议 `@codemirror/*` 与 `@lezer/*`，落地单源码可控模块化的 8 个 CM6 扩展（`live-preview.ts`、`wikilink-completion.ts`、`entity-highlight.ts`、`novel-formatting.ts`、`expansion-highlight.ts`、`inline-preview-field.ts`、`expansion-targets.ts`、`editor-theme.ts`），支持 Live Preview 实时隐藏源码符号、中文首行两字缩进、打字机居中、单书 `[[双链]]` 自动补全与 `Ctrl/Cmd+Click`（`Shift` 右侧分栏）跳转、悬停设定卡片（`EntityHoverCard`）、底部反链面板（`BacklinksPanel`）以及仅限正文激活的防吃书词条淡色虚线下划线。
+- **`Alt+E` 非破坏性原位括号扩写与 `Alt+L` 投递**：实现全半角 `()` / `(())` / `(AI:...)` 目标定位、`F2` 跳转下一扩写括号、悬浮确认条（`InlineReviewBar` 支持 `Enter` 采纳 / `Alt+R` 重写 / `←→` 多版本切换 / 二次 `Esc` 安全防误触丢弃）、`ExpansionModal`（设定关联勾选、补充指令与篇幅控制）、`Alt+L` 选区投递到右侧助手草稿槽（`assistant-draft-store.ts`）以及 `Ctrl/Cmd+Shift+C` 一键复制纯净正文。
+- **单书索引与码字进度统计**：主进程新增 `book-index.ts`（Frontmatter `title`/`kind`/`aliases` + 人物/设定实体词典 + `resolveBookExpansionMaterials` 严禁扫入 `正文/`）、`writing-stats.ts`（全书净字数 + 跨天自动归零今日进度 + `dailyWordGoal`）、`expansion-contract.ts`（可注册 Provider 的流式/中止扩写契约）与 `editor-ipc.ts`。
+- **主控边界修复**：为 `editor-ipc.ts` 补齐 `vault` 模式未选定作品时的 `NO_BOOK_SELECTED` 防御；统一底部状态栏字数统计遵循当前扩写语法/前缀设置；为 `NovelEditorPane` 外部磁盘同步 dispatch 添加 `externalSyncAnnotation` + `addToHistory: false`，避免外部重载误标脏状态或污染撤销栈。
+- **验证结果**：`check-licenses`（212 包 0 违规）、`typecheck`（0 errors）、`vitest`（10 套件 43 用例全绿）、`electron-vite build` 全通过。
+
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
-- [ ] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
+- [x] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
 - [ ] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
 - [ ] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱
 - [ ] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出

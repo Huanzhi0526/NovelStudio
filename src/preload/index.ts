@@ -3,10 +3,16 @@ import type {
   AppInfo,
   AppSettings,
   BookContextInfo,
+  BookIndexData,
+  BookPreferences,
+  BookWritingStats,
+  ExpansionGenerateRequest,
+  ExpansionGenerateResponse,
   IpcResult,
   NormalizeChaptersResult,
   ReadWorkspaceFileResult,
   RenameWorkspaceEntryResult,
+  ResolvedMaterial,
   ThemeMode,
   WorkspaceChangeEvent,
   WorkspaceSearchMatch,
@@ -54,6 +60,34 @@ export interface NovelBridgeApi {
     }): Promise<IpcResult<RenameWorkspaceEntryResult & { snapshot: WorkspaceSnapshot }>>;
     delete(relPath: string): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>>;
   };
+  book: {
+    getIndex(payload: { bookId: string; bookRoot?: string }): Promise<IpcResult<BookIndexData>>;
+    getWritingStats(payload: { bookId: string; bookRoot?: string }): Promise<IpcResult<BookWritingStats>>;
+    getPrefs(payload: { bookId: string; bookRoot?: string }): Promise<IpcResult<BookPreferences>>;
+    savePrefs(payload: {
+      bookId: string;
+      bookRoot?: string;
+      prefs: BookPreferences;
+    }): Promise<IpcResult<BookPreferences>>;
+    resolveExpansionMaterials(payload: {
+      bookId?: string;
+      bookRoot: string;
+      prompt: string;
+      before: string;
+      after: string;
+      maxTotalChars?: number;
+      maxNoteChars?: number;
+      maxNotes?: number;
+    }): Promise<IpcResult<ResolvedMaterial[]>>;
+    listAllMaterials(payload: {
+      bookId?: string;
+      bookRoot: string;
+    }): Promise<IpcResult<ResolvedMaterial[]>>;
+  };
+  expansion: {
+    generate(payload: ExpansionGenerateRequest): Promise<IpcResult<ExpansionGenerateResponse>>;
+    cancel(requestId: string): Promise<IpcResult<{ cancelled: boolean }>>;
+  };
   window: {
     openPopout(payload: { relPath: string; title?: string }): Promise<IpcResult<{ windowId: number }>>;
   };
@@ -85,6 +119,19 @@ const novelApi: NovelBridgeApi = {
     createFolder: (relPath) => ipcRenderer.invoke("file:createFolder", relPath),
     rename: (payload) => ipcRenderer.invoke("file:rename", payload),
     delete: (relPath) => ipcRenderer.invoke("file:delete", relPath)
+  },
+  book: {
+    getIndex: (payload) => ipcRenderer.invoke("book:getIndex", payload),
+    getWritingStats: (payload) => ipcRenderer.invoke("book:getWritingStats", payload),
+    getPrefs: (payload) => ipcRenderer.invoke("book:getPrefs", payload),
+    savePrefs: (payload) => ipcRenderer.invoke("book:savePrefs", payload),
+    resolveExpansionMaterials: (payload) =>
+      ipcRenderer.invoke("book:resolveExpansionMaterials", payload),
+    listAllMaterials: (payload) => ipcRenderer.invoke("book:listAllMaterials", payload)
+  },
+  expansion: {
+    generate: (payload) => ipcRenderer.invoke("expansion:generate", payload),
+    cancel: (requestId) => ipcRenderer.invoke("expansion:cancel", requestId)
   },
   window: {
     openPopout: (payload) => ipcRenderer.invoke("window:openPopout", payload)

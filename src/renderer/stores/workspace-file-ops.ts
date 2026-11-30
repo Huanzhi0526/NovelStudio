@@ -1,4 +1,5 @@
 import type { StoreApi } from "zustand";
+import { useEditorPrefsStore } from "./editor-prefs-store";
 import {
   pickInitialBookId,
   shiftOpenBuffersOnRename,
@@ -114,6 +115,14 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         };
       });
       get().flashStatus(`已保存 ${buf.name}`);
+      const snap = get().snapshot;
+      const curBookId = get().activeBookId;
+      const book = snap?.books.find((b) => b.id === curBookId) ?? snap?.books[0];
+      if (book) {
+        const editorPrefs = useEditorPrefsStore.getState();
+        void editorPrefs.refreshBookIndex(book.id, book.bookRoot);
+        void editorPrefs.refreshWritingStats(book.id, book.bookRoot);
+      }
       return true;
     },
 

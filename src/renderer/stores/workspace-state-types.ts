@@ -2,6 +2,7 @@ import { countNovelNetWords } from "../../shared/markdown-clean";
 import type {
   AppSettings,
   BookContextInfo,
+  ExpansionSyntaxOptions,
   FileTreeNode,
   ThemeMode,
   WorkspaceChangeEvent,
@@ -160,12 +161,13 @@ export function flattenWorkspaceFiles(nodes: readonly FileTreeNode[]): FileTreeN
 }
 
 export function getActiveFileNetWords(
-  state: Pick<WorkspaceState, "openFiles" | "activeRelPath">
+  state: Pick<WorkspaceState, "openFiles" | "activeRelPath">,
+  expansionOptions?: ExpansionSyntaxOptions
 ): number {
   if (!state.activeRelPath) return 0;
   const buf = state.openFiles[state.activeRelPath];
   if (!buf || buf.extension !== ".md") return 0;
-  return countNovelNetWords(buf.content);
+  return countNovelNetWords(buf.content, expansionOptions);
 }
 
 export function shiftOpenBuffersOnRename(

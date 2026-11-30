@@ -1,5 +1,6 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { AlertCircle, Files, Minimize2, Search, X } from "lucide-react";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BottomBoardDrawer } from "./BottomBoardDrawer";
 import { CommandPalette } from "./CommandPalette";
@@ -18,6 +19,9 @@ export function WorkbenchShell() {
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const focusMode = useWorkspaceStore((s) => s.focusMode);
   const errorMessage = useWorkspaceStore((s) => s.errorMessage);
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const loadBookContextData = useEditorPrefsStore((s) => s.loadBookContextData);
 
   const init = useWorkspaceStore((s) => s.init);
   const applyThemeLocal = useWorkspaceStore((s) => s.applyThemeLocal);
@@ -35,6 +39,14 @@ export function WorkbenchShell() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const book = snapshot.books.find((b) => b.id === activeBookId) ?? snapshot.books[0];
+    if (book) {
+      void loadBookContextData(book.id, book.bookRoot);
+    }
+  }, [snapshot, activeBookId, loadBookContextData]);
 
   useEffect(() => {
     void init();

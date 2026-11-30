@@ -1,6 +1,8 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { BookText, FileClock, Lock, Sparkles, Unlock } from "lucide-react";
+import { BookText, FileClock, Lock, Paperclip, Sparkles, Trash2, Unlock, X } from "lucide-react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
+import { useAssistantDraftStore } from "../stores/assistant-draft-store";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
 
@@ -11,6 +13,15 @@ export function RightAssistantShell() {
   const rightSidebarWidth = useWorkspaceStore((s) => s.rightSidebarWidth);
   const setRightSidebarWidth = useWorkspaceStore((s) => s.setRightSidebarWidth);
   const toggleBookLock = useWorkspaceStore((s) => s.toggleBookLock);
+
+  const attachments = useAssistantDraftStore((s) => s.attachments);
+  const draftPrompt = useAssistantDraftStore((s) => s.draftPrompt);
+  const removeAttachment = useAssistantDraftStore((s) => s.removeAttachment);
+  const clearAttachments = useAssistantDraftStore((s) => s.clearAttachments);
+  const setDraftPrompt = useAssistantDraftStore((s) => s.setDraftPrompt);
+  const applyQuickAction = useAssistantDraftStore((s) => s.applyQuickAction);
+
+  const selectionQuickActions = useEditorPrefsStore((s) => s.selectionQuickActions);
 
   const dragStartRef = useRef<{ x: number; width: number } | null>(null);
 
@@ -95,6 +106,75 @@ export function RightAssistantShell() {
                   <span>打开创作日志</span>
                 </button>
               </div>
+            </div>
+
+            <div className="ns-assistant-attachments">
+              <div className="ns-assistant-att-header">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <Paperclip size={12} />
+                  <span>选区投递胶囊 ({attachments.length})</span>
+                </span>
+                {attachments.length > 0 && (
+                  <button
+                    type="button"
+                    className="ns-icon-btn"
+                    title="清空已投递选区"
+                    onClick={clearAttachments}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
+              </div>
+
+              {attachments.length === 0 ? (
+                <div className="ns-word-stat">
+                  在正文选中片段后按 <kbd className="ns-kbd-hint">Alt+L</kbd> 即可投递带行号引用胶囊。
+                </div>
+              ) : (
+                <div className="ns-att-capsule-list">
+                  {attachments.map((att) => (
+                    <div key={att.id} className="ns-att-capsule">
+                      <div className="ns-att-capsule-top">
+                        <span className="ns-ellipsis" title={att.relPath}>
+                          {att.relPath.split("/").pop()} · L{att.startLine}
+                          {att.endLine > att.startLine ? `-${att.endLine}` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          className="ns-icon-btn"
+                          style={{ width: 18, height: 18 }}
+                          aria-label="移除选区胶囊"
+                          onClick={() => removeAttachment(att.id)}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                      <div className="ns-att-capsule-text">{att.text}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="ns-quick-actions-grid">
+                {selectionQuickActions.map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    className="ns-btn ns-btn-compact"
+                    onClick={() => applyQuickAction(act)}
+                    title={act.prompt}
+                  >
+                    {act.label}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                className="ns-assistant-draft-preview"
+                placeholder="草稿提示词（点击上方快捷动作预填，Milestone 3 接入 Agent 会话直发）…"
+                value={draftPrompt}
+                onChange={(e) => setDraftPrompt(e.target.value)}
+              />
             </div>
 
             <div className="ns-assistant-slot-card">
