@@ -28,6 +28,11 @@ describe("check-licenses", () => {
     expect(isLicenseCompliant("SSPL-1.0")).toBe(false);
     expect(isLicenseCompliant("BUSL-1.1")).toBe(false);
     expect(isLicenseCompliant("(MIT AND GPL-2.0)")).toBe(false);
+    expect(isLicenseCompliant("UNLICENSED")).toBe(false);
+    expect(isLicenseCompliant("UNKNOWN")).toBe(false);
+    expect(isLicenseCompliant("")).toBe(false);
+    expect(isLicenseCompliant("(MIT AND UNLICENSED)")).toBe(false);
+    expect(isLicenseCompliant("(MIT OR UNLICENSED)")).toBe(true);
   });
 
   it("scans scoped and nested node_modules packages", () => {

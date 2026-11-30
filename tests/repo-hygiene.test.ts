@@ -1,0 +1,148 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const ROOT = resolve(".");
+
+const SCAN_EXTS = new Set([
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".css",
+  ".html",
+  ".json",
+  ".yml",
+  ".yaml"
+]);
+
+const ROOT_CONFIG_FILES = [
+  "package.json",
+  "electron-builder.yml",
+  "electron.vite.config.ts",
+  "tsconfig.json",
+  "tsconfig.node.json",
+  "tsconfig.web.json",
+  "vitest.config.ts",
+  ".gitignore",
+  ".github/workflows/ci.yml",
+  ".github/workflows/release.yml"
+];
+
+// Construct forbidden tokens via concatenation so this test file never self-matches if scanned.
+const FORBIDDEN_PRIVATE_TOKENS = [
+  "凝" + "墨",
+  "宝" + "剑",
+  "webnovel-" + "architect",
+  "D:" + "\\Obsidian",
+  "788" + "28"
+];
+
+const FORBIDDEN_WINDOWS_ONLY = [
+  "powershell" + ".exe",
+  "reg" + ".exe"
+];
+
+function collectFilesRecursively(dirPath: string, out: string[]): void {
+  if (!existsSync(dirPath)) return;
+  for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+    const full = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      collectFilesRecursively(full, out);
+    } else if (entry.isFile() && SCAN_EXTS.has(extname(entry.name))) {
+      out.push(full);
+    }
+  }
+}
+
+function getRepoFilesToAudit(): string[] {
+  const files: string[] = [];
+  collectFilesRecursively(join(ROOT, "src"), files);
+  collectFilesRecursively(join(ROOT, "scripts"), files);
+  for (const rel of ROOT_CONFIG_FILES) {
+    const full = join(ROOT, rel);
+    if (existsSync(full) && statSync(full).isFile()) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+describe("repo-hygiene", () => {
+  it("contains zero private methodology leftovers or personal paths", () => {
+    const files = getRepoFilesToAudit();
+    expect(files.length).toBeGreaterThan(10);
+
+    const hits: string[] = [];
+    for (const filePath of files) {
+      const content = readFileSync(filePath, "utf8");
+      for (const token of FORBIDDEN_PRIVATE_TOKENS) {
+        if (content.includes(token)) {
+          hits.push(`${filePath} -> ${token}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it("contains zero Windows-only hardcoded invocations", () => {
+    const files = getRepoFilesToAudit();
+    const hits: string[] = [];
+    for (const filePath of files) {
+      const content = readFileSync(filePath, "utf8");
+      for (const token of FORBIDDEN_WINDOWS_ONLY) {
+        if (content.toLowerCase().includes(token)) {
+          hits.push(`${filePath} -> ${token}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it("ships required open-source packaging, CI/CD, and valid 512x512 icon assets", () => {
+    const requiredFiles = [
+      "LICENSE",
+      "electron-builder.yml",
+      ".github/workflows/ci.yml",
+      ".github/workflows/release.yml",
+      "build/icon.svg",
+      "build/icon.png"
+    ];
+    for (const rel of requiredFiles) {
+      expect(existsSync(join(ROOT, rel)), `Missing required file: ${rel}`).toBe(true);
+    }
+
+    const licenseText = readFileSync(join(ROOT, "LICENSE"), "utf8");
+    expect(licenseText).toContain("MIT License");
+
+    const builderYml = readFileSync(join(ROOT, "electron-builder.yml"), "utf8");
+    expect(builderYml).toContain("appId: com.novelstudio.app");
+    expect(builderYml).toContain("from: resources/bin");
+    expect(builderYml).toContain("to: bin");
+
+    const ciYml = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(ciYml).toContain("ubuntu-latest");
+    expect(ciYml).toContain("windows-latest");
+    expect(ciYml).toContain("macos-latest");
+
+    const releaseYml = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
+    expect(releaseYml).toContain("softprops/action-gh-release@v2");
+    expect(releaseYml).toContain("fetch-opencode.mjs");
+
+    const iconSvg = readFileSync(join(ROOT, "build/icon.svg"), "utf8");
+    expect(iconSvg).toContain("<svg");
+    expect(iconSvg).toContain('viewBox="0 0 512 512"');
+
+    const pngBuf = readFileSync(join(ROOT, "build/icon.png"));
+    expect(pngBuf.length).toBeGreaterThan(1024);
+    // Validate 8-byte PNG signature
+    expect(Array.from(pngBuf.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    // Validate IHDR chunk type & 512x512 RGBA dimensions
+    expect(pngBuf.subarray(12, 16).toString("ascii")).toBe("IHDR");
+    expect(pngBuf.readUInt32BE(16)).toBe(512);
+    expect(pngBuf.readUInt32BE(20)).toBe(512);
+    expect(pngBuf[24]).toBe(8);
+    expect(pngBuf[25]).toBe(6);
+  });
+});

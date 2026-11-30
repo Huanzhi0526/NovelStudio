@@ -1,0 +1,56 @@
+appId: com.novelstudio.app
+productName: Novel Studio
+asar: true
+
+directories:
+  buildResources: build
+  output: release
+
+files:
+  - out/**/*
+  - package.json
+  - LICENSE
+
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter:
+      - "**/*"
+      - "!.gitkeep"
+
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: build/icon.png
+  category: Office
+  maintainer: "Novel Studio Contributors <noreply@github.com>"
+  desktop:
+    entry:
+      Name: "Novel Studio"
+      Comment: "Local-first Markdown novel creation desktop studio"
+      Categories: "Office;TextEditor;"
+  artifactName: "${productName}-${version}-linux-${arch}.${ext}"
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.png
+  artifactName: "${productName}-${version}-win-${arch}.${ext}"
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  icon: build/icon.png
+  category: public.app-category.productivity
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"

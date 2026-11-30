@@ -8,7 +8,9 @@ const FORBIDDEN_PATTERNS = [
   /^FCL(?:[-.\d+a-zA-Z]*)$/i,
   /\bFair\s+Source\b/i,
   /^SSPL(?:[-.\d+a-zA-Z]*)$/i,
-  /^BUSL(?:[-.\d+a-zA-Z]*)$/i
+  /^BUSL(?:[-.\d+a-zA-Z]*)$/i,
+  /^UNLICENSED$/i,
+  /^UNKNOWN$/i
 ];
 
 function isForbiddenLicenseId(rawId) {
@@ -117,8 +119,8 @@ function evaluateAst(node) {
 
 export function isLicenseCompliant(rawLicense) {
   const trimmed = String(rawLicense ?? "").trim();
-  if (!trimmed || trimmed === "UNLICENSED" || trimmed === "UNKNOWN") {
-    return trimmed === "UNLICENSED";
+  if (!trimmed || trimmed.toUpperCase() === "UNLICENSED" || trimmed.toUpperCase() === "UNKNOWN") {
+    return false;
   }
   // Support legacy slash-separated expressions like "MIT/X11" or "MIT / GPL-3.0"
   const normalized = trimmed.replace(/\s*\/\s*/g, " OR ");

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="paperBg" x1="64" y1="48" x2="448" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbf9f4" />
+      <stop offset="100%" stop-color="#f2ede2" />
+    </linearGradient>
+    <linearGradient id="nibGold" x1="204" y1="88" x2="308" y2="296" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d4a373" />
+      <stop offset="100%" stop-color="#8b5c2e" />
+    </linearGradient>
+  </defs>
+
+  <!-- Warm paper rounded base with deep ink border -->
+  <rect x="24" y="24" width="464" height="464" rx="104" fill="url(#paperBg)" stroke="#1f2328" stroke-width="14" />
+  <rect x="44" y="44" width="424" height="424" rx="86" stroke="#d4a373" stroke-opacity="0.35" stroke-width="3" />
+
+  <!-- Open book pages -->
+  <path
+    d="M104 252 C156 238, 212 248, 256 278 C300 248, 356 238, 408 252 L408 386 C356 372, 300 382, 256 410 C212 382, 156 372, 104 386 Z"
+    fill="#fffdf8"
+    stroke="#1f2328"
+    stroke-width="11"
+    stroke-linejoin="round"
+  />
+  <!-- Spine crease -->
+  <path d="M256 278 L256 410" stroke="#1f2328" stroke-width="9" stroke-linecap="round" />
+
+  <!-- Subtle ink ruled lines on pages -->
+  <path d="M132 288 C166 280, 200 286, 232 300" stroke="#d4a373" stroke-width="6" stroke-linecap="round" />
+  <path d="M132 320 C166 312, 200 318, 232 332" stroke="#d4a373" stroke-opacity="0.7" stroke-width="6" stroke-linecap="round" />
+  <path d="M132 352 C166 344, 198 350, 224 360" stroke="#d4a373" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round" />
+
+  <path d="M380 288 C346 280, 312 286, 280 300" stroke="#d4a373" stroke-width="6" stroke-linecap="round" />
+  <path d="M380 320 C346 312, 312 318, 280 332" stroke="#d4a373" stroke-opacity="0.7" stroke-width="6" stroke-linecap="round" />
+  <path d="M380 352 C346 344, 314 350, 288 360" stroke="#d4a373" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round" />
+
+  <!-- Bookmark ribbon -->
+  <path
+    d="M332 378 L332 436 L348 422 L364 436 L364 378 Z"
+    fill="#8b5c2e"
+    stroke="#1f2328"
+    stroke-width="7"
+    stroke-linejoin="round"
+  />
+
+  <!-- Fountain pen nib centered above spine -->
+  <path
+    d="M256 88 L314 206 L288 272 L224 272 L198 206 Z"
+    fill="url(#nibGold)"
+    stroke="#1f2328"
+    stroke-width="11"
+    stroke-linejoin="round"
+  />
+  <!-- Shaded right facet of nib for crisp editorial contrast -->
+  <path
+    d="M256 88 L314 206 L288 272 L256 272 Z"
+    fill="#8b5c2e"
+    fill-opacity="0.32"
+  />
+  <!-- Nib collar -->
+  <rect x="218" y="272" width="76" height="26" rx="8" fill="#1f2328" />
+  <rect x="230" y="281" width="52" height="6" rx="3" fill="#d4a373" />
+
+  <!-- Nib slit and breather hole -->
+  <path d="M256 96 L256 196" stroke="#1f2328" stroke-width="7" stroke-linecap="round" />
+  <circle cx="256" cy="204" r="13" fill="#f8f6f1" stroke="#1f2328" stroke-width="7" />
+</svg>

@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3、Milestone 4、Milestone 5（轻量本地参考书架 FTS5 + 外部只读挂载、正文本地时光机与顺序感知 TXT/EPUB3/DOCX 导出）
-- **下一步**：Milestone 6（三端打包配置 `electron-builder.yml`、GitHub Actions CI/Release 流水线、全仓卫生审查与本地 Linux 打包验证）
+- **已完成**：Milestone 0、Milestone 1、Milestone 2、Milestone 3、Milestone 4、Milestone 5、Milestone 6（全项目开发阶段全部完成）
+- **下一步**：进入 **Opus 5.5 前端视觉与交互体验审阅** 及 **GPT 6.2 Sol 全项目综合验收**
 
 ## 已完成里程碑记录
 
@@ -56,10 +56,17 @@
 - **主控边界修复**：在 `src/preload/index.ts` 接入 Electron 35 `webUtils.getPathForFile` 以在 `sandbox: true` 下原生支持拖拽导入参考书；为 EPUB `href` 增加 `#`/`?` 清理与非法 `%` 安全解码；为 `ExternalReferenceReader.search` 补齐 `categories` 过滤；为 `EvidenceReaderModal` 增加初始滚动就绪锁避免打开瞬间多发前文分页请求；在 `BookTimeMachineService.restoreSnapshot` 读取磁盘前增加符号链接与 `realpath` 双重校验。
 - **验证结果**：`check-licenses`（274 包 0 违规）、`typecheck`（0 errors）、`vitest`（16 套件 59 用例全绿）、`electron-vite build` 全通过。
 
+### Milestone 6（2026-11-30）
+- **许可证门禁加固与打包依赖引入**：安装 `electron-builder`（v26.18.0）为 `devDependency`，通过 `npm run check-licenses` 全量扫描 508 个包保持 0 违规；加固 `scripts/check-licenses.mjs` 拦截 `UNLICENSED` 与 `UNKNOWN` 闭源/未知包，并在 `tests/check-licenses.test.ts` 补齐对应边界断言。
+- **温润纸墨应用图标资产**：设计 512×512 矢量图标 `build/icon.svg`，落地零重依赖纯 Node + `node:zlib` SDF 抗锯齿渲染脚本 `scripts/generate-icon.mjs`（`npm run generate:icon`），生成标准 32-bit RGBA 512×512 `build/icon.png`（透明圆角暖纸底 `#f8f6f1`、深墨框 `#1f2328` 与琥珀棕钢笔尖/书页）。
+- **跨平台打包与 GitHub Actions CI/Release**：落地 `electron-builder.yml`（配置 `appId: com.novelstudio.app`、`extraResources` 将 `resources/bin` 映射到 `bin` 与 `HarnessRegistry` 对齐、Linux `AppImage`/`deb`、Windows x64 `nsis` 顶层配置、macOS `arm64`/`x64` `dmg`），补充 `package.json` 打包脚本与仓库元信息；新增 `.github/workflows/ci.yml`（三端 Node 22 全门禁 + `fetch-opencode --dry-run`）与 `.github/workflows/release.yml`（`v*` 标签及手动触发四目标拉取 OpenCode 并发布 GitHub Release）。
+- **全仓工程卫生测试与文档闭环**：新增 `tests/repo-hygiene.test.ts` 自动化审计零私料/私有路径残留、零 Windows 独占硬编码、必备开源配置与 PNG 魔数/512×512 IHDR 校验；全面更新 `README.md`、`AGENTS.md` 与 `HANDOFF.md`。
+- **验证结果**：`check-licenses`（508 包 0 违规）、`typecheck`（0 errors）、`vitest`（17 套件全绿）、`electron-vite build`、`npm run package:dir`（成功生成 `release/linux-unpacked/novel-studio-app` 与 `resources/app.asar`）、`ELECTRON_RUN_AS_NODE=1` 原生 `node:sqlite` 验证（Electron 35.7.5 / `DatabaseSync: function`）、unset `ELECTRON_RUN_AS_NODE` 后 GUI `--no-sandbox` 短时启动无崩溃退出、以及 `node scripts/fetch-opencode.mjs --dry-run` 均验证通过。
+
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
 - [x] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
 - [x] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
 - [x] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱
 - [x] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
-- [ ] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布
+- [x] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布
