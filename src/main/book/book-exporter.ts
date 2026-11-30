@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -45,8 +46,12 @@ function resolveRealBookAndManuscript(bookRoot: string): {
   }
   const realBook = realpathSync(resolved);
   const manuscriptCandidate = join(realBook, MANUSCRIPT_DIR_NAME);
-  if (!existsSync(manuscriptCandidate) || !statSync(manuscriptCandidate).isDirectory()) {
-    throw new SandboxError("MANUSCRIPT_MISSING", "当前作品缺少 正文/ 目录，无法导出");
+  if (
+    !existsSync(manuscriptCandidate) ||
+    lstatSync(manuscriptCandidate).isSymbolicLink() ||
+    !statSync(manuscriptCandidate).isDirectory()
+  ) {
+    throw new SandboxError("MANUSCRIPT_MISSING", "当前作品缺少 正文/ 目录或目录为非法符号链接，无法导出");
   }
   const manuscriptDir = realpathSync(manuscriptCandidate);
   if (!isStrictlyInside(realBook, manuscriptDir)) {
@@ -60,25 +65,29 @@ function resolveRealBookAndManuscript(bookRoot: string): {
 }
 
 function readSortedDirEntries(
-  realBook: string,
+  manuscriptDir: string,
   dirAbs: string,
   dirKey: string,
-  orderConfig: BookOrderConfig
+  orderConfig: BookOrderConfig,
+  visitedDirs: Set<string>
 ): Array<DirEntrySortable & { realPath: string }> {
   const raw = readdirSync(dirAbs, { withFileTypes: true });
   const items: Array<DirEntrySortable & { realPath: string }> = [];
   for (const entry of raw) {
-    if (entry.name.startsWith(".")) continue;
+    if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
     const full = join(dirAbs, entry.name);
     let realPath: string;
     try {
+      if (lstatSync(full).isSymbolicLink()) continue;
       realPath = realpathSync(full);
     } catch {
       continue;
     }
-    if (!isStrictlyInside(realBook, realPath)) continue;
+    if (!isStrictlyInside(manuscriptDir, realPath)) continue;
     const st = statSync(realPath);
     if (st.isDirectory()) {
+      if (visitedDirs.has(realPath)) continue;
+      visitedDirs.add(realPath);
       items.push({ name: entry.name, isDir: true, realPath });
     } else if (st.isFile() && entry.name.toLowerCase().endsWith(".md")) {
       items.push({ name: entry.name, isDir: false, realPath });
@@ -87,20 +96,53 @@ function readSortedDirEntries(
   return sortEntriesWithOrder(items, orderConfig.orderByDir[dirKey]);
 }
 
+function countChaptersInDir(
+  manuscriptDir: string,
+  dirAbs: string,
+  visitedDirs: Set<string>
+): number {
+  let count = 0;
+  const raw = readdirSync(dirAbs, { withFileTypes: true });
+  for (const entry of raw) {
+    if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
+    const full = join(dirAbs, entry.name);
+    let realPath: string;
+    try {
+      if (lstatSync(full).isSymbolicLink()) continue;
+      realPath = realpathSync(full);
+    } catch {
+      continue;
+    }
+    if (!isStrictlyInside(manuscriptDir, realPath)) continue;
+    const st = statSync(realPath);
+    if (st.isDirectory()) {
+      if (visitedDirs.has(realPath)) continue;
+      visitedDirs.add(realPath);
+      count += countChaptersInDir(manuscriptDir, realPath, visitedDirs);
+    } else if (st.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function collectChaptersInDir(
-  realBook: string,
+  manuscriptDir: string,
   dirAbs: string,
   dirKey: string,
   orderConfig: BookOrderConfig,
-  recursive: boolean
+  recursive: boolean,
+  visitedDirs: Set<string>
 ): CollectedChapter[] {
-  const sorted = readSortedDirEntries(realBook, dirAbs, dirKey, orderConfig);
+  const sorted = readSortedDirEntries(manuscriptDir, dirAbs, dirKey, orderConfig, visitedDirs);
   const chapters: CollectedChapter[] = [];
   for (const item of sorted) {
     const itemKey = `${dirKey}/${item.name}`;
     if (item.isDir) {
       if (recursive) {
-        chapters.push(...collectChaptersInDir(realBook, item.realPath, itemKey, orderConfig, true));
+        chapters.push(
+          ...collectChaptersInDir(manuscriptDir, item.realPath, itemKey, orderConfig, true, visitedDirs)
+        );
       }
       continue;
     }
@@ -121,25 +163,26 @@ function collectChaptersInDir(
 }
 
 export function listExportVolumes(bookRoot: string): BookVolumeChoice[] {
-  const { realBook, manuscriptDir, orderConfig } = resolveRealBookAndManuscript(bookRoot);
-  const topItems = readSortedDirEntries(realBook, manuscriptDir, MANUSCRIPT_DIR_NAME, orderConfig);
+  const { manuscriptDir, orderConfig } = resolveRealBookAndManuscript(bookRoot);
+  const visitedDirs = new Set<string>([manuscriptDir]);
+  const topItems = readSortedDirEntries(
+    manuscriptDir,
+    manuscriptDir,
+    MANUSCRIPT_DIR_NAME,
+    orderConfig,
+    visitedDirs
+  );
 
   const choices: BookVolumeChoice[] = [];
   let rootMdCount = 0;
 
   for (const item of topItems) {
     if (item.isDir) {
-      const chaps = collectChaptersInDir(
-        realBook,
-        item.realPath,
-        `${MANUSCRIPT_DIR_NAME}/${item.name}`,
-        orderConfig,
-        true
-      );
+      const chapterCount = countChaptersInDir(manuscriptDir, item.realPath, visitedDirs);
       choices.push({
         name: item.name,
         relPath: `${MANUSCRIPT_DIR_NAME}/${item.name}`,
-        chapterCount: chaps.length
+        chapterCount
       });
     } else {
       rootMdCount += 1;
@@ -160,8 +203,15 @@ function collectOrderedVolumes(
   bookRoot: string,
   selectedVolumeNames?: string[]
 ): CollectedVolume[] {
-  const { realBook, manuscriptDir, orderConfig } = resolveRealBookAndManuscript(bookRoot);
-  const topItems = readSortedDirEntries(realBook, manuscriptDir, MANUSCRIPT_DIR_NAME, orderConfig);
+  const { manuscriptDir, orderConfig } = resolveRealBookAndManuscript(bookRoot);
+  const visitedDirs = new Set<string>([manuscriptDir]);
+  const topItems = readSortedDirEntries(
+    manuscriptDir,
+    manuscriptDir,
+    MANUSCRIPT_DIR_NAME,
+    orderConfig,
+    visitedDirs
+  );
   const selectedSet =
     selectedVolumeNames && selectedVolumeNames.length > 0 ? new Set(selectedVolumeNames) : null;
 
@@ -201,7 +251,14 @@ function collectOrderedVolumes(
       continue;
     }
     const volRel = `${MANUSCRIPT_DIR_NAME}/${item.name}`;
-    const chapters = collectChaptersInDir(realBook, item.realPath, volRel, orderConfig, true);
+    const chapters = collectChaptersInDir(
+      manuscriptDir,
+      item.realPath,
+      volRel,
+      orderConfig,
+      true,
+      visitedDirs
+    );
     if (chapters.length > 0) {
       volumes.push({ name: item.name, relPath: volRel, chapters });
     }

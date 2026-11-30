@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { NovelBridgeApi } from "../../preload/index";
 import type {
   AutoOutlineItem,
   BoardChangedEvent,
@@ -11,6 +12,7 @@ import type {
 export interface BoardStoreState {
   bookId: string | null;
   bookRoot: string | null;
+  loadedBookRoot: string | null;
   board: BookVisualBoard | null;
   autoOutline: AutoOutlineItem[];
   loading: boolean;
@@ -64,6 +66,8 @@ export function toBookRelPath(
 }
 
 let savedTimer: ReturnType<typeof setTimeout> | null = null;
+let boardReqSeq = 0;
+let outlineReqSeq = 0;
 
 function markSavedTransient(set: (partial: Partial<BoardStoreState>) => void) {
   set({ saving: false, saveStatus: "saved", error: null });
@@ -73,9 +77,17 @@ function markSavedTransient(set: (partial: Partial<BoardStoreState>) => void) {
   }, 1800);
 }
 
+function getApi(): NovelBridgeApi | undefined {
+  if (typeof window !== "undefined") {
+    return (window as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+  }
+  return (globalThis as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+}
+
 export const useBoardStore = create<BoardStoreState>((set, get) => ({
   bookId: null,
   bookRoot: null,
+  loadedBookRoot: null,
   board: null,
   autoOutline: [],
   loading: false,
@@ -85,26 +97,44 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   error: null,
 
   loadBoard: async (bookId, bookRoot) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
-    set({ bookId, bookRoot, loading: true, error: null });
+    const seq = ++boardReqSeq;
+    set({
+      bookId,
+      bookRoot,
+      loadedBookRoot: null,
+      board: null,
+      autoOutline: [],
+      loading: true,
+      saving: false,
+      saveStatus: "idle",
+      error: null
+    });
     const res = await api.board.read({ bookId, bookRoot });
-    if (normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)) {
+    if (
+      seq !== boardReqSeq ||
+      normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)
+    ) {
       return;
     }
     if (!res.ok) {
-      set({ loading: false, error: res.error });
+      set({ loading: false, loadedBookRoot: null, error: res.error });
       return;
     }
-    set({ board: res.data, loading: false, error: null });
+    set({ board: res.data, loadedBookRoot: bookRoot, loading: false, error: null });
   },
 
   loadAutoOutline: async (bookId, bookRoot) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
+    const seq = ++outlineReqSeq;
     set({ outlineLoading: true });
     const res = await api.board.getAutoOutline({ bookId, bookRoot });
-    if (normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)) {
+    if (
+      seq !== outlineReqSeq ||
+      normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)
+    ) {
       return;
     }
     if (!res.ok) {
@@ -115,9 +145,17 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   },
 
   writeBoard: async (nextBoard) => {
-    const api = window.novelApi;
-    const { bookId, bookRoot, board: prevBoard } = get();
-    if (!api || !bookId || !bookRoot) return false;
+    const api = getApi();
+    const { bookId, bookRoot, loadedBookRoot, board: prevBoard } = get();
+    if (
+      !api ||
+      !bookId ||
+      !bookRoot ||
+      !prevBoard ||
+      normalizePathCompare(loadedBookRoot) !== normalizePathCompare(bookRoot)
+    ) {
+      return false;
+    }
 
     const optimistic: BookVisualBoard = {
       ...nextBoard,
@@ -127,6 +165,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     set({ board: optimistic, saving: true, saveStatus: "saving", error: null });
 
     const res = await api.board.write({ bookId, bookRoot, board: optimistic });
+    if (normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)) {
+      return false;
+    }
     if (!res.ok) {
       set({
         board: prevBoard,
@@ -136,17 +177,26 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       });
       return false;
     }
-    set({ board: res.data });
+    set({ board: res.data, loadedBookRoot: bookRoot });
     markSavedTransient(set);
     return true;
   },
 
   patchBoard: async (ops, optimisticUpdater) => {
-    const api = window.novelApi;
-    const { bookId, bookRoot, board: prevBoard } = get();
-    if (!api || !bookId || !bookRoot || ops.length === 0) return false;
+    const api = getApi();
+    const { bookId, bookRoot, loadedBookRoot, board: prevBoard } = get();
+    if (
+      !api ||
+      !bookId ||
+      !bookRoot ||
+      !prevBoard ||
+      normalizePathCompare(loadedBookRoot) !== normalizePathCompare(bookRoot) ||
+      ops.length === 0
+    ) {
+      return false;
+    }
 
-    if (prevBoard && optimisticUpdater) {
+    if (optimisticUpdater) {
       const next = optimisticUpdater(prevBoard);
       set({
         board: { ...next, updatedAt: new Date().toISOString() },
@@ -159,6 +209,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     }
 
     const res = await api.board.patch({ bookId, bookRoot, ops });
+    if (normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)) {
+      return false;
+    }
     if (!res.ok) {
       set({
         board: prevBoard,
@@ -168,7 +221,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       });
       return false;
     }
-    set({ board: res.data });
+    set({ board: res.data, loadedBookRoot: bookRoot });
     markSavedTransient(set);
     return true;
   },
@@ -177,11 +230,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     const currentRoot = normalizePathCompare(get().bookRoot);
     const eventRoot = normalizePathCompare(event.bookRoot);
     if (!currentRoot || currentRoot !== eventRoot) return;
-    set({ board: event.board, error: null });
+    set({ board: event.board, loadedBookRoot: event.bookRoot, error: null });
   },
 
   initBoardSubscription: () => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return () => {};
     return api.onBoardChanged((event) => {
       get().applyRemoteBoardChanged(event);
@@ -189,9 +242,12 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   },
 
   clearBoard: () => {
+    boardReqSeq++;
+    outlineReqSeq++;
     set({
       bookId: null,
       bookRoot: null,
+      loadedBookRoot: null,
       board: null,
       autoOutline: [],
       loading: false,

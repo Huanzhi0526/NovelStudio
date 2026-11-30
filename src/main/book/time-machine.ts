@@ -11,6 +11,7 @@ import type {
   TimeMachineTrigger
 } from "../../shared/types";
 import {
+  assertNoSymlinkInChain,
   assertSafePathInput,
   atomicWriteInsideRoot,
   isStrictlyInside,
@@ -57,11 +58,7 @@ function resolveRealBookRoot(bookRoot: string): string {
   return realpathSync(resolved);
 }
 
-/**
- * Normalizes a workspace-relative or book-relative manuscript path into
- * `正文/.../*.md`. Returns null if the file is not under `正文/`.
- */
-export function normalizeManuscriptRelPath(
+function normalizeManuscriptPathOrPrefix(
   realBookRoot: string,
   rawRelPath: string
 ): string | null {
@@ -71,7 +68,6 @@ export function normalizeManuscriptRelPath(
   const parts = rawRelPath
     .replace(/\\/g, "/")
     .split("/")
-    .map((p) => p.trim())
     .filter(Boolean);
   if (parts.includes("..") || parts.includes(".") || parts.some((p) => p.startsWith("."))) {
     return null;
@@ -85,8 +81,19 @@ export function normalizeManuscriptRelPath(
   }
 
   if (!bookRelParts || bookRelParts.length < 2) return null;
-  const normalized = bookRelParts.join("/");
-  if (!normalized.toLowerCase().endsWith(".md")) return null;
+  return bookRelParts.join("/");
+}
+
+/**
+ * Normalizes a workspace-relative or book-relative manuscript path into
+ * `正文/.../*.md`. Preserves original segment whitespace. Returns null if not under `正文/`.
+ */
+export function normalizeManuscriptRelPath(
+  realBookRoot: string,
+  rawRelPath: string
+): string | null {
+  const normalized = normalizeManuscriptPathOrPrefix(realBookRoot, rawRelPath);
+  if (!normalized || !normalized.toLowerCase().endsWith(".md")) return null;
   return normalized;
 }
 
@@ -250,10 +257,51 @@ export class BookTimeMachineService {
     };
   }
 
+  migratePathPrefix(bookRoot: string, oldRelPath: string, newRelPath: string): number {
+    const realBook = resolveRealBookRoot(bookRoot);
+    const oldNorm = normalizeManuscriptPathOrPrefix(realBook, oldRelPath);
+    const newNorm = normalizeManuscriptPathOrPrefix(realBook, newRelPath);
+    if (!oldNorm || !newNorm || oldNorm === newNorm) return 0;
+
+    const db = this.getDbForBook(realBook);
+    const prefixSlash = `${oldNorm}/`;
+
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const rows = db
+        .prepare(
+          `SELECT id, rel_path FROM snapshots
+           WHERE rel_path = ? OR substr(rel_path, 1, ?) = ?`
+        )
+        .all(oldNorm, prefixSlash.length, prefixSlash) as Array<{
+        id: string;
+        rel_path: string;
+      }>;
+
+      if (rows.length === 0) {
+        db.exec("COMMIT");
+        return 0;
+      }
+
+      const updateStmt = db.prepare("UPDATE snapshots SET rel_path = ? WHERE id = ?");
+      for (const row of rows) {
+        const nextRel =
+          row.rel_path === oldNorm ? newNorm : `${newNorm}${row.rel_path.slice(oldNorm.length)}`;
+        updateStmt.run(nextRel, row.id);
+      }
+
+      db.exec("COMMIT");
+      return rows.length;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
   restoreSnapshot(
     bookRoot: string,
     snapshotId: string,
-    targetAbsPath?: string
+    optionsOrTargetAbs?: string | { targetAbsPath?: string; currentEditorContent?: string }
   ): TimeMachineRestoreResult {
     const realBook = resolveRealBookRoot(bookRoot);
     const targetSnap = this.getSnapshot(realBook, snapshotId);
@@ -261,14 +309,25 @@ export class BookTimeMachineService {
       throw new SandboxError("SNAPSHOT_NOT_FOUND", "找不到指定的时光机历史快照");
     }
 
+    const opts =
+      typeof optionsOrTargetAbs === "string"
+        ? { targetAbsPath: optionsOrTargetAbs }
+        : (optionsOrTargetAbs ?? {});
+
     const expectedAbs = resolve(realBook, ...targetSnap.relPath.split("/"));
-    const resolvedTarget = targetAbsPath ? resolve(targetAbsPath) : expectedAbs;
-    const manuscriptDir = resolve(realBook, MANUSCRIPT_DIR_NAME);
+    const resolvedTarget = opts.targetAbsPath ? resolve(opts.targetAbsPath) : expectedAbs;
+    const manuscriptCandidate = resolve(realBook, MANUSCRIPT_DIR_NAME);
+    assertNoSymlinkInChain(realBook, manuscriptCandidate);
+    const manuscriptDir = existsSync(manuscriptCandidate)
+      ? realpathSync(manuscriptCandidate)
+      : manuscriptCandidate;
 
     if (!isStrictlyInside(manuscriptDir, resolvedTarget)) {
       throw new SandboxError("PATH_TRAVERSAL", "时光机仅允许恢复 正文/ 目录内的章节文件");
     }
+    assertNoSymlinkInChain(manuscriptDir, resolvedTarget);
 
+    let diskContent: string | null = null;
     let backupSnapshot: TimeMachineSnapshotMeta | null = null;
     if (existsSync(resolvedTarget)) {
       const lst = lstatSync(resolvedTarget);
@@ -280,14 +339,26 @@ export class BookTimeMachineService {
         throw new SandboxError("PATH_TRAVERSAL", "恢复目标真实路径越界 正文/ 目录");
       }
       if (lst.isFile()) {
-        const currentDisk = readFileSync(realTarget, "utf8");
+        diskContent = readFileSync(realTarget, "utf8");
         backupSnapshot = this.recordSnapshot({
           bookRoot: realBook,
           relPath: targetSnap.relPath,
-          content: currentDisk,
+          content: diskContent,
           trigger: "before_restore"
         });
       }
+    }
+
+    if (
+      typeof opts.currentEditorContent === "string" &&
+      (diskContent === null || opts.currentEditorContent !== diskContent)
+    ) {
+      backupSnapshot = this.recordSnapshot({
+        bookRoot: realBook,
+        relPath: targetSnap.relPath,
+        content: opts.currentEditorContent,
+        trigger: "before_restore"
+      });
     }
 
     atomicWriteInsideRoot(realBook, resolvedTarget, targetSnap.content);
@@ -296,7 +367,8 @@ export class BookTimeMachineService {
       snapshot: targetSnap,
       backupSnapshot,
       restoredContent: targetSnap.content,
-      relPath: targetSnap.relPath
+      relPath: targetSnap.relPath,
+      contentHash: targetSnap.contentHash
     };
   }
 }

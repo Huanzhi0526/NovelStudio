@@ -40,6 +40,7 @@ export class AcpClient {
   private readonly requestTimeoutMs: number;
 
   private child: ChildProcessWithoutNullStreams | null = null;
+  private childExited = false;
   private seq = 0;
   private pending = new Map<number, PendingRpc>();
   private closed = false;
@@ -57,7 +58,7 @@ export class AcpClient {
   }
 
   get isRunning(): boolean {
-    return Boolean(this.child && !this.child.killed && !this.closed);
+    return Boolean(this.child && !this.childExited && !this.closed);
   }
 
   get capabilities(): Record<string, unknown> {
@@ -210,9 +211,10 @@ export class AcpClient {
 
     this.rejectAllPending(new AcpClientError("ACP_CLOSED", "ACP 会话已关闭"));
 
-    if (!child) return;
+    if (!child || this.childExited) return;
     await new Promise<void>((resolve) => {
       let settled = false;
+      let exited = false;
       const done = () => {
         if (settled) return;
         settled = true;
@@ -220,7 +222,7 @@ export class AcpClient {
       };
       const forceTimer = setTimeout(() => {
         try {
-          if (!child.killed) child.kill("SIGKILL");
+          if (!exited) child.kill("SIGKILL");
         } catch {
           // ignore
         }
@@ -229,6 +231,8 @@ export class AcpClient {
       forceTimer.unref?.();
 
       child.once("exit", () => {
+        exited = true;
+        this.childExited = true;
         clearTimeout(forceTimer);
         done();
       });
@@ -239,7 +243,7 @@ export class AcpClient {
         // ignore
       }
       try {
-        if (!child.killed) child.kill("SIGTERM");
+        if (!exited) child.kill("SIGTERM");
       } catch {
         clearTimeout(forceTimer);
         done();
@@ -259,7 +263,7 @@ export class AcpClient {
   }
 
   private ensureSpawned(): void {
-    if (this.child && !this.child.killed) return;
+    if (this.child && !this.childExited) return;
     mkdirSync(this.options.cwd, { recursive: true });
     const env = buildAcpChildEnv(process.env, this.options.env);
     const child = this.spawnImpl(this.options.command, this.options.args, {
@@ -269,6 +273,7 @@ export class AcpClient {
       stdio: ["pipe", "pipe", "pipe"]
     });
     this.child = child;
+    this.childExited = false;
     this.stdoutBuffer = "";
     this.stderrTail = "";
 
@@ -287,6 +292,7 @@ export class AcpClient {
     });
 
     const handleExit = (reason: string) => {
+      this.childExited = true;
       if (this.child !== child) return;
       this.child = null;
       this.rejectAllPending(

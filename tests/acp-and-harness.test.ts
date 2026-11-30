@@ -195,5 +195,74 @@ rl.on("line", (line) => {
     expect(isolated.envVars.OPENCODE_CONFIG_DIR).toBe(isolated.configDir);
     expect(isolated.envVars.NOVEL_STUDIO_PROVIDER_KEY).toBe("sk-super-secret-plaintext");
     expect(isolated.envVars.NOVEL_STUDIO_MCP_TOKEN).toBe("secret-mcp-token");
+
+    // C1: chat mode locks down built-in write/exec/network tools and allows MCP + skills
+    const skillsDir = join(dir, "session-skills");
+    const chatIsolated = registry.writeIsolatedOpencodeConfig({
+      providerId: "deepseek",
+      protocol: "openai",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      hasApiKey: true,
+      apiKey: "sk-chat",
+      mcpUrl: "http://127.0.0.1:45678",
+      mcpToken: "tok",
+      mode: "chat",
+      readOnlySkillsDir: skillsDir
+    });
+    const chatCfg = JSON.parse(readFileSync(chatIsolated.configPath, "utf8")) as {
+      permission: Record<string, unknown>;
+      mcp?: Record<string, unknown>;
+    };
+    expect(chatCfg.permission["*"]).toBe("deny");
+    expect(chatCfg.permission.edit).toBe("deny");
+    expect(chatCfg.permission.write).toBe("deny");
+    expect(chatCfg.permission.bash).toBe("deny");
+    expect(chatCfg.permission["novel-studio_*"]).toBe("allow");
+    expect(chatCfg.permission.skill).toBe("allow");
+    const readPerm = chatCfg.permission.read as Record<string, string>;
+    expect(readPerm["*"]).toBe("deny");
+    expect(Object.values(readPerm)).toContain("allow");
+
+    // C1: expansion mode locks all permissions ("*": "deny") and registers no MCP
+    const expIsolated = registry.writeIsolatedOpencodeConfig({
+      providerId: "deepseek",
+      protocol: "openai",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      hasApiKey: true,
+      apiKey: "sk-exp",
+      mcpUrl: "http://127.0.0.1:45678",
+      mcpToken: "tok",
+      mode: "expansion"
+    });
+    const expCfg = JSON.parse(readFileSync(expIsolated.configPath, "utf8")) as {
+      permission: Record<string, unknown>;
+      mcp?: Record<string, unknown>;
+    };
+    expect(expCfg.permission).toEqual({ "*": "deny" });
+    expect(expCfg.mcp).toBeUndefined();
+
+    // C1: auto resolves to direct when key configured, and NEVER auto-selects 3rd-party CLI
+    expect(registry.resolveHarness("auto", true)).toBe("direct");
+    expect(registry.resolveHarness("auto", false)).toBe("opencode-bundled");
+    expect(registry.resolveFirstAvailableAcpHarness()).toBe("opencode-bundled");
+
+    const thirdPartyOnlyDir = makeTempDir("ns-m3-3p-only-");
+    const tpBinDir = join(thirdPartyOnlyDir, "bin");
+    mkdirSync(tpBinDir, { recursive: true });
+    makeExec(tpBinDir, "claude");
+    makeExec(tpBinDir, "codex");
+    makeExec(tpBinDir, "gemini");
+    makeExec(tpBinDir, "agy");
+    const tpRegistry = new HarnessRegistry({
+      userDataDir: join(thirdPartyOnlyDir, "ud"),
+      bundledBinDir: join(thirdPartyOnlyDir, "empty-bundled"),
+      env: { PATH: tpBinDir, HOME: thirdPartyOnlyDir }
+    });
+    expect(tpRegistry.resolveHarness("auto", false)).toBe("direct");
+    expect(tpRegistry.resolveFirstAvailableAcpHarness()).toBeNull();
+    // Explicit manual selection of third-party CLI remains allowed
+    expect(tpRegistry.resolveHarness("claude", false)).toBe("claude");
   });
 });

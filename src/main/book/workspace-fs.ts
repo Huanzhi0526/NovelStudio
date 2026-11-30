@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -9,7 +10,7 @@ import {
   rmSync,
   statSync
 } from "node:fs";
-import { basename, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import type {
   FileTreeNode,
   ReadWorkspaceFileResult,
@@ -256,8 +257,12 @@ export function buildWorkspaceSnapshot(workspaceRoot: string): WorkspaceSnapshot
   };
 }
 
+export function computeContentHash(content: string): string {
+  return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
 export function readWorkspaceFile(workspaceRoot: string, relPath: string): ReadWorkspaceFileResult {
-  const { normalizedRel, parts, targetAbs } = resolveWorkspaceTarget(workspaceRoot, relPath);
+  const { realRoot, normalizedRel, parts, targetAbs } = resolveWorkspaceTarget(workspaceRoot, relPath);
   const ext = assertAllowedExtension(parts[parts.length - 1]);
   if (!existsSync(targetAbs) || !statSync(targetAbs).isFile()) {
     throw new SandboxError("FILE_NOT_FOUND", `找不到工作区文件: ${normalizedRel}`);
@@ -272,6 +277,8 @@ export function readWorkspaceFile(workspaceRoot: string, relPath: string): ReadW
     name: parts[parts.length - 1],
     extension: ext,
     content,
+    contentHash: computeContentHash(content),
+    workspaceRoot: realRoot,
     mtimeMs: st.mtimeMs,
     size: st.size
   };
@@ -284,20 +291,32 @@ export function readWorkspaceFile(workspaceRoot: string, relPath: string): ReadW
 export function writeWorkspaceFile(
   workspaceRoot: string,
   relPath: string,
-  content: string
+  content: string,
+  options?: { expectedHash?: string }
 ): WriteWorkspaceFileResult {
   const { realRoot, normalizedRel, parts, targetAbs } = resolveWorkspaceTarget(workspaceRoot, relPath);
   assertAllowedExtension(parts[parts.length - 1]);
   if (typeof content !== "string" || content.includes("\0")) {
     throw new SandboxError("INVALID_CONTENT", "文件内容无效或包含空字节");
   }
-  if (existsSync(targetAbs) && !statSync(targetAbs).isFile()) {
+  const existsOnDisk = existsSync(targetAbs);
+  if (existsOnDisk && !statSync(targetAbs).isFile()) {
     throw new SandboxError("NOT_A_FILE", `目标路径不是文件: ${normalizedRel}`);
+  }
+  if (typeof options?.expectedHash === "string") {
+    if (!existsOnDisk) {
+      throw new SandboxError("CONFLICT", "CONFLICT: 文件已在其他窗口或外部被删除或移动，请刷新后再保存");
+    }
+    const diskContent = readFileSync(realpathSync(targetAbs), "utf8");
+    if (computeContentHash(diskContent) !== options.expectedHash) {
+      throw new SandboxError("CONFLICT", "CONFLICT: 文件已在其他窗口或外部被修改，请刷新后再保存");
+    }
   }
   atomicWriteInsideRoot(realRoot, targetAbs, content);
   const st = statSync(targetAbs);
   return {
     relPath: normalizedRel,
+    contentHash: computeContentHash(content),
     mtimeMs: st.mtimeMs,
     size: st.size
   };
@@ -381,15 +400,38 @@ export function renameWorkspaceEntry(
 
   const newAbs = resolve(realRoot, ...newParts);
   assertExistingAncestorsInside(realRoot, newAbs);
-  if (existsSync(newAbs)) {
-    throw new SandboxError("TARGET_EXISTS", `目标名称已存在: ${newRelPath}`);
-  }
 
   const mode = detectWorkspaceMode(realRoot);
   const oldName = parts[parts.length - 1];
   const owner = resolveOwningBook(realRoot, mode, parts);
 
-  renameSync(targetAbs, newAbs);
+  if (existsSync(newAbs)) {
+    const srcStat = lstatSync(targetAbs);
+    const dstStat = lstatSync(newAbs);
+    const samePhysicalEntry =
+      srcStat.dev === dstStat.dev &&
+      srcStat.ino !== 0 &&
+      srcStat.ino === dstStat.ino &&
+      dirname(targetAbs) === dirname(newAbs) &&
+      oldName.toLowerCase() === cleanNewName.toLowerCase();
+    if (!samePhysicalEntry) {
+      throw new SandboxError("TARGET_EXISTS", `目标名称已存在: ${newRelPath}`);
+    }
+    const tmpAbs = join(dirname(targetAbs), `.__ns_case_${randomUUID()}.tmp`);
+    renameSync(targetAbs, tmpAbs);
+    try {
+      renameSync(tmpAbs, newAbs);
+    } catch (err) {
+      try {
+        renameSync(tmpAbs, targetAbs);
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
+  } else {
+    renameSync(targetAbs, newAbs);
+  }
   const realRenamed = realpathSync(newAbs);
   if (!isStrictlyInside(realRoot, realRenamed)) {
     throw new SandboxError("PATH_TRAVERSAL", "重命名后路径越界");

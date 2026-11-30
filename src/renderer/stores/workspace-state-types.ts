@@ -17,6 +17,7 @@ export interface OpenFileBuffer {
   extension: string;
   content: string;
   savedContent: string;
+  contentHash?: string;
   dirty: boolean;
   loading: boolean;
   saving: boolean;
@@ -99,9 +100,10 @@ export interface WorkspaceState {
   syncActiveBookFromFile(relPath: string): void;
 
   openFile(relPath: string, forceReload?: boolean): Promise<boolean>;
+  syncExternalFileChange(relPath: string): Promise<void>;
   setActiveRelPath(relPath: string | null): void;
   updateFileContent(relPath: string, content: string): void;
-  syncRestoredFileContent(relPath: string, content: string): void;
+  syncRestoredFileContent(relPath: string, content: string, contentHash?: string): void;
   saveFile(relPath: string): Promise<boolean>;
   closeFileBuffer(relPath: string): void;
   handleWorkspaceChanged(events: WorkspaceChangeEvent[]): Promise<void>;

@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -42,6 +43,7 @@ import {
   validateOrderConfig
 } from "./book-config-schema";
 import {
+  assertNoSymlinkInChain,
   assertSafePathInput,
   atomicWriteInsideRoot,
   formatLocalTimestamp,
@@ -50,6 +52,7 @@ import {
   parseJsonConfigFile,
   parseLogEntries,
   resolveBookConfigFile,
+  resolveCanonicalBookRelPath,
   SandboxError,
   walkMarkdownFiles,
   writeBookConfigJson
@@ -200,7 +203,11 @@ export class VaultBookAdapter {
     }));
     const chapters: ChapterEntry[] = [];
     const manuscriptDir = join(this.bookRoot, MANUSCRIPT_DIR_NAME);
-    if (existsSync(manuscriptDir) && statSync(manuscriptDir).isDirectory()) {
+    if (
+      existsSync(manuscriptDir) &&
+      !lstatSync(manuscriptDir).isSymbolicLink() &&
+      statSync(manuscriptDir).isDirectory()
+    ) {
       const realDir = realpathSync(manuscriptDir);
       if (isStrictlyInside(this.bookRoot, realDir)) {
         walkMarkdownFiles(this.bookRoot, realDir, MANUSCRIPT_DIR_NAME, EMPTY_SKIP_SET, (_real, relPosix, name) => {
@@ -232,10 +239,14 @@ export class VaultBookAdapter {
     }
 
     const candidate = resolve(this.bookRoot, ...parts);
-    if (!existsSync(candidate) || !statSync(candidate).isFile()) {
+    const { canonicalAbs } = resolveCanonicalBookRelPath(this.bookRoot, candidate, {
+      allowManuscript: false,
+      allowConfigJson: false
+    });
+    if (!existsSync(canonicalAbs) || !statSync(canonicalAbs).isFile()) {
       throw new SandboxError("FILE_NOT_FOUND", `找不到指定的设定文档: ${docId}`);
     }
-    const realTarget = realpathSync(candidate);
+    const realTarget = realpathSync(canonicalAbs);
     if (!isStrictlyInside(this.bookRoot, realTarget)) {
       throw new SandboxError("PATH_TRAVERSAL", "设定文档路径越界");
     }
@@ -287,6 +298,10 @@ export class VaultBookAdapter {
     }
 
     const candidate = resolve(this.bookRoot, ...parts);
+    resolveCanonicalBookRelPath(this.bookRoot, candidate, {
+      allowManuscript: isChapter,
+      allowConfigJson: false
+    });
     if (!existsSync(candidate)) {
       if (isAgents) {
         const tpl = this.readMemory();
@@ -409,6 +424,31 @@ export class VaultBookAdapter {
     return { relPath: normalizedRel, existedBefore: true, beforeContent, afterContent, ...this.computeLineDiff(beforeContent, afterContent) };
   }
 
+  readCurrentFileForConflictCheck(relPath: string): { exists: boolean; content: string | null } {
+    assertSafePathInput(relPath, "检查文件");
+    if (relPath.split(/[\\/]+/).filter(Boolean).join("/") === BOARD_REL_PATH) {
+      const targetAbs = resolveBookConfigFile(this.bookRoot, BOARD_CONFIG_FILENAME);
+      resolveCanonicalBookRelPath(this.bookRoot, targetAbs, {
+        allowManuscript: false,
+        allowConfigJson: true
+      });
+      if (!existsSync(targetAbs)) return { exists: false, content: null };
+      if (!statSync(targetAbs).isFile()) {
+        throw new SandboxError("NOT_A_FILE", `目标路径不是文件: ${BOARD_REL_PATH}`);
+      }
+      return { exists: true, content: readFileSync(realpathSync(targetAbs), "utf8") };
+    }
+
+    const { normalizedRel, targetAbs } = this.resolveWritableTarget(relPath);
+    if (!existsSync(targetAbs)) {
+      return { exists: false, content: null };
+    }
+    if (!statSync(targetAbs).isFile()) {
+      throw new SandboxError("NOT_A_FILE", `目标路径不是文件: ${normalizedRel}`);
+    }
+    return { exists: true, content: readFileSync(realpathSync(targetAbs), "utf8") };
+  }
+
   restoreSnapshot(input: RestoreSnapshotInput): { relPath: string; restored: boolean; existedBefore: boolean } {
     assertSafePathInput(input.relPath, "快照路径");
     if (input.relPath.split(/[\\/]+/).filter(Boolean).join("/") === BOARD_REL_PATH) {
@@ -417,12 +457,24 @@ export class VaultBookAdapter {
 
     const { normalizedRel, targetAbs } = this.resolveWritableTarget(input.relPath);
     if (!input.existedBefore) {
-      if (existsSync(targetAbs)) {
+      try {
+        const lst = lstatSync(targetAbs);
+        if (lst.isSymbolicLink()) {
+          throw new SandboxError("SYMLINK_FORBIDDEN", "禁止删除符号链接目标");
+        }
+        if (lst.isDirectory()) {
+          throw new SandboxError("NOT_A_FILE", `目标路径不是文件: ${normalizedRel}`);
+        }
         const realTarget = realpathSync(targetAbs);
         if (!isStrictlyInside(this.bookRoot, realTarget)) {
           throw new SandboxError("PATH_TRAVERSAL", "目标文件路径越界");
         }
         rmSync(targetAbs, { force: true });
+      } catch (err) {
+        if (err instanceof SandboxError) throw err;
+        if (!(err && typeof err === "object" && "code" in err && err.code === "ENOENT")) {
+          throw err;
+        }
       }
       return { relPath: normalizedRel, restored: true, existedBefore: false };
     }
@@ -436,6 +488,7 @@ export class VaultBookAdapter {
   }
 
   readMemory(): string {
+    assertNoSymlinkInChain(this.bookRoot, this.agentsMdPath);
     if (!existsSync(this.agentsMdPath)) return DEFAULT_MEMORY_TEMPLATE;
     const realTarget = realpathSync(this.agentsMdPath);
     if (!isStrictlyInside(this.bookRoot, realTarget)) {
@@ -448,6 +501,10 @@ export class VaultBookAdapter {
     if (typeof text !== "string" || !text.trim() || text.length > MAX_MEMORY_CHARS || text.includes("\0")) {
       throw new SandboxError("INVALID_CONTENT", "记忆内容无效或超过60000字");
     }
+    resolveCanonicalBookRelPath(this.bookRoot, this.agentsMdPath, {
+      allowManuscript: false,
+      allowConfigJson: false
+    });
     atomicWriteInsideRoot(this.bookRoot, this.agentsMdPath, text);
     return this.agentsMdPath;
   }
@@ -459,6 +516,7 @@ export class VaultBookAdapter {
     entries: LogEntryItem[];
     totalEntries: number;
   } {
+    assertNoSymlinkInChain(this.bookRoot, this.logMdPath);
     if (!existsSync(this.logMdPath)) {
       return { path: CREATION_LOG_FILENAME, existed: false, text: DEFAULT_LOG_TEMPLATE, entries: [], totalEntries: 0 };
     }
@@ -556,13 +614,26 @@ export class VaultBookAdapter {
 
   private restoreBoardSnapshot(input: RestoreSnapshotInput): { relPath: string; restored: boolean; existedBefore: boolean } {
     const targetAbs = resolveBookConfigFile(this.bookRoot, BOARD_CONFIG_FILENAME);
+    resolveCanonicalBookRelPath(this.bookRoot, targetAbs, {
+      allowManuscript: false,
+      allowConfigJson: true
+    });
     if (!input.existedBefore) {
-      if (existsSync(targetAbs)) {
+      try {
+        const lst = lstatSync(targetAbs);
+        if (lst.isSymbolicLink()) {
+          throw new SandboxError("SYMLINK_FORBIDDEN", "禁止删除符号链接目标");
+        }
         const realTarget = realpathSync(targetAbs);
         if (!isStrictlyInside(this.bookRoot, realTarget)) {
           throw new SandboxError("PATH_TRAVERSAL", "board.json 路径越界");
         }
         rmSync(targetAbs, { force: true });
+      } catch (err) {
+        if (err instanceof SandboxError) throw err;
+        if (!(err && typeof err === "object" && "code" in err && err.code === "ENOENT")) {
+          throw err;
+        }
       }
       return { relPath: BOARD_REL_PATH, restored: true, existedBefore: false };
     }
@@ -582,6 +653,27 @@ export class VaultBookAdapter {
     return { relPath: BOARD_REL_PATH, restored: true, existedBefore: true };
   }
 
+  resolveBookPath(
+    relPath: string,
+    options: { allowManuscript?: boolean; allowConfigJson?: boolean } = {}
+  ): { normalizedRel: string; targetAbs: string; canonicalRel: string } {
+    assertSafePathInput(relPath, "作品文件");
+    if (isAbsolute(relPath)) {
+      throw new SandboxError("INVALID_PATH", "文件路径必须为相对路径");
+    }
+    const parts = relPath.split(/[\\/]+/).filter(Boolean);
+    if (parts.length === 0) {
+      throw new SandboxError("INVALID_PATH", "文件路径为空");
+    }
+    const candidateAbs = resolve(this.bookRoot, ...parts);
+    const { canonicalAbs, canonicalRel } = resolveCanonicalBookRelPath(this.bookRoot, candidateAbs, options);
+    return {
+      normalizedRel: parts.join("/"),
+      targetAbs: canonicalAbs,
+      canonicalRel
+    };
+  }
+
   private resolveWritableTarget(relPath: string): { normalizedRel: string; targetAbs: string } {
     assertSafePathInput(relPath, "写入文件");
     if (isAbsolute(relPath)) {
@@ -591,7 +683,7 @@ export class VaultBookAdapter {
     if (parts.length === 0) {
       throw new SandboxError("INVALID_PATH", "写入文件路径为空");
     }
-    if (parts.includes(MANUSCRIPT_DIR_NAME)) {
+    if (parts.some((p) => p.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase())) {
       throw new SandboxError(
         "FORBIDDEN_MANUSCRIPT_WRITE",
         "禁止写入正文目录（正文/ 严格只读，请由作者在编辑器中亲自撰写修改）"
@@ -610,6 +702,18 @@ export class VaultBookAdapter {
       throw new SandboxError("FORBIDDEN_WRITE_PATH", "仅允许写入设定/人物/大纲目录、AGENTS.md 或 创作日志.md");
     }
 
-    return { normalizedRel: parts.join("/"), targetAbs: resolve(this.bookRoot, ...parts) };
+    const { targetAbs, canonicalRel } = this.resolveBookPath(parts.join("/"), {
+      allowManuscript: false,
+      allowConfigJson: false
+    });
+    const canonParts = canonicalRel.split("/").filter(Boolean);
+    const canonIsMeta =
+      canonParts.length === 1 && (canonParts[0] === AGENTS_FILENAME || canonParts[0] === CREATION_LOG_FILENAME);
+    const canonIsMaterial = canonParts.length >= 2 && this.materialFolders.has(canonParts[0]);
+    if (!canonIsMeta && !canonIsMaterial) {
+      throw new SandboxError("FORBIDDEN_WRITE_PATH", "规范化后路径不在允许写入的设定或记忆范围内");
+    }
+
+    return { normalizedRel: canonicalRel, targetAbs };
   }
 }

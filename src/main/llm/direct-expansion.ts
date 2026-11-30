@@ -189,7 +189,7 @@ export class DirectExpansionEngine {
       }
       throw new ExpansionContractError(
         "EXPAND_NOT_CONFIGURED",
-        "尚未配置 API Key，且未检测到可用的本机 ACP CLI。请先在设置中心填写任意平台 API Key。"
+        "尚未配置 API Key，且未检测到可用的受控 OpenCode ACP。请先在设置中心填写任意平台 API Key。"
       );
     }
 

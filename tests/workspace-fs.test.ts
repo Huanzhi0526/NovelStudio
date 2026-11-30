@@ -235,4 +235,32 @@ describe("workspace-fs", () => {
     const tree = buildWorkspaceTree(vaultDir);
     expect(findNode(tree, "青萍剑/设定/逃逸链接.md")).toBeNull();
   });
+
+  it("returns contentHash and rejects stale expectedHash writes with CONFLICT (C3)", () => {
+    const readRes = readWorkspaceFile(vaultDir, "青萍剑/正文/第01章_雨夜破庙.md");
+    expect(readRes.contentHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(readRes.workspaceRoot).toBeTruthy();
+
+    const writeOk = writeWorkspaceFile(
+      vaultDir,
+      "青萍剑/正文/第01章_雨夜破庙.md",
+      "# 第一章\n\n第一次更新。",
+      { expectedHash: readRes.contentHash }
+    );
+    expect(writeOk.contentHash).not.toBe(readRes.contentHash);
+
+    try {
+      writeWorkspaceFile(
+        vaultDir,
+        "青萍剑/正文/第01章_雨夜破庙.md",
+        "# 第一章\n\n过期窗口覆盖。",
+        { expectedHash: readRes.contentHash }
+      );
+      expect.fail("should reject stale expectedHash");
+    } catch (err) {
+      expect(getErrorCode(err)).toBe("CONFLICT");
+    }
+
+    expect(readWorkspaceFile(vaultDir, "青萍剑/正文/第01章_雨夜破庙.md").content).toContain("第一次更新");
+  });
 });

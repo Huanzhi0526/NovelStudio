@@ -1,4 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
+import { lstatSync } from "node:fs";
+import { extname, resolve } from "node:path";
 import type {
   BookExportRequest,
   BookExportResult,
@@ -17,9 +19,14 @@ import type {
   TimeMachineTrigger
 } from "../../shared/types";
 import { exportBook, listExportVolumes } from "../book/book-exporter";
+import { SandboxError } from "../book/book-sandbox-fs";
 import { BookTimeMachineService } from "../book/time-machine";
 import { ReferenceShelfStore } from "../reference/shelf-store";
 import { resolveScopedBook, wrapIpc } from "./editor-ipc";
+import { assertTrustedIpcSender } from "./ipc-guard";
+
+const ALLOWED_REFERENCE_EXTS = new Set([".txt", ".epub", ".md"]);
+const MAX_REFERENCE_IMPORT_BYTES = 64 * 1024 * 1024;
 
 export interface M5IpcDeps {
   shelfStore: ReferenceShelfStore;
@@ -32,20 +39,48 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   // ---- Reference Shelf ----
   ipcMain.handle(
     "reference:listOverview",
-    (): Promise<IpcResult<ReferenceShelfOverview>> =>
-      wrapIpc(() => deps.shelfStore.listOverview())
+    (event): Promise<IpcResult<ReferenceShelfOverview>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return deps.shelfStore.listOverview();
+      })
   );
 
   ipcMain.handle(
     "reference:importFile",
-    (_event, filePath: string): Promise<IpcResult<ReferenceWorkInfo>> =>
-      wrapIpc(() => deps.shelfStore.importFile(filePath))
+    (event, filePath: string): Promise<IpcResult<ReferenceWorkInfo>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
+        if (typeof filePath !== "string" || !filePath.trim() || filePath.includes("\0")) {
+          throw new SandboxError("INVALID_PATH", "参考书文件路径无效");
+        }
+        const resolved = resolve(filePath.trim());
+        const ext = extname(resolved).toLowerCase();
+        if (!ALLOWED_REFERENCE_EXTS.has(ext)) {
+          throw new SandboxError("INVALID_EXTENSION", "仅支持导入 .txt / .epub / .md 参考书籍");
+        }
+        const lst = lstatSync(resolved);
+        if (lst.isSymbolicLink() || !lst.isFile()) {
+          throw new SandboxError("INVALID_PATH", "仅支持导入常规本地文件（禁止符号链接）");
+        }
+        if (lst.size > MAX_REFERENCE_IMPORT_BYTES) {
+          throw new SandboxError("FILE_TOO_LARGE", "参考书文件大小超过 64MB 上限");
+        }
+        return deps.shelfStore.importFile(resolved);
+      })
   );
 
   ipcMain.handle(
     "reference:importDialog",
-    (): Promise<IpcResult<ReferenceImportDialogResult>> =>
+    (event): Promise<IpcResult<ReferenceImportDialogResult>> =>
       wrapIpc(async () => {
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const parent = deps.getMainWindow();
         const opts: Electron.OpenDialogOptions = {
           title: "导入本地参考书籍（TXT / EPUB / Markdown）",
@@ -72,8 +107,9 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
 
   ipcMain.handle(
     "reference:deleteWork",
-    (_event, workId: string): Promise<IpcResult<ReferenceShelfOverview>> =>
+    (event, workId: string): Promise<IpcResult<ReferenceShelfOverview>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         deps.shelfStore.deleteWork(workId);
         return deps.shelfStore.listOverview();
       })
@@ -82,7 +118,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   ipcMain.handle(
     "reference:search",
     (
-      _event,
+      event,
       payload: {
         query: string;
         mode?: string;
@@ -91,13 +127,16 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
         limit?: number;
       }
     ): Promise<IpcResult<ReferenceSearchResult>> =>
-      wrapIpc(() => deps.shelfStore.search(payload))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return deps.shelfStore.search(payload);
+      })
   );
 
   ipcMain.handle(
     "reference:readRange",
     (
-      _event,
+      event,
       payload: {
         workId?: string;
         volumeId: string;
@@ -109,19 +148,35 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
         afterCount?: number;
       }
     ): Promise<IpcResult<ReferenceReadRangeResult>> =>
-      wrapIpc(() => deps.shelfStore.readRange(payload))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return deps.shelfStore.readRange(payload);
+      })
   );
 
   ipcMain.handle(
     "reference:setExternalDb",
-    (_event, dbPath: string | null): Promise<IpcResult<ReferenceShelfOverview>> =>
-      wrapIpc(() => deps.shelfStore.setExternalDbPath(dbPath))
+    (event, dbPath: string | null): Promise<IpcResult<ReferenceShelfOverview>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        if (dbPath !== null) {
+          throw new SandboxError(
+            "FORBIDDEN_DIRECT_PATH",
+            "禁止直接传入外部数据库路径，请通过系统文件选择对话框挂载"
+          );
+        }
+        return deps.shelfStore.setExternalDbPath(null);
+      })
   );
 
   ipcMain.handle(
     "reference:pickExternalDb",
-    (): Promise<IpcResult<ReferencePickExternalDbResult>> =>
+    (event): Promise<IpcResult<ReferencePickExternalDbResult>> =>
       wrapIpc(async () => {
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const parent = deps.getMainWindow();
         const opts: Electron.OpenDialogOptions = {
           title: "挂载外部只读参考库（reference-v2.sqlite）",
@@ -143,7 +198,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   ipcMain.handle(
     "timeMachine:record",
     (
-      _event,
+      event,
       payload: {
         bookRoot?: string;
         bookId?: string;
@@ -153,6 +208,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
       }
     ): Promise<IpcResult<TimeMachineSnapshotMeta | null>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
@@ -169,10 +225,11 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   ipcMain.handle(
     "timeMachine:list",
     (
-      _event,
+      event,
       payload: { bookRoot?: string; bookId?: string; relPath: string; limit?: number }
     ): Promise<IpcResult<TimeMachineSnapshotMeta[]>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
@@ -184,10 +241,11 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   ipcMain.handle(
     "timeMachine:get",
     (
-      _event,
+      event,
       payload: { bookRoot?: string; bookId?: string; snapshotId: string }
     ): Promise<IpcResult<TimeMachineSnapshotDetail | null>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
@@ -199,15 +257,23 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   ipcMain.handle(
     "timeMachine:restore",
     (
-      _event,
-      payload: { bookRoot?: string; bookId?: string; snapshotId: string }
+      event,
+      payload: {
+        bookRoot?: string;
+        bookId?: string;
+        snapshotId: string;
+        currentEditorContent?: string;
+      }
     ): Promise<IpcResult<TimeMachineRestoreResult>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
-        return deps.timeMachine.restoreSnapshot(scoped.bookRoot, payload.snapshotId);
+        return deps.timeMachine.restoreSnapshot(scoped.bookRoot, payload.snapshotId, {
+          currentEditorContent: payload.currentEditorContent
+        });
       })
   );
 
@@ -215,10 +281,11 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   ipcMain.handle(
     "export:listVolumes",
     (
-      _event,
+      event,
       payload: { bookRoot?: string; bookId?: string }
     ): Promise<IpcResult<BookVolumeChoice[]>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         return listExportVolumes(scoped.bookRoot);
       })
@@ -226,40 +293,37 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
 
   ipcMain.handle(
     "export:run",
-    (_event, payload: BookExportRequest): Promise<IpcResult<BookExportResult>> =>
+    (event, payload: BookExportRequest): Promise<IpcResult<BookExportResult>> =>
       wrapIpc(async () => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, { bookRoot: payload.bookRoot });
-        let outputPath = payload.outputPath?.trim();
-        if (!outputPath) {
-          const ext = payload.format;
-          const filterName =
-            ext === "txt" ? "纯文本文件" : ext === "epub" ? "EPUB 电子书" : "Word 文档";
-          const safeTitle = (payload.bookTitle || "未命名作品").replace(/[\\/:*?"<>|]/g, "_");
-          const parent = deps.getMainWindow();
-          const dialogOpts: Electron.SaveDialogOptions = {
-            title: `导出《${payload.bookTitle || "未命名作品"}》为 ${ext.toUpperCase()}`,
-            defaultPath: `${safeTitle}.${ext}`,
-            filters: [{ name: filterName, extensions: [ext] }]
+        const ext = payload.format;
+        const filterName =
+          ext === "txt" ? "纯文本文件" : ext === "epub" ? "EPUB 电子书" : "Word 文档";
+        const safeTitle = (payload.bookTitle || "未命名作品").replace(/[\\/:*?"<>|]/g, "_");
+        const parent = deps.getMainWindow();
+        const dialogOpts: Electron.SaveDialogOptions = {
+          title: `导出《${payload.bookTitle || "未命名作品"}》为 ${ext.toUpperCase()}`,
+          defaultPath: `${safeTitle}.${ext}`,
+          filters: [{ name: filterName, extensions: [ext] }]
+        };
+        const picked = parent
+          ? await dialog.showSaveDialog(parent, dialogOpts)
+          : await dialog.showSaveDialog(dialogOpts);
+        if (picked.canceled || !picked.filePath) {
+          return {
+            outputPath: "",
+            format: payload.format,
+            volumeCount: 0,
+            chapterCount: 0,
+            wordCount: 0,
+            canceled: true
           };
-          const picked = parent
-            ? await dialog.showSaveDialog(parent, dialogOpts)
-            : await dialog.showSaveDialog(dialogOpts);
-          if (picked.canceled || !picked.filePath) {
-            return {
-              outputPath: "",
-              format: payload.format,
-              volumeCount: 0,
-              chapterCount: 0,
-              wordCount: 0,
-              canceled: true
-            };
-          }
-          outputPath = picked.filePath;
         }
         return exportBook({
           ...payload,
           bookRoot: scoped.bookRoot,
-          outputPath
+          outputPath: picked.filePath
         });
       })
   );

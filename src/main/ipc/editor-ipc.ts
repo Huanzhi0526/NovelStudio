@@ -25,6 +25,7 @@ import {
   ExpansionContractError,
   runExpansionGeneration
 } from "../llm/expansion-contract";
+import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface EditorIpcDeps {
   getActiveRoot: () => string | null;
@@ -103,8 +104,9 @@ export function resolveScopedBook(
 export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
   ipcMain.handle(
     "book:getIndex",
-    (_event, payload: BookScopePayload): Promise<IpcResult<BookIndexData>> =>
+    (event, payload: BookScopePayload): Promise<IpcResult<BookIndexData>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         return buildBookIndex(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
       })
@@ -112,8 +114,9 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
 
   ipcMain.handle(
     "book:getWritingStats",
-    (_event, payload: BookScopePayload): Promise<IpcResult<BookWritingStats>> =>
+    (event, payload: BookScopePayload): Promise<IpcResult<BookWritingStats>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         return getBookWritingStats({
           workspaceRoot: scoped.workspaceRoot,
@@ -126,8 +129,9 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
 
   ipcMain.handle(
     "book:getPrefs",
-    (_event, payload: BookScopePayload): Promise<IpcResult<BookPreferences>> =>
+    (event, payload: BookScopePayload): Promise<IpcResult<BookPreferences>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
@@ -140,10 +144,11 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
   ipcMain.handle(
     "book:savePrefs",
     (
-      _event,
+      event,
       payload: BookScopePayload & { prefs: BookPreferences }
     ): Promise<IpcResult<BookPreferences>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
@@ -157,7 +162,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
   ipcMain.handle(
     "book:resolveExpansionMaterials",
     (
-      _event,
+      event,
       payload: BookScopePayload & {
         prompt: string;
         before: string;
@@ -168,6 +173,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
       }
     ): Promise<IpcResult<ResolvedMaterial[]>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         return resolveBookExpansionMaterials(scoped.workspaceRoot, scoped.bookRoot, {
           prompt: payload?.prompt ?? "",
@@ -182,8 +188,9 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
 
   ipcMain.handle(
     "book:listAllMaterials",
-    (_event, payload: BookScopePayload): Promise<IpcResult<ResolvedMaterial[]>> =>
+    (event, payload: BookScopePayload): Promise<IpcResult<ResolvedMaterial[]>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         return listBookMaterialsList(scoped.workspaceRoot, scoped.bookRoot);
       })
@@ -191,13 +198,19 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
 
   ipcMain.handle(
     "expansion:generate",
-    (_event, payload: ExpansionGenerateRequest): Promise<IpcResult<ExpansionGenerateResponse>> =>
-      wrapIpc(() => runExpansionGeneration(payload, deps.broadcastExpansionChunk))
+    (event, payload: ExpansionGenerateRequest): Promise<IpcResult<ExpansionGenerateResponse>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return runExpansionGeneration(payload, deps.broadcastExpansionChunk);
+      })
   );
 
   ipcMain.handle(
     "expansion:cancel",
-    (_event, requestId: string): Promise<IpcResult<{ cancelled: boolean }>> =>
-      wrapIpc(() => cancelExpansionGeneration(requestId))
+    (event, requestId: string): Promise<IpcResult<{ cancelled: boolean }>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return cancelExpansionGeneration(requestId);
+      })
   );
 }

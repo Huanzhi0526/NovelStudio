@@ -6,6 +6,7 @@ import type {
   IpcResult
 } from "../../shared/types";
 import type { AssistantService } from "../agent/assistant-service";
+import { assertTrustedIpcSender } from "./ipc-guard";
 
 function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
   return Promise.resolve()
@@ -23,90 +24,125 @@ function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
 export function registerAssistantIpcHandlers(assistantService: AssistantService): void {
   ipcMain.handle(
     "assistant:getState",
-    (_event, scope?: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() => assistantService.getState(scope))
+    (event, scope?: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.getState(scope);
+      })
   );
 
   ipcMain.handle(
     "assistant:setBookScope",
-    (_event, scope: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() => assistantService.setBookScope(scope))
+    (event, scope: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.setBookScope(scope);
+      })
   );
 
   ipcMain.handle(
     "assistant:send",
-    (_event, payload: AssistantSendPayload): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() => assistantService.send(payload))
+    (event, payload: AssistantSendPayload): Promise<IpcResult<AssistantRuntimeState>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.send(payload);
+      })
   );
 
   ipcMain.handle(
     "assistant:stop",
-    (_event, scope?: AssistantBookScopePayload): Promise<IpcResult<{ stopped: boolean }>> =>
-      wrapIpc(() => assistantService.stop(scope))
+    (event, scope?: AssistantBookScopePayload): Promise<IpcResult<{ stopped: boolean }>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.stop(scope);
+      })
   );
 
   ipcMain.handle(
     "assistant:newThread",
     (
-      _event,
+      event,
       payload?: AssistantBookScopePayload & { title?: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() => assistantService.newThread(payload, payload?.title))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.newThread(payload, payload?.title);
+      })
   );
 
   ipcMain.handle(
     "assistant:selectThread",
     (
-      _event,
+      event,
       payload: AssistantBookScopePayload & { threadId: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() => assistantService.selectThread(payload, payload.threadId))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.selectThread(payload, payload.threadId);
+      })
   );
 
   ipcMain.handle(
     "assistant:renameThread",
     (
-      _event,
+      event,
       payload: AssistantBookScopePayload & { threadId: string; title: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() => assistantService.renameThread(payload, payload.threadId, payload.title))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.renameThread(payload, payload.threadId, payload.title);
+      })
   );
 
   ipcMain.handle(
     "assistant:deleteThread",
     (
-      _event,
+      event,
       payload: AssistantBookScopePayload & { threadId: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() => assistantService.deleteThread(payload, payload.threadId))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.deleteThread(payload, payload.threadId);
+      })
   );
 
   ipcMain.handle(
     "assistant:countLaterChanges",
     (
-      _event,
+      event,
       payload: AssistantBookScopePayload & { changeId: string }
     ): Promise<IpcResult<{ count: number }>> =>
-      wrapIpc(() => ({ count: assistantService.countLaterChanges(payload, payload.changeId) }))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return { count: assistantService.countLaterChanges(payload, payload.changeId) };
+      })
   );
 
   ipcMain.handle(
     "assistant:undoCheckpoint",
     (
-      _event,
+      event,
       payload: AssistantBookScopePayload & { changeId: string; includeLater: boolean }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
-      wrapIpc(() =>
-        assistantService.undoCheckpoint(payload, payload.changeId, Boolean(payload.includeLater))
-      )
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.undoCheckpoint(
+          payload,
+          payload.changeId,
+          Boolean(payload.includeLater)
+        );
+      })
   );
 
   ipcMain.handle(
     "assistant:respondPermission",
     (
-      _event,
+      event,
       payload: AssistantBookScopePayload & { id: string; optionId: string }
     ): Promise<IpcResult<{ ok: boolean }>> =>
-      wrapIpc(() => assistantService.respondPermission(payload, payload.id, payload.optionId))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.respondPermission(payload, payload.id, payload.optionId);
+      })
   );
 }

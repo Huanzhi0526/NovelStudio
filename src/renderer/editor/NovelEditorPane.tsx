@@ -135,9 +135,10 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     isDirty: Boolean(buffer?.dirty),
     viewRef,
     lastSyncedContentRef,
-    onApplyRestored: (restored) => {
-      if (standaloneBuffer) standaloneBuffer.onChange(restored);
-      else syncRestoredFileContent(relPath, restored);
+    onApplyRestored: (restored, contentHash) => {
+      if (standaloneBuffer?.onRestored) standaloneBuffer.onRestored(restored, contentHash);
+      else if (standaloneBuffer) standaloneBuffer.onChange(restored);
+      else syncRestoredFileContent(relPath, restored, contentHash);
     }
   });
 

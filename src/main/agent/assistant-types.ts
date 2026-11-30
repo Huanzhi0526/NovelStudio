@@ -1,4 +1,5 @@
 import type {
+  AssistantBookScopePayload,
   AssistantFileChange,
   AssistantPermissionOption,
   AssistantPermissionPrompt,
@@ -59,6 +60,9 @@ export interface AssistantServiceOptions {
   harnessRegistry: HarnessRegistry;
   skillsManager: SkillsManager;
   referenceProvider?: ReferenceProvider | null;
+  resolveAuthorizedBookScope?: (
+    scope?: AssistantBookScopePayload
+  ) => AssistantBookScopePayload | undefined;
   onEvent?: (event: AssistantStreamEvent) => void;
   onBoardChanged?: (event: BoardChangedEvent) => void;
 }

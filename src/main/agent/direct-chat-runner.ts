@@ -5,6 +5,7 @@ import {
   isValidEndpointBaseUrl,
   type ResolvedProviderConnection
 } from "../llm/provider-presets";
+import { parseAnthropicSse, parseOpenAiSse } from "../llm/sse-stream";
 import {
   executeBookMcpTool,
   getToolDisplayMeta,
@@ -39,16 +40,28 @@ interface StreamTurnResult {
   toolCalls: ParsedToolCall[];
 }
 
-function parseToolArgs(raw: string): Record<string, unknown> {
-  if (!raw || !raw.trim()) return {};
+type ToolArgsParseResult =
+  | { ok: true; args: Record<string, unknown> }
+  | { ok: false; detail: string };
+
+export function parseToolArgsStrict(raw: string): ToolArgsParseResult {
+  if (!raw || !raw.trim()) return { ok: true, args: {} };
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, detail: "工具参数必须是 JSON 对象" };
+    }
+    return { ok: true, args: parsed as Record<string, unknown> };
+  } catch (err) {
+    return { ok: false, detail: err instanceof Error ? err.message : String(err) };
   }
+}
+
+function createStreamTruncatedError(): Error {
+  return Object.assign(
+    new Error("模型流式响应在结束标记前意外截断（STREAM_TRUNCATED），已中止输出与工具执行"),
+    { code: "STREAM_TRUNCATED" }
+  );
 }
 
 async function streamOpenAiRound(
@@ -81,81 +94,35 @@ async function streamOpenAiRound(
     const detail = await response.text().catch(() => "");
     throw new Error(`模型接口请求失败（HTTP ${response.status}）${detail ? `: ${detail.slice(0, 180)}` : ""}`);
   }
-  if (!response.body) {
-    throw new Error("模型接口未返回流式响应体");
-  }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
   let text = "";
   let thought = "";
   const tcMap = new Map<number, ParsedToolCall>();
 
-  const processBlock = (block: string) => {
-    for (const line of block.split(/\r?\n/)) {
-      if (!line.startsWith("data:")) continue;
-      const raw = line.slice(5).trim();
-      if (!raw || raw === "[DONE]") continue;
-      let json: Record<string, unknown>;
-      try {
-        json = JSON.parse(raw) as Record<string, unknown>;
-      } catch {
-        continue;
-      }
-      if (json.error && typeof json.error === "object") {
-        const msg = (json.error as Record<string, unknown>).message;
-        throw new Error(typeof msg === "string" ? msg : "OpenAI 兼容接口返回错误");
-      }
-      const choices = Array.isArray(json.choices) ? json.choices : [];
-      const first = choices[0] as Record<string, unknown> | undefined;
-      const delta = first?.delta as Record<string, unknown> | undefined;
-      if (!delta) continue;
-
-      if (typeof delta.reasoning_content === "string" && delta.reasoning_content) {
-        thought += delta.reasoning_content;
-        onThought(delta.reasoning_content);
-      }
-      if (typeof delta.content === "string" && delta.content) {
-        text += delta.content;
-        onDelta(delta.content);
-      }
-      if (Array.isArray(delta.tool_calls)) {
-        for (const tc of delta.tool_calls as Array<Record<string, unknown>>) {
-          const idx = typeof tc.index === "number" ? tc.index : 0;
-          const existing = tcMap.get(idx) ?? {
-            id: typeof tc.id === "string" && tc.id ? tc.id : `call_${idx}_${randomUUID().slice(0, 8)}`,
-            name: "",
-            rawArgs: ""
-          };
-          if (typeof tc.id === "string" && tc.id) existing.id = tc.id;
-          const fn = tc.function as Record<string, unknown> | undefined;
-          if (typeof fn?.name === "string") existing.name += fn.name;
-          if (typeof fn?.arguments === "string") existing.rawArgs += fn.arguments;
-          tcMap.set(idx, existing);
-        }
-      }
+  const sseRes = await parseOpenAiSse(response, signal, {
+    onDelta: (d) => {
+      text += d;
+      onDelta(d);
+    },
+    onThought: (t) => {
+      thought += t;
+      onThought(t);
+    },
+    onToolCallDelta: (tc) => {
+      const existing = tcMap.get(tc.index) ?? {
+        id: tc.id || `call_${tc.index}_${randomUUID().slice(0, 8)}`,
+        name: "",
+        rawArgs: ""
+      };
+      if (tc.id) existing.id = tc.id;
+      if (tc.name) existing.name += tc.name;
+      if (tc.arguments) existing.rawArgs += tc.arguments;
+      tcMap.set(tc.index, existing);
     }
-  };
+  });
 
-  try {
-    while (true) {
-      signal.throwIfAborted();
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.search(/\r?\n\r?\n/)) >= 0) {
-        const block = buffer.slice(0, idx);
-        const sepLen = buffer.slice(idx).match(/^\r?\n\r?\n/)?.[0].length ?? 2;
-        buffer = buffer.slice(idx + sepLen);
-        processBlock(block);
-      }
-    }
-    buffer += decoder.decode();
-    if (buffer.trim()) processBlock(buffer);
-  } finally {
-    void reader.cancel().catch(() => {});
+  if (!sseRes.completed && !signal.aborted) {
+    throw createStreamTruncatedError();
   }
 
   return {
@@ -200,78 +167,35 @@ async function streamAnthropicRound(
     const detail = await response.text().catch(() => "");
     throw new Error(`Anthropic 接口请求失败（HTTP ${response.status}）${detail ? `: ${detail.slice(0, 180)}` : ""}`);
   }
-  if (!response.body) {
-    throw new Error("Anthropic 接口未返回流式响应体");
-  }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
   let text = "";
   let thought = "";
   const tcByIndex = new Map<number, ParsedToolCall>();
 
-  const processBlock = (block: string) => {
-    for (const line of block.split(/\r?\n/)) {
-      if (!line.startsWith("data:")) continue;
-      const raw = line.slice(5).trim();
-      if (!raw || raw === "[DONE]") continue;
-      let json: Record<string, unknown>;
-      try {
-        json = JSON.parse(raw) as Record<string, unknown>;
-      } catch {
-        continue;
-      }
-      if (json.type === "error" && json.error && typeof json.error === "object") {
-        const msg = (json.error as Record<string, unknown>).message;
-        throw new Error(typeof msg === "string" ? msg : "Anthropic 流式接口错误");
-      }
-      if (json.type === "content_block_start") {
-        const idx = typeof json.index === "number" ? json.index : 0;
-        const cb = json.content_block as Record<string, unknown> | undefined;
-        if (cb?.type === "tool_use") {
-          tcByIndex.set(idx, {
-            id: typeof cb.id === "string" ? cb.id : `tool_${idx}_${randomUUID().slice(0, 8)}`,
-            name: typeof cb.name === "string" ? cb.name : "",
-            rawArgs: ""
-          });
-        }
-      } else if (json.type === "content_block_delta") {
-        const idx = typeof json.index === "number" ? json.index : 0;
-        const d = json.delta as Record<string, unknown> | undefined;
-        if (!d) continue;
-        if (d.type === "text_delta" && typeof d.text === "string") {
-          text += d.text;
-          onDelta(d.text);
-        } else if (d.type === "thinking_delta" && typeof d.thinking === "string") {
-          thought += d.thinking;
-          onThought(d.thinking);
-        } else if (d.type === "input_json_delta" && typeof d.partial_json === "string") {
-          const tc = tcByIndex.get(idx);
-          if (tc) tc.rawArgs += d.partial_json;
-        }
-      }
+  const sseRes = await parseAnthropicSse(response, signal, {
+    onDelta: (d) => {
+      text += d;
+      onDelta(d);
+    },
+    onThought: (t) => {
+      thought += t;
+      onThought(t);
+    },
+    onToolUseStart: (idx, id, name) => {
+      tcByIndex.set(idx, {
+        id: id || `tool_${idx}_${randomUUID().slice(0, 8)}`,
+        name,
+        rawArgs: ""
+      });
+    },
+    onToolInputDelta: (idx, partialJson) => {
+      const tc = tcByIndex.get(idx);
+      if (tc) tc.rawArgs += partialJson;
     }
-  };
+  });
 
-  try {
-    while (true) {
-      signal.throwIfAborted();
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.search(/\r?\n\r?\n/)) >= 0) {
-        const block = buffer.slice(0, idx);
-        const sepLen = buffer.slice(idx).match(/^\r?\n\r?\n/)?.[0].length ?? 2;
-        buffer = buffer.slice(idx + sepLen);
-        processBlock(block);
-      }
-    }
-    buffer += decoder.decode();
-    if (buffer.trim()) processBlock(buffer);
-  } finally {
-    void reader.cancel().catch(() => {});
+  if (!sseRes.completed && !signal.aborted) {
+    throw createStreamTruncatedError();
   }
 
   return {
@@ -332,22 +256,26 @@ export async function runDirectChatTurn(opts: DirectChatTurnOptions): Promise<{
         return { text: totalText, thought: totalThought };
       }
 
+      const parsedEntries = res.toolCalls.map((tc) => ({
+        tc,
+        parsed: parseToolArgsStrict(tc.rawArgs)
+      }));
+
       const assistantContent: unknown[] = [];
       if (res.text) assistantContent.push({ type: "text", text: res.text });
-      for (const tc of res.toolCalls) {
+      for (const { tc, parsed } of parsedEntries) {
         assistantContent.push({
           type: "tool_use",
           id: tc.id,
           name: tc.name,
-          input: parseToolArgs(tc.rawArgs)
+          input: parsed.ok ? parsed.args : {}
         });
       }
       messages.push({ role: "assistant", content: assistantContent });
 
       const toolResults: unknown[] = [];
-      for (const tc of res.toolCalls) {
-        const args = parseToolArgs(tc.rawArgs);
-        const resultStr = await runSingleTool(tc.name, args, toolContext, signal, opts.onToolStep);
+      for (const { tc, parsed } of parsedEntries) {
+        const resultStr = await runValidatedToolCall(tc.name, parsed, toolContext, signal, opts.onToolStep);
         toolResults.push({
           type: "tool_result",
           tool_use_id: tc.id,
@@ -396,8 +324,8 @@ export async function runDirectChatTurn(opts: DirectChatTurnOptions): Promise<{
     });
 
     for (const tc of res.toolCalls) {
-      const args = parseToolArgs(tc.rawArgs);
-      const resultStr = await runSingleTool(tc.name, args, toolContext, signal, opts.onToolStep);
+      const parsed = parseToolArgsStrict(tc.rawArgs);
+      const resultStr = await runValidatedToolCall(tc.name, parsed, toolContext, signal, opts.onToolStep);
       messages.push({
         role: "tool",
         tool_call_id: tc.id,
@@ -409,13 +337,29 @@ export async function runDirectChatTurn(opts: DirectChatTurnOptions): Promise<{
   return { text: totalText, thought: totalThought };
 }
 
-async function runSingleTool(
+async function runValidatedToolCall(
   name: string,
-  args: Record<string, unknown>,
+  parsed: ToolArgsParseResult,
   ctx: ToolExecutionContext,
   signal: AbortSignal,
   onToolStep: (step: AssistantToolStep) => void
 ): Promise<string> {
+  if (!parsed.ok) {
+    const errPayload = {
+      error: "INVALID_TOOL_ARGUMENTS",
+      detail: `工具 ${name} 参数 JSON 解析失败: ${parsed.detail}`
+    };
+    onToolStep({
+      id: randomUUID(),
+      tool: name,
+      label: `参数解析失败: ${name}`,
+      status: "error",
+      detail: errPayload.detail
+    });
+    return JSON.stringify(errPayload);
+  }
+
+  const args = parsed.args;
   const meta = getToolDisplayMeta(name, args);
   const step: AssistantToolStep = {
     id: randomUUID(),

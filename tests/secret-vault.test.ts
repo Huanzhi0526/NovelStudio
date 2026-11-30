@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
 import {
   mkdirSync,
   readdirSync,
@@ -122,5 +123,58 @@ describe("SecretVault", () => {
     // Trying to open safeStorage-encrypted vault without safeStorage should fail explicitly
     const noSafeVault = new SecretVault({ vaultPath, safeStorage: null });
     expect(() => noSafeVault.get("claude")).toThrow(SecretVaultError);
+  });
+
+  it("rejects basic_text safeStorage backend, uses CSPRNG keyfile v2, and migrates legacy v1 vaults (H4)", () => {
+    const vaultPath = join(dir, "keyfile.vault");
+    const weakSafeStorage: SafeStorageAdapter = {
+      isEncryptionAvailable: () => true,
+      getSelectedStorageBackend: () => "basic_text",
+      encryptString: (p) => Buffer.from(p, "utf8"),
+      decryptString: (b) => b.toString("utf8")
+    };
+
+    const vault = new SecretVault({ vaultPath, safeStorage: weakSafeStorage });
+    expect(vault.getBackendMode()).toBe("keyfile");
+    vault.set("deepseek", "sk-keyfile-secret");
+
+    const env = JSON.parse(readFileSync(vaultPath, "utf8")) as { version: number; mode: string };
+    expect(env.version).toBe(2);
+    expect(env.mode).toBe("aes-256-gcm-keyfile");
+    expect(readFileSync(`${vaultPath}.key`).length).toBe(32);
+    if (process.platform !== "win32") {
+      expect(statSync(`${vaultPath}.key`).mode & 0o777).toBe(0o600);
+    }
+    expect(vault.get("deepseek")).toBe("sk-keyfile-secret");
+
+    // Legacy v1 vault transparent decryption & migration to v2
+    const legacyPath = join(dir, "legacy-v1.vault");
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const key = scryptSync("legacy-seed", salt, 32);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const ct = Buffer.concat([cipher.update(JSON.stringify({ openai: "sk-v1" }), "utf8"), cipher.final()]);
+    writeFileSync(
+      legacyPath,
+      JSON.stringify({
+        version: 1,
+        mode: "aes-256-gcm",
+        salt: salt.toString("base64"),
+        iv: iv.toString("base64"),
+        authTag: cipher.getAuthTag().toString("base64"),
+        ciphertext: ct.toString("base64")
+      }),
+      "utf8"
+    );
+
+    const migratedVault = new SecretVault({
+      vaultPath: legacyPath,
+      safeStorage: null,
+      fallbackPassphrase: "legacy-seed"
+    });
+    expect(migratedVault.get("openai")).toBe("sk-v1");
+    const afterMig = JSON.parse(readFileSync(legacyPath, "utf8")) as { version: number; mode: string };
+    expect(afterMig.version).toBe(2);
+    expect(afterMig.mode).toBe("aes-256-gcm-passphrase");
   });
 });

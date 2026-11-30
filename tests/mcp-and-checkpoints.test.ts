@@ -232,4 +232,27 @@ describe("MCP HTTP Server, Sandbox Enforcement, and Rolling Checkpoints", () => 
     expect(adapter.readBoard().storylineBoard.cards).toHaveLength(0);
     expect(store.getCheckpoints().find((c) => c.changeId === bc2.fileChange.changeId)?.undone).toBe(true);
   });
+
+  it("aborts undoCheckpoint with CHECKPOINT_CONFLICT when author edited file after AI change (H1)", () => {
+    const { bookDir, sessionDir } = makeTempBook();
+    const adapter = new VaultBookAdapter({ bookRoot: bookDir });
+    const store = new AssistantSessionStore(sessionDir);
+
+    // 1. AI creates a brand-new material file
+    const createdSnap = adapter.writeMaterialFile("设定/法宝.md", "# 寒霜剑\n\n初阶法宝。\n");
+    const createdCp = store.recordCheckpoint(createdSnap, "新建法宝设定");
+
+    // 2. Author manually edits the file afterwards
+    const authorContent = "# 寒霜剑\n\n初阶法宝。\n\n作者手动补充：剑柄刻有篆文。\n";
+    writeFileSync(join(bookDir, "设定", "法宝.md"), authorContent, "utf8");
+
+    // 3. Attempting to undo must fail with CHECKPOINT_CONFLICT and NEVER delete/overwrite author's edit
+    expect(() =>
+      store.undoCheckpoint(createdCp.fileChange.changeId, true, adapter)
+    ).toThrowError(/手动修改|CHECKPOINT_CONFLICT/);
+    expect(readFileSync(join(bookDir, "设定", "法宝.md"), "utf8")).toBe(authorContent);
+    expect(
+      store.getCheckpoints().find((c) => c.changeId === createdCp.fileChange.changeId)?.undone
+    ).toBe(false);
+  });
 });

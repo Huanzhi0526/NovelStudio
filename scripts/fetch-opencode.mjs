@@ -16,6 +16,40 @@ export const OPENCODE_ASSET_MAP = {
   "win32-arm64": "opencode-windows-arm64.zip"
 };
 
+export const OPENCODE_SHA256_MAP = {
+  "v1.19.6": {
+    "linux-x64": "47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057",
+    "linux-arm64": "5b68c1f4c5e75b4134e664cc8f36d634d64208d4fcfe5bcf3b48bab699c2dbac",
+    "darwin-arm64": "c0be3f34dde2fdcb31b25120f303c6ed5b69b828f16e5e0fbecff21a882adda1",
+    "darwin-x64": "39aabb10005059f80f007a119a33405dcd46325300993eb6cbcc961c7243dd31",
+    "win32-x64": "fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc",
+    "win32-arm64": "dc72cf0cc9d5b434607e83efc4d172b19020bbc749842681fa195a4c051a4deb"
+  }
+};
+
+export function normalizeOpencodeVersion(version) {
+  const clean = String(version ?? "").trim();
+  return clean.startsWith("v") ? clean : `v${clean}`;
+}
+
+export function resolveExpectedSha256(version, targetKey, overrideSha256) {
+  if (overrideSha256 && String(overrideSha256).trim()) {
+    const cleanHex = String(overrideSha256).trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(cleanHex)) {
+      throw new Error(`Invalid --sha256 value: ${overrideSha256} (expected 64-char hex digest)`);
+    }
+    return cleanHex;
+  }
+  const cleanVersion = normalizeOpencodeVersion(version);
+  const pinned = OPENCODE_SHA256_MAP[cleanVersion]?.[targetKey];
+  if (!pinned) {
+    throw new Error(
+      `No pinned SHA-256 digest for opencode ${cleanVersion} (${targetKey}). Pass --sha256 <64-hex> explicitly for unpinned versions.`
+    );
+  }
+  return pinned;
+}
+
 export function resolveOpencodeAsset(platform = process.platform, arch = process.arch) {
   const key = `${platform}-${arch}`;
   const assetName = OPENCODE_ASSET_MAP[key];
@@ -29,7 +63,7 @@ export function resolveOpencodeAsset(platform = process.platform, arch = process
 }
 
 export function buildDownloadUrl(version, assetName) {
-  const cleanVersion = version.startsWith("v") ? version : `v${version}`;
+  const cleanVersion = normalizeOpencodeVersion(version);
   return `https://github.com/anomalyco/opencode/releases/download/${cleanVersion}/${assetName}`;
 }
 
@@ -39,6 +73,7 @@ export function parseCliArgs(argv = process.argv.slice(2), env = process.env) {
     platform: process.platform,
     arch: process.arch,
     outDir: "resources/bin",
+    sha256: env.OPENCODE_SHA256?.trim() || undefined,
     dryRun: false
   };
 
@@ -62,6 +97,10 @@ export function parseCliArgs(argv = process.argv.slice(2), env = process.env) {
       opts.outDir = argv[++i].trim();
     } else if (arg.startsWith("--out=")) {
       opts.outDir = arg.slice("--out=".length).trim();
+    } else if (arg === "--sha256" && argv[i + 1]) {
+      opts.sha256 = argv[++i].trim();
+    } else if (arg.startsWith("--sha256=")) {
+      opts.sha256 = arg.slice("--sha256=".length).trim();
     }
   }
 
@@ -142,6 +181,7 @@ export function sha256Hex(buffer) {
 
 export async function runFetchOpencode(opts) {
   const { key, assetName, binaryName } = resolveOpencodeAsset(opts.platform, opts.arch);
+  const expectedSha256 = resolveExpectedSha256(opts.version, key, opts.sha256);
   const url = buildDownloadUrl(opts.version, assetName);
   const outDir = resolve(opts.outDir);
   const destPath = join(outDir, binaryName);
@@ -150,6 +190,7 @@ export async function runFetchOpencode(opts) {
     version: opts.version,
     target: key,
     assetName,
+    expectedSha256,
     url,
     destPath,
     dryRun: opts.dryRun
@@ -160,6 +201,7 @@ export async function runFetchOpencode(opts) {
     console.log(`  version : ${summary.version}`);
     console.log(`  target  : ${summary.target}`);
     console.log(`  asset   : ${summary.assetName}`);
+    console.log(`  sha256  : ${summary.expectedSha256}`);
     console.log(`  url     : ${summary.url}`);
     console.log(`  dest    : ${summary.destPath}`);
     return summary;
@@ -174,8 +216,14 @@ export async function runFetchOpencode(opts) {
     throw new Error(`Failed to download ${url}: HTTP ${response.status} ${response.statusText}`);
   }
   const archiveBuf = Buffer.from(await response.arrayBuffer());
-  const archiveSha256 = sha256Hex(archiveBuf);
-  console.log(`[fetch:opencode] Archive SHA256 (${assetName}): ${archiveSha256}`);
+  const actualSha256 = sha256Hex(archiveBuf).toLowerCase();
+  console.log(`[fetch:opencode] Archive SHA256 (${assetName}): ${actualSha256}`);
+  if (actualSha256 !== expectedSha256) {
+    throw new Error(
+      `SHA-256 verification failed for ${assetName}: expected ${expectedSha256}, got ${actualSha256}`
+    );
+  }
+  const archiveSha256 = actualSha256;
 
   const binaryBuf = assetName.endsWith(".zip")
     ? await extractBinaryFromZip(archiveBuf, binaryName)

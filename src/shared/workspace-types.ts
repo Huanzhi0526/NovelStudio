@@ -46,6 +46,7 @@ export interface RecentWorkspaceEntry {
 export interface WorkspaceChangeEvent {
   type: "add" | "change" | "unlink" | "addDir" | "unlinkDir";
   relPath: string;
+  workspaceRoot?: string;
 }
 
 export interface AppSettings {
@@ -66,12 +67,15 @@ export interface ReadWorkspaceFileResult {
   name: string;
   extension: string;
   content: string;
+  contentHash: string;
+  workspaceRoot?: string;
   mtimeMs: number;
   size: number;
 }
 
 export interface WriteWorkspaceFileResult {
   relPath: string;
+  contentHash: string;
   mtimeMs: number;
   size: number;
 }

@@ -99,6 +99,7 @@ export interface TimeMachineRestoreResult {
   backupSnapshot: TimeMachineSnapshotMeta | null;
   restoredContent: string;
   relPath: string;
+  contentHash?: string;
 }
 
 export type BookExportFormat = "txt" | "epub" | "docx";

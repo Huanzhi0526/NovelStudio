@@ -1,14 +1,18 @@
 import { app, BrowserWindow, ipcMain, safeStorage, shell } from "electron";
-import { join } from "node:path";
-import { APP_ID, APP_NAME, APP_VERSION_FALLBACK } from "../shared/brand";
+import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { APP_ID, APP_NAME, APP_VERSION_FALLBACK, MANUSCRIPT_DIR_NAME } from "../shared/brand";
 import type { AppInfo, IpcResult } from "../shared/types";
 import { AssistantService } from "./agent/assistant-service";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
 import { BookTimeMachineService } from "./book/time-machine";
+import { detectWorkspaceMode } from "./book/workspace-scope";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerBoardIpcHandlers } from "./ipc/board-ipc";
-import { registerEditorIpcHandlers } from "./ipc/editor-ipc";
+import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
 import { registerM5IpcHandlers } from "./ipc/m5-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
@@ -21,10 +25,12 @@ import { AppSettingsStore } from "./workspace/app-settings-store";
 
 let mainWindow: BrowserWindow | null = null;
 const popoutWindows = new Map<string, BrowserWindow>();
+const popoutFileBindings = new Map<number, { workspaceRoot: string; relPath: string }>();
 let runtimeController: WorkspaceRuntimeController | null = null;
 let assistantService: AssistantService | null = null;
 let shelfStore: ReferenceShelfStore | null = null;
 let timeMachineService: BookTimeMachineService | null = null;
+let quitReady = false;
 
 function broadcastToWindows(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -34,7 +40,30 @@ function broadcastToWindows(channel: string, payload: unknown): void {
   }
 }
 
+function isAllowedAppNavigation(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    const devUrl = process.env["ELECTRON_RENDERER_URL"];
+    if (devUrl) {
+      return parsed.origin === new URL(devUrl).origin;
+    }
+    if (parsed.protocol !== "file:") return false;
+    const expectedHtml = resolve(join(__dirname, "../renderer/index.html"));
+    const targetPath = resolve(fileURLToPath(parsed));
+    return process.platform === "win32"
+      ? targetPath.toLowerCase() === expectedHtml.toLowerCase()
+      : targetPath === expectedHtml;
+  } catch {
+    return false;
+  }
+}
+
 function attachExternalLinkHandler(win: BrowserWindow): void {
+  win.webContents.on("will-navigate", (event, url) => {
+    if (!isAllowedAppNavigation(url)) {
+      event.preventDefault();
+    }
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
@@ -116,8 +145,15 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function openPopoutWindow(relPath: string, title?: string): number {
-  const existing = popoutWindows.get(relPath);
+function openPopoutWindow(workspaceRoot: string, relPath: string, title?: string): number {
+  let canonicalRoot = workspaceRoot;
+  try {
+    canonicalRoot = realpathSync(resolve(workspaceRoot));
+  } catch {
+    canonicalRoot = resolve(workspaceRoot);
+  }
+  const key = `${canonicalRoot}::${relPath}`;
+  const existing = popoutWindows.get(key);
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
     existing.focus();
@@ -134,7 +170,9 @@ function openPopoutWindow(relPath: string, title?: string): number {
     webPreferences: createSharedWebPreferences()
   });
 
-  popoutWindows.set(relPath, win);
+  const wcId = win.webContents.id;
+  popoutWindows.set(key, win);
+  popoutFileBindings.set(wcId, { workspaceRoot: canonicalRoot, relPath });
   attachExternalLinkHandler(win);
   win.once("ready-to-show", () => {
     win.show();
@@ -144,8 +182,9 @@ function openPopoutWindow(relPath: string, title?: string): number {
   loadRendererTarget(win, hash);
 
   win.on("closed", () => {
-    if (popoutWindows.get(relPath) === win) {
-      popoutWindows.delete(relPath);
+    popoutFileBindings.delete(wcId);
+    if (popoutWindows.get(key) === win) {
+      popoutWindows.delete(key);
     }
   });
 
@@ -237,6 +276,26 @@ app.whenReady().then(() => {
     harnessRegistry,
     skillsManager,
     referenceProvider: shelfStore,
+    resolveAuthorizedBookScope: (scope) => {
+      if (!scope) return undefined;
+      const rawRoot = scope.bookRoot?.trim();
+      const rawId = scope.bookId?.trim();
+      if (!rawRoot && (!rawId || rawId === "__global__")) {
+        return { bookRoot: null, bookId: "__global__", bookTitle: scope.bookTitle };
+      }
+      const scoped = resolveScopedBook(
+        () => runtimeController?.getActiveRoot() ?? null,
+        {
+          bookRoot: rawRoot || undefined,
+          bookId: rawId && rawId !== "__global__" ? rawId : undefined
+        }
+      );
+      return {
+        bookRoot: scoped.bookRoot,
+        bookId: scoped.bookId,
+        bookTitle: scope.bookTitle
+      };
+    },
     onEvent: (event) => broadcastToWindows("assistant:event", event),
     onBoardChanged: (event) => broadcastToWindows("board:changed", event)
   });
@@ -253,7 +312,53 @@ app.whenReady().then(() => {
     settingsStore,
     getAllWindows: () => BrowserWindow.getAllWindows(),
     getMainWindow: () => mainWindow,
-    openPopoutWindow
+    openPopoutWindow,
+    getPopoutFileBinding: (senderId) => popoutFileBindings.get(senderId) ?? null,
+    onEntryRenamed: ({ workspaceRoot, oldRelPath, newRelPath }) => {
+      if (!timeMachineService) return;
+      try {
+        const mode = detectWorkspaceMode(workspaceRoot);
+        const oldParts = oldRelPath.split("/").filter(Boolean);
+        if (mode === "single-book") {
+          if (oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
+            timeMachineService.migratePathPrefix(workspaceRoot, oldRelPath, newRelPath);
+          }
+        } else if (oldParts.length >= 3 && oldParts[1] === MANUSCRIPT_DIR_NAME) {
+          const bookRoot = join(workspaceRoot, oldParts[0]);
+          if (existsSync(bookRoot)) {
+            timeMachineService.migratePathPrefix(bookRoot, oldRelPath, newRelPath);
+          }
+        }
+      } catch {
+        // ignore snapshot migration failure on non-manuscript entries
+      }
+    },
+    onChaptersNormalized: ({ bookRoot, dirRelPath, renamed }) => {
+      if (!timeMachineService || renamed.length === 0) return;
+      const token = randomUUID();
+      const staged: Array<{ tmp: string; to: string }> = [];
+      for (let i = 0; i < renamed.length; i++) {
+        const item = renamed[i];
+        const tmp = `${dirRelPath}/__ns_tm_${token}_${i}.md`;
+        try {
+          const moved = timeMachineService.migratePathPrefix(
+            bookRoot,
+            `${dirRelPath}/${item.from}`,
+            tmp
+          );
+          if (moved > 0) staged.push({ tmp, to: `${dirRelPath}/${item.to}` });
+        } catch {
+          // ignore snapshot migration failure on individual chapter
+        }
+      }
+      for (const item of staged) {
+        try {
+          timeMachineService.migratePathPrefix(bookRoot, item.tmp, item.to);
+        } catch {
+          // ignore snapshot migration failure on individual chapter
+        }
+      }
+    }
   });
   runtimeController.registerHandlers();
 
@@ -303,15 +408,23 @@ app.whenReady().then(() => {
   });
 });
 
-app.on("before-quit", () => {
-  if (assistantService) {
-    void assistantService.dispose();
+app.on("before-quit", (e) => {
+  if (!quitReady) {
+    e.preventDefault();
+    quitReady = true;
+    const cleanupAll = async () => {
+      await Promise.allSettled([
+        assistantService?.dispose(),
+        runtimeController?.dispose()
+      ]);
+      shelfStore?.close();
+      timeMachineService?.closeAll();
+    };
+    const delay = (ms: number) => new Promise<void>((resolveDelay) => setTimeout(resolveDelay, ms));
+    void Promise.race([cleanupAll(), delay(3000)]).finally(() => {
+      app.quit();
+    });
   }
-  if (runtimeController) {
-    void runtimeController.dispose();
-  }
-  shelfStore?.close();
-  timeMachineService?.closeAll();
 });
 
 app.on("window-all-closed", () => {

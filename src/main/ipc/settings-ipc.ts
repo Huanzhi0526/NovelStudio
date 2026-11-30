@@ -15,6 +15,7 @@ import type { HarnessRegistry } from "../agent/harness-registry";
 import type { SkillsManager } from "../agent/skills-manager";
 import type { ProviderManager } from "../llm/provider-presets";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
+import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface SettingsIpcDeps {
   settingsStore: AppSettingsStore;
@@ -49,24 +50,43 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     );
   };
 
-  ipcMain.handle("settings:getApp", (): Promise<IpcResult<AppSettings>> =>
-    wrapIpc(() => deps.settingsStore.load())
+  ipcMain.handle("settings:getApp", (event): Promise<IpcResult<AppSettings>> =>
+    wrapIpc(() => {
+      assertTrustedIpcSender(event);
+      return deps.settingsStore.load();
+    })
   );
 
   ipcMain.handle(
     "settings:updateApp",
-    (_event, patch: Partial<AppSettings>): Promise<IpcResult<AppSettings>> =>
-      wrapIpc(() => deps.settingsStore.update(patch))
+    (event, patch: Partial<AppSettings>): Promise<IpcResult<AppSettings>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        const safePatch: Partial<AppSettings> = {};
+        if (patch && typeof patch === "object") {
+          if (patch.theme !== undefined) safePatch.theme = patch.theme;
+          if (patch.activeProviderId !== undefined) safePatch.activeProviderId = patch.activeProviderId;
+          if (patch.providerConfigs !== undefined) safePatch.providerConfigs = patch.providerConfigs;
+          if (patch.activeHarnessId !== undefined) safePatch.activeHarnessId = patch.activeHarnessId;
+          if (patch.webSearchEnabled !== undefined) safePatch.webSearchEnabled = patch.webSearchEnabled;
+          if (patch.expansionPrefs !== undefined) safePatch.expansionPrefs = patch.expansionPrefs;
+        }
+        return deps.settingsStore.update(safePatch);
+      })
   );
 
-  ipcMain.handle("settings:getProviders", (): Promise<IpcResult<ProviderProfileState[]>> =>
-    wrapIpc(() => deps.providerManager.listProfiles())
+  ipcMain.handle("settings:getProviders", (event): Promise<IpcResult<ProviderProfileState[]>> =>
+    wrapIpc(() => {
+      assertTrustedIpcSender(event);
+      return deps.providerManager.listProfiles();
+    })
   );
 
   ipcMain.handle(
     "settings:saveProvider",
-    (_event, payload: ProviderSavePayload): Promise<IpcResult<ProviderProfileState[]>> =>
+    (event, payload: ProviderSavePayload): Promise<IpcResult<ProviderProfileState[]>> =>
       wrapIpc(async () => {
+        assertTrustedIpcSender(event);
         const profiles = deps.providerManager.saveProfile(payload);
         await deps.onConfigChanged?.();
         return profiles;
@@ -76,7 +96,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
   ipcMain.handle(
     "settings:testProvider",
     (
-      _event,
+      event,
       payload: {
         providerId: ProviderPresetId;
         apiKey?: string;
@@ -84,21 +104,31 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
         model?: string;
       }
     ): Promise<IpcResult<ProviderTestResult>> =>
-      wrapIpc(() => deps.providerManager.testConnection(payload))
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return deps.providerManager.testConnection(payload);
+      })
   );
 
-  ipcMain.handle("settings:getHarnesses", (): Promise<IpcResult<ActiveHarnessConfig>> =>
-    wrapIpc(() => buildHarnessConfig(false))
+  ipcMain.handle("settings:getHarnesses", (event): Promise<IpcResult<ActiveHarnessConfig>> =>
+    wrapIpc(() => {
+      assertTrustedIpcSender(event);
+      return buildHarnessConfig(false);
+    })
   );
 
-  ipcMain.handle("settings:refreshHarnesses", (): Promise<IpcResult<ActiveHarnessConfig>> =>
-    wrapIpc(() => buildHarnessConfig(true))
+  ipcMain.handle("settings:refreshHarnesses", (event): Promise<IpcResult<ActiveHarnessConfig>> =>
+    wrapIpc(() => {
+      assertTrustedIpcSender(event);
+      return buildHarnessConfig(true);
+    })
   );
 
   ipcMain.handle(
     "settings:setActiveHarness",
-    (_event, harnessId: HarnessId): Promise<IpcResult<ActiveHarnessConfig>> =>
+    (event, harnessId: HarnessId): Promise<IpcResult<ActiveHarnessConfig>> =>
       wrapIpc(async () => {
+        assertTrustedIpcSender(event);
         deps.settingsStore.update({ activeHarnessId: harnessId });
         await deps.onConfigChanged?.();
         return buildHarnessConfig(false);
@@ -107,14 +137,18 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
 
   ipcMain.handle(
     "skills:list",
-    (_event, bookKey?: string): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => deps.skillsManager.listSkills(bookKey))
+    (event, bookKey?: string): Promise<IpcResult<SkillsOverviewState>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return deps.skillsManager.listSkills(bookKey);
+      })
   );
 
   ipcMain.handle(
     "skills:importFolder",
-    async (_event, bookKey?: string): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>> =>
+    async (event, bookKey?: string): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>> =>
       wrapIpc(async () => {
+        assertTrustedIpcSender(event);
         const parent = deps.getMainWindow();
         const picked = parent
           ? await dialog.showOpenDialog(parent, {
@@ -135,8 +169,9 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
 
   ipcMain.handle(
     "skills:importZip",
-    async (_event, bookKey?: string): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>> =>
+    async (event, bookKey?: string): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>> =>
       wrapIpc(async () => {
+        assertTrustedIpcSender(event);
         const parent = deps.getMainWindow();
         const picked = parent
           ? await dialog.showOpenDialog(parent, {
@@ -159,8 +194,9 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
 
   ipcMain.handle(
     "skills:delete",
-    (_event, payload: { skillId: string; bookKey?: string }): Promise<IpcResult<SkillsOverviewState>> =>
+    (event, payload: { skillId: string; bookKey?: string }): Promise<IpcResult<SkillsOverviewState>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         deps.skillsManager.deleteSkill(payload.skillId);
         return deps.skillsManager.listSkills(payload.bookKey);
       })
@@ -169,10 +205,11 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
   ipcMain.handle(
     "skills:setGlobalEnabled",
     (
-      _event,
+      event,
       payload: { skillId: string; enabled: boolean; bookKey?: string }
     ): Promise<IpcResult<SkillsOverviewState>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         deps.skillsManager.setGlobalEnabled(payload.skillId, payload.enabled);
         return deps.skillsManager.listSkills(payload.bookKey);
       })
@@ -181,17 +218,19 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
   ipcMain.handle(
     "skills:setBookEnabled",
     (
-      _event,
+      event,
       payload: { bookKey: string; skillId: string; enabled: boolean | null }
     ): Promise<IpcResult<SkillsOverviewState>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         deps.skillsManager.setBookEnabled(payload.bookKey, payload.skillId, payload.enabled);
         return deps.skillsManager.listSkills(payload.bookKey);
       })
   );
 
-  ipcMain.handle("skills:openFolder", (): Promise<IpcResult<{ path: string }>> =>
+  ipcMain.handle("skills:openFolder", (event): Promise<IpcResult<{ path: string }>> =>
     wrapIpc(async () => {
+      assertTrustedIpcSender(event);
       const overview = deps.skillsManager.listSkills();
       await shell.openPath(overview.skillsDir);
       return { path: overview.skillsDir };

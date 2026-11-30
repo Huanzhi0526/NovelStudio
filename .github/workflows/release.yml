@@ -21,18 +21,34 @@ jobs:
             platform: linux
             arch: x64
             builder_cmd: npx electron-builder --linux --x64 --publish never
+            smoke_cmd: ./resources/bin/opencode --version
+            artifact_paths: |
+              release/*.AppImage
+              release/*.deb
           - os: windows-latest
             platform: win32
             arch: x64
             builder_cmd: npx electron-builder --win --x64 --publish never
+            smoke_cmd: ./resources/bin/opencode.exe --version
+            artifact_paths: |
+              release/*.exe
+              release/*.blockmap
           - os: macos-latest
             platform: darwin
             arch: arm64
             builder_cmd: npx electron-builder --mac --arm64 --publish never
+            smoke_cmd: ./resources/bin/opencode --version
+            artifact_paths: |
+              release/*.dmg
+              release/*.blockmap
           - os: macos-latest
             platform: darwin
             arch: x64
             builder_cmd: npx electron-builder --mac --x64 --publish never
+            smoke_cmd: ./resources/bin/opencode --version
+            artifact_paths: |
+              release/*.dmg
+              release/*.blockmap
 
     steps:
       - name: Checkout repository
@@ -59,6 +75,10 @@ jobs:
       - name: Fetch bundled OpenCode binary
         run: node scripts/fetch-opencode.mjs --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
 
+      - name: Smoke-check bundled OpenCode binary
+        shell: bash
+        run: ${{ matrix.smoke_cmd }}
+
       - name: Build application
         run: npm run build
 
@@ -69,13 +89,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: novel-studio-${{ matrix.platform }}-${{ matrix.arch }}
-          path: |
-            release/*.AppImage
-            release/*.deb
-            release/*.exe
-            release/*.dmg
-            release/*.blockmap
-          if-no-files-found: ignore
+          path: ${{ matrix.artifact_paths }}
+          if-no-files-found: error
 
   publish-release:
     name: Publish GitHub Release

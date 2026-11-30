@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -24,6 +25,11 @@ import {
 } from "./skills-security";
 
 export { isSkillReadAutoApproved, isSkillToolCallAutoApproved };
+
+export const MAX_SKILL_ZIP_BYTES = 20 * 1024 * 1024;
+export const MAX_SKILL_ZIP_ENTRIES = 500;
+export const MAX_SKILL_ENTRY_BYTES = 5 * 1024 * 1024;
+export const MAX_SKILL_TOTAL_BYTES = 50 * 1024 * 1024;
 
 interface SkillsConfigFile {
   version: 1;
@@ -225,12 +231,22 @@ export class SkillsManager {
 
   async importZip(zipPath: string): Promise<SkillPackageInfo> {
     const resolvedZip = resolve(zipPath);
-    if (!existsSync(resolvedZip) || !statSync(resolvedZip).isFile()) {
+    if (!existsSync(resolvedZip)) {
       throw new Error(`技能压缩包不存在: ${zipPath}`);
+    }
+    const lst = lstatSync(resolvedZip);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new Error(`技能压缩包必须为常规文件（禁止符号链接）: ${zipPath}`);
+    }
+    if (lst.size > MAX_SKILL_ZIP_BYTES) {
+      throw new Error("技能压缩包体积超过 20MB 安全上限");
     }
 
     const zip = await JSZip.loadAsync(readFileSync(resolvedZip));
     const fileEntries = Object.entries(zip.files).filter(([, f]) => !f.dir);
+    if (fileEntries.length > MAX_SKILL_ZIP_ENTRIES) {
+      throw new Error(`技能压缩包内条目数超过 ${MAX_SKILL_ZIP_ENTRIES} 上限`);
+    }
     const skillMdEntries = fileEntries
       .map(([p]) => p.replace(/\\/g, "/"))
       .filter((p) => /(?:^|\/)SKILL\.md$/i.test(p));
@@ -255,6 +271,7 @@ export class SkillsManager {
     const stagingDir = join(this.skillsDir, `.staging-${id}-${randomUUID()}`);
     mkdirSync(stagingDir, { recursive: true });
 
+    let totalExtractedBytes = 0;
     try {
       for (const [rawEntryPath, file] of fileEntries) {
         const entryPath = rawEntryPath.replace(/\\/g, "/");
@@ -270,8 +287,16 @@ export class SkillsManager {
         if (!isInsideCanonicalRoot(realStaging, resolveCanonicalPath(targetAbs))) {
           throw new Error(`检测到不安全的压缩包路径: ${entryPath}`);
         }
+        const entryBuf = await file.async("nodebuffer");
+        if (entryBuf.length > MAX_SKILL_ENTRY_BYTES) {
+          throw new Error(`技能包单文件解压大小超过 5MB 上限: ${entryPath}`);
+        }
+        totalExtractedBytes += entryBuf.length;
+        if (totalExtractedBytes > MAX_SKILL_TOTAL_BYTES) {
+          throw new Error("技能包累计解压大小超过 50MB 安全上限");
+        }
         mkdirSync(dirname(targetAbs), { recursive: true });
-        writeFileSync(targetAbs, await file.async("nodebuffer"));
+        writeFileSync(targetAbs, entryBuf);
       }
 
       if (!existsSync(join(stagingDir, "SKILL.md"))) {

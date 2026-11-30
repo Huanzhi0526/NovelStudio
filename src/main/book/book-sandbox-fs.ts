@@ -11,8 +11,14 @@ import {
   statSync,
   writeFileSync
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { BOOK_CONFIG_DIR } from "../../shared/brand";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  BOARD_CONFIG_FILENAME,
+  BOOK_CONFIG_DIR,
+  BOOK_PREFS_FILENAME,
+  MANUSCRIPT_DIR_NAME,
+  ORDER_CONFIG_FILENAME
+} from "../../shared/brand";
 import { computeLineDiff } from "../../shared/diff";
 import type { FileWriteSnapshot } from "../../shared/types";
 import { BookConfigValidationError } from "./book-config-schema";
@@ -53,6 +59,96 @@ export function isSameOrInside(parentReal: string, targetReal: string): boolean 
   return targetReal === parentReal || isStrictlyInside(parentReal, targetReal);
 }
 
+export function assertNoSymlinkInChain(realRoot: string, targetAbs: string): void {
+  const normRoot = resolve(realRoot);
+  const normTarget = resolve(targetAbs);
+  if (!isSameOrInside(normRoot, normTarget)) {
+    throw new SandboxError("PATH_TRAVERSAL", "目标路径越界");
+  }
+  try {
+    if (lstatSync(normRoot).isSymbolicLink()) {
+      throw new SandboxError("SYMLINK_FORBIDDEN", "根目录不能为符号链接");
+    }
+  } catch (err) {
+    if (err instanceof SandboxError) throw err;
+  }
+
+  const rel = relative(normRoot, normTarget);
+  if (!rel || rel === ".") return;
+
+  const segments = rel.split(/[\\/]+/).filter(Boolean);
+  let cur = normRoot;
+  for (const seg of segments) {
+    cur = join(cur, seg);
+    try {
+      if (lstatSync(cur).isSymbolicLink()) {
+        throw new SandboxError("SYMLINK_FORBIDDEN", `禁止通过符号链接访问路径: ${rel}`);
+      }
+    } catch (err) {
+      if (err instanceof SandboxError) throw err;
+      if (err && typeof err === "object" && "code" in err && err.code === "ENOENT") {
+        break;
+      }
+      throw err;
+    }
+  }
+}
+
+export function resolveCanonicalBookRelPath(
+  realBookRoot: string,
+  targetAbs: string,
+  options: { allowManuscript?: boolean; allowConfigJson?: boolean } = {}
+): { canonicalAbs: string; canonicalRel: string } {
+  const normRoot = resolve(realBookRoot);
+  assertNoSymlinkInChain(normRoot, targetAbs);
+
+  const tail: string[] = [];
+  let cur = resolve(targetAbs);
+  while (!existsSync(cur)) {
+    const next = dirname(cur);
+    if (next === cur) break;
+    tail.unshift(basename(cur));
+    cur = next;
+  }
+  if (!existsSync(cur)) {
+    throw new SandboxError("PATH_TRAVERSAL", "目标路径祖先目录不存在或越界");
+  }
+  const realAncestor = realpathSync(cur);
+  if (!isSameOrInside(normRoot, realAncestor)) {
+    throw new SandboxError("PATH_TRAVERSAL", "目标路径越界");
+  }
+
+  const canonicalAbs = tail.length > 0 ? resolve(realAncestor, ...tail) : realAncestor;
+  if (!isStrictlyInside(normRoot, canonicalAbs)) {
+    throw new SandboxError("PATH_TRAVERSAL", "目标文件路径越界");
+  }
+
+  const canonicalRel = relative(normRoot, canonicalAbs).split(sep).join("/");
+  const canonParts = canonicalRel.split("/").filter(Boolean);
+  const isAllowedConfig =
+    Boolean(options.allowConfigJson) &&
+    canonParts.length === 2 &&
+    canonParts[0] === BOOK_CONFIG_DIR &&
+    (canonParts[1] === BOARD_CONFIG_FILENAME ||
+      canonParts[1] === ORDER_CONFIG_FILENAME ||
+      canonParts[1] === BOOK_PREFS_FILENAME);
+
+  if (!isAllowedConfig && canonParts.some((p) => p.startsWith("."))) {
+    throw new SandboxError("FORBIDDEN_PATH", "禁止访问隐藏目录或系统目录");
+  }
+  if (
+    !options.allowManuscript &&
+    canonParts.some((p) => p.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase())
+  ) {
+    throw new SandboxError(
+      "FORBIDDEN_MANUSCRIPT_WRITE",
+      "禁止写入正文目录（正文/ 严格只读，请由作者在编辑器中亲自撰写修改）"
+    );
+  }
+
+  return { canonicalAbs, canonicalRel };
+}
+
 export function assertExistingAncestorsInside(bookRoot: string, targetAbs: string): void {
   let cur = dirname(targetAbs);
   while (!existsSync(cur)) {
@@ -69,18 +165,14 @@ export function assertExistingAncestorsInside(bookRoot: string, targetAbs: strin
 }
 
 export function atomicWriteInsideRoot(bookRoot: string, targetAbs: string, content: string): void {
+  const realRoot = realpathSync(resolve(bookRoot));
   const parent = dirname(targetAbs);
-  assertExistingAncestorsInside(bookRoot, targetAbs);
-  try {
-    if (lstatSync(targetAbs).isSymbolicLink()) {
-      throw new SandboxError("PATH_TRAVERSAL", "禁止写入或覆盖符号链接目标");
-    }
-  } catch (err) {
-    if (err instanceof SandboxError) throw err;
-  }
+  assertNoSymlinkInChain(realRoot, targetAbs);
+  assertExistingAncestorsInside(realRoot, targetAbs);
   mkdirSync(parent, { recursive: true });
+  assertNoSymlinkInChain(realRoot, targetAbs);
   const realParent = realpathSync(parent);
-  if (!isSameOrInside(bookRoot, realParent)) {
+  if (!isSameOrInside(realRoot, realParent)) {
     throw new SandboxError("PATH_TRAVERSAL", "写入父目录越界");
   }
   const tmp = `${targetAbs}.${randomUUID()}.tmp`;
@@ -97,14 +189,13 @@ export function atomicWriteInsideRoot(bookRoot: string, targetAbs: string, conte
 }
 
 export function resolveBookConfigFile(bookRoot: string, filename: string): string {
-  const configDir = resolve(bookRoot, BOOK_CONFIG_DIR);
-  if (existsSync(configDir)) {
-    const realConfigDir = realpathSync(configDir);
-    if (!isStrictlyInside(bookRoot, realConfigDir)) {
-      throw new SandboxError("PATH_TRAVERSAL", `${BOOK_CONFIG_DIR} 目录越界`);
-    }
-  }
-  return resolve(configDir, filename);
+  const realRoot = realpathSync(resolve(bookRoot));
+  const targetAbs = resolve(realRoot, BOOK_CONFIG_DIR, filename);
+  resolveCanonicalBookRelPath(realRoot, targetAbs, {
+    allowManuscript: false,
+    allowConfigJson: true
+  });
+  return targetAbs;
 }
 
 export function parseJsonConfigFile(realPath: string, label: string): unknown {
@@ -121,7 +212,12 @@ export function writeBookConfigJson(
   relPath: string,
   payload: unknown
 ): FileWriteSnapshot {
-  const targetAbs = resolveBookConfigFile(bookRoot, filename);
+  const realRoot = realpathSync(resolve(bookRoot));
+  const targetAbs = resolveBookConfigFile(realRoot, filename);
+  resolveCanonicalBookRelPath(realRoot, targetAbs, {
+    allowManuscript: false,
+    allowConfigJson: true
+  });
   let existedBefore = false;
   let beforeContent = "";
   if (existsSync(targetAbs)) {
@@ -129,7 +225,7 @@ export function writeBookConfigJson(
       throw new SandboxError("NOT_A_FILE", `目标路径不是文件: ${relPath}`);
     }
     const realTarget = realpathSync(targetAbs);
-    if (!isStrictlyInside(bookRoot, realTarget)) {
+    if (!isStrictlyInside(realRoot, realTarget)) {
       throw new SandboxError("PATH_TRAVERSAL", "目标文件路径越界");
     }
     existedBefore = true;
@@ -137,7 +233,7 @@ export function writeBookConfigJson(
   }
 
   const afterContent = `${JSON.stringify(payload, null, 2)}\n`;
-  atomicWriteInsideRoot(bookRoot, targetAbs, afterContent);
+  atomicWriteInsideRoot(realRoot, targetAbs, afterContent);
   const diff = computeLineDiff(beforeContent, afterContent);
   return {
     relPath,

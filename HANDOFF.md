@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0 ~ Milestone 6 全量开发，以及 **Claude Opus 5.5 前端视觉与交互体验审阅** 的全部 P0 + P1 + 高收益 P2 优化落地
-- **下一步**：进入 **Codex GPT 6.2 Sol 全项目验收与找 Bug**（建议 2 轮，最多 3 轮），随后最终校验并推送至 GitHub 仓库
+- **已完成**：Milestone 0 ~ Milestone 6 全量开发、**Claude Opus 5.5 前端视觉与交互体验审阅**优化落地，以及 **Codex GPT 6.2 Sol 第一轮全项目验收**全部 16 项缺陷（`C1–C3`、`H1–H6`、`M1–M6`、`L1`）根因修复与回归测试补齐
+- **下一步**：启动 **Codex GPT 6.2 Sol 第二轮验收复检**，闭环后执行最终打包校验并推送至 GitHub 仓库
 
 ## 已完成里程碑记录
 
@@ -71,6 +71,23 @@
   - ReactFlow（`StorylineFlowTab` / `CanvasBoardPane`）接入原生 `colorMode` 与 `--xy-*` 主题变量映射，小窗隐藏冗余 MiniMap；`MessageTimeline` 接入 MIT 协议 `react-markdown` + `remark-gfm`（零 `rehype-raw`，`useDeferredValue` 节流）渲染助手回复；新增基于原生 `<dialog>` + `showModal()` 的 `ModalShell.tsx` 统一弹窗栈与焦点归还（并由主控修复卸载时焦点归还竞态）；命令面板补齐 `scrollIntoView` 与 `listbox`/`option` ARIA；全面消除硬编码色值并将三套主题 `--text-muted` 与危险按钮提升至 WCAG AA 对比度。
 - **P1/P2 文学质感与细节打磨**：
   - 稿纸排版参数化（`--editor-font-size/line-height/measure/letter-spacing`，紧凑/标准/宽松三档预设，衬线章节标题与 `40vh` 底部留白）；`EditorSubbar` 面包屑路径与四组清晰分区；`InlineReviewBar` 去除工程遗留文案并注入底部 `scrollMargins` 防遮挡；沉浸式专注模式（隐藏标签栏、淡隐退出胶囊、2.8s 入场提示、无弹层时 `Esc` 退出与右下角微弱浮动字数）；温暖欢迎页；助手智能粘底滚动 + 文档流样式 + 自动增高输入区；看板交互式空状态卡片与去术语化文案；`EntityHoverCard` 实测高度定位与 `TimeMachineDrawer` 衬线字 Diff + 按天分组；公共 CSS 去重收敛并补齐缺失状态样式与 `prefers-reduced-motion` 降级。
+
+### GPT 6.2 Sol 第一轮全项目验收修复（2026-12-01）
+- **Critical（C1–C3）**：
+  - **C1**：依据 OpenCode v1.19.6 权限模型，在隔离 `opencode.json` 中显式锁定内置文件/Shell 工具（`"*": "deny"`，对话仅放行 `novel_studio_*`/`skill` 与会话技能只读目录，扩写模式全部 `"*": "deny"` 且禁用 MCP）；`auto` 模式在有 Key/免 Key 平台时固定解析为内置直连 16 工具沙盒，绝不自动拉起或静默回退第三方外部 CLI；设置页增加第三方 CLI 权限边界警告。
+  - **C2**：在 `book-sandbox-fs.ts` 与 `vault-book-adapter.ts` 落地 `assertNoSymlinkInChain` 与 `resolveCanonicalBookRelPath`，逐段拒绝含悬空链接在内的书内符号链接并在规范化真实路径上复核 `正文/` 与隐藏目录禁写策略。
+  - **C3**：主进程为弹出文件副窗口建立 `popoutFileBindings`（绑定原 `workspaceRoot` + `relPath`）并改用 `${canonicalRoot}::${relPath}` 去重键；`file:read`/`file:write` 全面引入 SHA-256 `contentHash` 与乐观并发 `expectedHash`（冲突返回 `CONFLICT`，切工作区返回 `STALE_WORKSPACE`）。
+- **High（H1–H6）**：
+  - **H1**：Checkpoint 逆序撤回前对涉及文件执行快照链连续性与磁盘现状冲突预检（`CHECKPOINT_CONFLICT`），避免误删或覆写作者后续手写内容。
+  - **H2**：时光机恢复前同时留存磁盘原稿与编辑器未保存草稿的 `before_restore` 备份，恢复后同步主/副窗口 `content`/`savedContent`/`contentHash` 与脏态。
+  - **H3**：全部 `BrowserWindow` 锁定 `will-navigate` 白名单；所有 IPC 接入 `assertTrustedIpcSender` 校验顶层主 Frame 与注册窗口；`export:run` 强制原生 `showSaveDialog`、`reference:setExternalDb` 仅允许 `null` 卸载、`settings:updateApp` 白名单剥离路径字段、`window:openBoardPopout` 强制 `resolveScopedBook` 校验、`AssistantService` 注入 `resolveAuthorizedBookScope`。
+  - **H4**：`SecretVault` 识别 Linux 无密钥环 `basic_text` 后端为不可用，改用 CSPRNG 32 字节 `0o600` 密钥文件（v2 `aes-256-gcm-keyfile`）并支持旧 v1 透明迁移。
+  - **H5**：主进程增加 1200ms `recentSelfWrites` 抑制自身保存回弹，前端新增 `syncExternalFileChange` 静默无闪烁同步外部变更（保留 CM6 实例与撤销栈）。
+  - **H6**：`board-store.ts` 引入 `loadedBookRoot` 与请求序号防竞态，切书即清空旧数据、丢弃过期响应并拦截跨书误写。
+- **Medium / Low（M1–M6、L1）**：
+  - 保留时光机路径段空格并联动 `file:rename` 与 `workspace:normalizeChapters`（两阶段防交换碰撞）迁移历史快照；SSE 校验结束标记（截断抛出 `STREAM_TRUNCATED`）并严禁非法工具参数静默回退 `{}`；修复 ACP 半初始化残留、`SIGKILL` 升级失效与退出前 3s 有界清理；导出器跳过符号链接（含 `正文/` 本体检查）并轻量化分卷计数；参考书与技能包导入加设体积与解压预算上限；`fetch-opencode.mjs` 强制校验官方 `v1.19.6` 六平台 SHA-256，Release 流水线增设二进制 `--version` 冒烟与 `if-no-files-found: error`；支持大小写不敏感卷两步改大小写重命名。
+- **主控增补审计修复**：补齐 `workspace-ipc.ts` 全量 `assertTrustedIpcSender`、封堵 `settings:updateApp` 注入 `externalReferenceDbPath` 旁路、清理未使用 `popoutBoardBindings` 并校验 `window:openBoardPopout`、为 `workspace:normalizeChapters` 接入两阶段时光机迁移、为 `book-exporter.ts`/`vault-book-adapter.ts` 补齐 `正文/` 本体符号链接检查。
+- **验证结果**：`check-licenses`（603 包 0 违规）、`typecheck`（0 errors）、`vitest`（19 套件 76 用例全绿）、`electron-vite build` 全通过。
 
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板

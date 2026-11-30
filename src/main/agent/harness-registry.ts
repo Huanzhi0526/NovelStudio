@@ -27,6 +27,8 @@ export interface IsolatedOpencodeConfigInput {
   apiKey?: string;
   mcpUrl?: string;
   mcpToken?: string;
+  mode?: "chat" | "expansion";
+  readOnlySkillsDir?: string;
 }
 
 export interface IsolatedOpencodeConfigResult {
@@ -254,23 +256,20 @@ export class HarnessRegistry {
     }
 
     // Auto priority:
-    // 1. If user configured an API key, prefer bundled/system OpenCode if present, else builtin direct.
+    // 1. If user configured an API key (or key-optional provider like Ollama), always use builtin direct 16-tool sandbox.
     if (hasConfiguredApiKey) {
-      if (isAvail("opencode-bundled")) return "opencode-bundled";
-      if (isAvail("opencode-system")) return "opencode-system";
       return "direct";
     }
 
-    // 2. If no API key yet, prefer available local subscription CLI, else bundled/system OpenCode, else direct.
-    for (const candidate of ["claude", "codex", "gemini", "agy", "opencode-bundled", "opencode-system"] as const) {
-      if (isAvail(candidate)) return candidate;
-    }
+    // 2. Without a key, only allow controlled OpenCode (with strict permission lock); never auto-select third-party CLIs.
+    if (isAvail("opencode-bundled")) return "opencode-bundled";
+    if (isAvail("opencode-system")) return "opencode-system";
     return "direct";
   }
 
-  resolveFirstAvailableAcpHarness(): ResolvedHarnessId | null {
+  resolveFirstAvailableAcpHarness(): "opencode-bundled" | "opencode-system" | null {
     const harnesses = this.detectAll(false);
-    for (const candidate of ["agy", "claude", "codex", "gemini", "opencode-bundled", "opencode-system"] as const) {
+    for (const candidate of ["opencode-bundled", "opencode-system"] as const) {
       if (harnesses.some((h) => h.id === candidate && h.available)) {
         return candidate;
       }
@@ -280,10 +279,15 @@ export class HarnessRegistry {
 
   /**
    * Generates an isolated OpenCode config directory under <userData>/opencode-config/
-   * without touching ~/.config/opencode/. Secrets are referenced solely via {env:...} placeholders.
+   * (or opencode-expansion-config/ for pure text expansion) without touching ~/.config/opencode/.
+   * Secrets are referenced solely via {env:...} placeholders and tool permissions are locked down.
    */
   writeIsolatedOpencodeConfig(input: IsolatedOpencodeConfigInput): IsolatedOpencodeConfigResult {
-    const configDir = join(this.userDataDir, "opencode-config");
+    const mode = input.mode ?? "chat";
+    const configDir = join(
+      this.userDataDir,
+      mode === "expansion" ? "opencode-expansion-config" : "opencode-config"
+    );
     const configPath = join(configDir, "opencode.json");
     mkdirSync(configDir, { recursive: true });
 
@@ -291,9 +295,36 @@ export class HarnessRegistry {
       input.protocol === "anthropic" ? "@ai-sdk/anthropic" : "@ai-sdk/openai-compatible";
     const providerKey = `novel_studio_${input.providerId}`;
 
+    let permission: Record<string, unknown>;
+    if (mode === "expansion") {
+      permission = { "*": "deny" };
+    } else {
+      const readPerm: Record<string, string> = { "*": "deny" };
+      if (input.readOnlySkillsDir?.trim()) {
+        const normalizedSkills = resolve(input.readOnlySkillsDir)
+          .replace(/\\/g, "/")
+          .replace(/\/+$/, "");
+        readPerm[`${normalizedSkills}/**`] = "allow";
+      }
+      permission = {
+        "*": "deny",
+        bash: "deny",
+        edit: "deny",
+        write: "deny",
+        webfetch: "deny",
+        task: "deny",
+        external_directory: "deny",
+        read: readPerm,
+        skill: "allow",
+        "novel-studio_*": "allow",
+        "novel_studio_*": "allow"
+      };
+    }
+
     const configObj: Record<string, unknown> = {
       $schema: "https://opencode.ai/config.json",
       model: `${providerKey}/${input.model}`,
+      permission,
       provider: {
         [providerKey]: {
           npm: npmPackage,
@@ -311,7 +342,7 @@ export class HarnessRegistry {
       }
     };
 
-    if (input.mcpUrl) {
+    if (mode !== "expansion" && input.mcpUrl) {
       configObj.mcp = {
         novel_studio: {
           type: "remote",

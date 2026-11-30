@@ -146,7 +146,9 @@ export async function runAcpAssistantTurn(
     hasApiKey: conn.hasApiKey,
     apiKey: conn.apiKey,
     mcpUrl: mcpInfo.url,
-    mcpToken: mcpInfo.token
+    mcpToken: mcpInfo.token,
+    mode: "chat",
+    readOnlySkillsDir: join(entry.store.sessionDir, ".agents", "skills")
   });
   if (!launchSpec) {
     throw new Error(`选定的通道 ${resolved} 不可用`);
@@ -155,7 +157,7 @@ export async function runAcpAssistantTurn(
   const thread = entry.store.getActiveThread();
   if (!entry.acpClient || !entry.acpClient.isRunning || entry.acpHarnessId !== resolved) {
     await cb.closeEntryAcp(entry);
-    entry.acpClient = new AcpClient({
+    const client = new AcpClient({
       command: launchSpec.command,
       args: launchSpec.args,
       cwd: entry.store.sessionDir,
@@ -163,40 +165,50 @@ export async function runAcpAssistantTurn(
       onUpdate: (_sid, upd) => handleAcpSessionUpdate(entry, upd, cb.emit),
       onPermissionRequest: (params) => evaluateAcpPermission(entry, params, cb.emit)
     });
-    entry.acpHarnessId = resolved;
-    await entry.acpClient.initialize(signal);
 
-    const mcpServers = [
-      {
-        type: "http" as const,
-        name: "novel_studio",
-        url: mcpInfo.url,
-        headers: [{ name: "Authorization", value: `Bearer ${mcpInfo.token}` }]
+    try {
+      await client.initialize(signal);
+
+      const mcpServers = [
+        {
+          type: "http" as const,
+          name: "novel_studio",
+          url: mcpInfo.url,
+          headers: [{ name: "Authorization", value: `Bearer ${mcpInfo.token}` }]
+        }
+      ];
+
+      let sessionId: string | null = null;
+      if (thread.acpSessionId && client.capabilities.loadSession) {
+        try {
+          const loaded = await client.loadSession({
+            sessionId: thread.acpSessionId,
+            cwd: entry.store.sessionDir,
+            mcpServers,
+            signal
+          });
+          sessionId = loaded.sessionId;
+        } catch {
+          sessionId = null;
+        }
       }
-    ];
-
-    if (thread.acpSessionId && entry.acpClient.capabilities.loadSession) {
-      try {
-        const loaded = await entry.acpClient.loadSession({
-          sessionId: thread.acpSessionId,
+      if (!sessionId) {
+        const created = await client.newSession({
           cwd: entry.store.sessionDir,
           mcpServers,
           signal
         });
-        entry.acpSessionId = loaded.sessionId;
-      } catch {
-        entry.acpSessionId = null;
+        sessionId = created.sessionId;
+        thread.acpSessionId = created.sessionId;
+        entry.store.saveThread(thread);
       }
-    }
-    if (!entry.acpSessionId) {
-      const created = await entry.acpClient.newSession({
-        cwd: entry.store.sessionDir,
-        mcpServers,
-        signal
-      });
-      entry.acpSessionId = created.sessionId;
-      thread.acpSessionId = created.sessionId;
-      entry.store.saveThread(thread);
+
+      entry.acpClient = client;
+      entry.acpSessionId = sessionId;
+      entry.acpHarnessId = resolved;
+    } catch (err) {
+      await client.close();
+      throw err;
     }
   }
 
@@ -214,6 +226,7 @@ export async function runAcpAssistantTurn(
 
 export async function runOneShotAcpExpansionTurn(
   harnessRegistry: HarnessRegistry,
+  providerManager: ProviderManager,
   sessionsRoot: string,
   params: {
     systemPrompt: string;
@@ -224,7 +237,16 @@ export async function runOneShotAcpExpansionTurn(
 ): Promise<{ text: string; model?: string; provider?: string } | null> {
   const acpId = harnessRegistry.resolveFirstAvailableAcpHarness();
   if (!acpId) return null;
-  const spec = harnessRegistry.buildAcpLaunchSpec(acpId);
+  const conn = providerManager.resolveConnection();
+  const spec = harnessRegistry.buildAcpLaunchSpec(acpId, {
+    providerId: conn.preset.id,
+    protocol: conn.protocol,
+    baseUrl: conn.baseUrl,
+    model: conn.model,
+    hasApiKey: conn.hasApiKey,
+    apiKey: conn.apiKey,
+    mode: "expansion"
+  });
   if (!spec) return null;
 
   const scratchCwd = join(sessionsRoot, "_expansion-scratch");

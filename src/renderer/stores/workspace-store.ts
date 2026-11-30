@@ -215,14 +215,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
 
-  syncRestoredFileContent: (relPath, content) => {
+  syncRestoredFileContent: (relPath, content, contentHash) => {
     set((state) => {
       const buf = state.openFiles[relPath];
       if (!buf) return state;
       return {
         openFiles: {
           ...state.openFiles,
-          [relPath]: { ...buf, content, savedContent: content, dirty: false }
+          [relPath]: {
+            ...buf,
+            content,
+            savedContent: content,
+            ...(contentHash ? { contentHash } : {}),
+            dirty: false
+          }
         }
       };
     });
@@ -243,11 +249,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     await get().refreshWorkspace();
     const state = get();
     if (!getApi()) return;
+    const activeRoot = state.snapshot?.workspaceRoot;
     for (const ev of events) {
+      if (ev.workspaceRoot && activeRoot && ev.workspaceRoot !== activeRoot) {
+        continue;
+      }
       if (ev.type === "change") {
-        const buf = state.openFiles[ev.relPath];
+        const buf = get().openFiles[ev.relPath];
         if (buf && !buf.dirty && !buf.saving) {
-          await get().openFile(ev.relPath, true);
+          await get().syncExternalFileChange(ev.relPath);
         }
       }
     }

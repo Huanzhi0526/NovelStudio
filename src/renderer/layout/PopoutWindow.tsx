@@ -23,6 +23,8 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const dirty = content !== savedContent;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
+  const contentHashRef = useRef<string | undefined>(undefined);
+  const boundWorkspaceRootRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -32,12 +34,16 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     const api = window.novelApi;
     if (!api) return;
     setLoading(true);
-    const res = await api.file.read(relPath);
+    const res = await api.file.read(relPath, boundWorkspaceRootRef.current);
     if (!res.ok) {
       setError(res.error);
       setLoading(false);
       return;
     }
+    if (res.data.workspaceRoot && !boundWorkspaceRootRef.current) {
+      boundWorkspaceRootRef.current = res.data.workspaceRoot;
+    }
+    contentHashRef.current = res.data.contentHash;
     setContent(res.data.content);
     setSavedContent(res.data.content);
     setError(null);
@@ -57,6 +63,13 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     const unsubTheme = api.onThemeChanged((nextTheme) => setTheme(nextTheme));
     const unsubWs = api.onWorkspaceChanged((events) => {
       for (const ev of events) {
+        if (
+          ev.workspaceRoot &&
+          boundWorkspaceRootRef.current &&
+          ev.workspaceRoot !== boundWorkspaceRootRef.current
+        ) {
+          continue;
+        }
         if (ev.relPath === relPath && ev.type === "change" && !dirtyRef.current) {
           void loadFile();
           break;
@@ -75,12 +88,18 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     if (!api || loading || saving) return;
     setSaving(true);
     const targetContent = content;
-    const res = await api.file.write({ relPath, content: targetContent });
+    const res = await api.file.write({
+      relPath,
+      content: targetContent,
+      expectedHash: contentHashRef.current,
+      workspaceRoot: boundWorkspaceRootRef.current
+    });
     setSaving(false);
     if (!res.ok) {
       setError(res.error);
       return;
     }
+    contentHashRef.current = res.data.contentHash;
     setSavedContent(targetContent);
     setError(null);
     setFlash("已保存");
@@ -99,6 +118,12 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       error: error ?? undefined,
       onChange: setContent,
       onSave: handleSave,
+      onRestored: (restoredContent, contentHash) => {
+        if (contentHash) contentHashRef.current = contentHash;
+        setContent(restoredContent);
+        setSavedContent(restoredContent);
+        setError(null);
+      },
       onNotify: (msg) => {
         setFlash(msg);
         setTimeout(() => setFlash(null), 2400);

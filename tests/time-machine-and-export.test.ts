@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import JSZip from "jszip";
 import { afterEach, describe, expect, it } from "vitest";
 import { exportBook, listExportVolumes } from "../src/main/book/book-exporter";
-import { BookTimeMachineService } from "../src/main/book/time-machine";
+import { BookTimeMachineService, normalizeManuscriptRelPath } from "../src/main/book/time-machine";
 
 const tempRoots: string[] = [];
 
@@ -237,5 +237,89 @@ describe("BookTimeMachineService & BookExporter", () => {
     expect(docXml).toContain("山门试剑");
     expect(docXml).toContain("墨哥走进灯火阑珊的夜市");
     expect(docXml).not.toContain("群雄齐聚天剑台");
+  });
+
+  it("backs up unsaved currentEditorContent on restore (H2), preserves segment spaces and migrates snapshots on rename (M1)", () => {
+    const dir = makeTempDir();
+    const bookRoot = createSampleBook(dir);
+    const tm = new BookTimeMachineService({ storageDir: join(dir, "tm-m1-h2") });
+
+    try {
+      // M1: leading/trailing spaces in segment names must NOT be trimmed/merged
+      const spaced = normalizeManuscriptRelPath(bookRoot, "正文/ 第01章.md");
+      const unspaced = normalizeManuscriptRelPath(bookRoot, "正文/第01章.md");
+      expect(spaced).toBe("正文/ 第01章.md");
+      expect(unspaced).toBe("正文/第01章.md");
+      expect(spaced).not.toBe(unspaced);
+
+      const snapOld = tm.recordSnapshot({
+        bookRoot,
+        relPath: "正文/第一卷_山海初行/ch_b.md",
+        content: "旧版本快照内容",
+        trigger: "manual"
+      });
+      expect(snapOld).not.toBeNull();
+
+      // H2: restore with unsaved editor draft that differs from disk
+      const unsavedDraft = "作者刚写了一半还没保存的草稿！";
+      const res = tm.restoreSnapshot(bookRoot, snapOld!.id, {
+        currentEditorContent: unsavedDraft
+      });
+      expect(res.restoredContent).toBe("旧版本快照内容");
+      expect(res.contentHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(res.backupSnapshot?.trigger).toBe("before_restore");
+
+      const allSnaps = tm.listSnapshots(bookRoot, "正文/第一卷_山海初行/ch_b.md");
+      const draftSaved = allSnaps.some(
+        (s) => s.trigger === "before_restore" && tm.getSnapshot(bookRoot, s.id)?.content === unsavedDraft
+      );
+      expect(draftSaved).toBe(true);
+
+      // M1: migrate chapter rename + volume folder rename (including underscores in folder name)
+      const movedVol = tm.migratePathPrefix(
+        bookRoot,
+        "沧澜剑尊/正文/第一卷_山海初行",
+        "沧澜剑尊/正文/第一卷_山海重命名"
+      );
+      expect(movedVol).toBe(allSnaps.length);
+      expect(tm.listSnapshots(bookRoot, "正文/第一卷_山海初行/ch_b.md")).toHaveLength(0);
+      expect(tm.listSnapshots(bookRoot, "正文/第一卷_山海重命名/ch_b.md")).toHaveLength(allSnaps.length);
+
+      const movedChap = tm.migratePathPrefix(
+        bookRoot,
+        "正文/第一卷_山海重命名/ch_b.md",
+        "正文/第一卷_山海重命名/ch_b_renamed.md"
+      );
+      expect(movedChap).toBe(allSnaps.length);
+      expect(tm.listSnapshots(bookRoot, "正文/第一卷_山海重命名/ch_b_renamed.md")).toHaveLength(
+        allSnaps.length
+      );
+    } finally {
+      tm.closeAll();
+    }
+  });
+
+  it("ignores symlinks inside 正文/ pointing to ancestor or 设定/ during export (M4)", async () => {
+    const dir = makeTempDir();
+    const bookRoot = createSampleBook(dir);
+
+    // Plant symlinks inside 正文/ pointing to 设定/, ancestor .., and a cycle
+    symlinkSync(join(bookRoot, "设定"), join(bookRoot, "正文", "误链设定"));
+    symlinkSync(join(bookRoot, "正文"), join(bookRoot, "正文", "第一卷_山海初行", "自环"));
+    symlinkSync(join(bookRoot, "设定", "主角.md"), join(bookRoot, "正文", "误链文件.md"));
+
+    const vols = listExportVolumes(bookRoot);
+    expect(vols.map((v) => v.name)).toEqual(["第二卷_剑指中州", "第一卷_山海初行"]);
+
+    const outTxt = join(dir, "safe.txt");
+    const expRes = await exportBook({
+      bookRoot,
+      bookTitle: "沧澜剑尊",
+      format: "txt",
+      outputPath: outTxt
+    });
+    expect(expRes.chapterCount).toBe(3);
+    const txt = readFileSync(outTxt, "utf8");
+    expect(txt).not.toContain("主角设定");
   });
 });

@@ -11,10 +11,17 @@ import {
   isSkillToolCallAutoApproved,
   SkillsManager
 } from "../src/main/agent/skills-manager";
+import { runDirectChatTurn } from "../src/main/agent/direct-chat-runner";
 import { DirectExpansionEngine } from "../src/main/llm/direct-expansion";
 import { ProviderManager } from "../src/main/llm/provider-presets";
+import { parseReferenceFile } from "../src/main/reference/txt-epub-importer";
 import { SecretVault } from "../src/main/secret-vault";
 import { AppSettingsStore } from "../src/main/workspace/app-settings-store";
+import {
+  OPENCODE_SHA256_MAP,
+  resolveExpectedSha256,
+  runFetchOpencode
+} from "../scripts/fetch-opencode.mjs";
 
 const tempDirs: string[] = [];
 const openServers: Server[] = [];
@@ -259,5 +266,188 @@ describe("DirectExpansionEngine, SkillsManager, and fetch-opencode dry-run", () 
       );
       expect(out).toContain(c.expectedAsset);
     }
+  });
+
+  it("rejects truncated SSE streams with STREAM_TRUNCATED and rejects malformed tool JSON without executing tools (M2)", async () => {
+    const dir = makeTempDir("ns-m2-sse-");
+    const vault = new SecretVault({ vaultPath: join(dir, "secrets.vault") });
+    const settingsStore = new AppSettingsStore({ settingsPath: join(dir, "settings.json") });
+    const providerManager = new ProviderManager(vault, settingsStore);
+
+    let mode: "truncated-expand" | "truncated-chat" | "bad-tool-json" = "truncated-expand";
+    let chatTurnRound = 0;
+
+    const srv = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
+        res.flushHeaders();
+        if (mode === "truncated-expand") {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "半截正文" } }] })}\n\n`);
+          res.end(); // EOF without [DONE] or finish_reason
+          return;
+        }
+        if (mode === "truncated-chat") {
+          res.write(
+            `data: ${JSON.stringify({
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [{ index: 0, id: "call_1", function: { name: "book_write_file", arguments: '{"path":"设定/x.md"' } }]
+                  }
+                }
+              ]
+            })}\n\n`
+          );
+          res.end(); // Truncated mid-tool-call without finish_reason or [DONE]
+          return;
+        }
+        chatTurnRound += 1;
+        if (chatTurnRound === 1) {
+          res.write(
+            `data: ${JSON.stringify({
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [{ index: 0, id: "call_bad", function: { name: "book_read_file", arguments: "{not-valid-json" } }]
+                  },
+                  finish_reason: "tool_calls"
+                }
+              ]
+            })}\n\n`
+          );
+          res.write("data: [DONE]\n\n");
+          res.end();
+        } else {
+          res.write(
+            `data: ${JSON.stringify({
+              choices: [{ delta: { content: "已收到参数错误提示" }, finish_reason: "stop" }]
+            })}\n\n`
+          );
+          res.write("data: [DONE]\n\n");
+          res.end();
+        }
+      });
+    });
+    openServers.push(srv);
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    const port = (srv.address() as AddressInfo).port;
+
+    providerManager.saveProfile({
+      providerId: "openai",
+      apiKey: "sk-test",
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      model: "gpt-test",
+      setActive: true
+    });
+    const engine = new DirectExpansionEngine({ providerManager });
+
+    await expect(
+      engine.generate(
+        {
+          requestId: "req-trunc",
+          chapterTitle: "第01章",
+          chapterText: "前文(AI: 扩写)后文",
+          from: 2,
+          to: 10,
+          prompt: "扩写",
+          useMaterials: false,
+          cleanBefore: "前文",
+          cleanAfter: "后文",
+          materials: []
+        },
+        new AbortController().signal
+      )
+    ).rejects.toMatchObject({ code: "STREAM_TRUNCATED" });
+
+    mode = "truncated-chat";
+    const conn = providerManager.resolveConnection();
+    await expect(
+      runDirectChatTurn({
+        connection: conn,
+        systemPrompt: "sys",
+        historyMessages: [],
+        userPrompt: "hi",
+        toolContext: { adapter: null },
+        signal: new AbortController().signal,
+        onDelta: () => {},
+        onThought: () => {},
+        onToolStep: () => {}
+      })
+    ).rejects.toMatchObject({ code: "STREAM_TRUNCATED" });
+
+    mode = "bad-tool-json";
+    chatTurnRound = 0;
+    const steps: Array<{ status: string; detail?: string }> = [];
+    const chatRes = await runDirectChatTurn({
+      connection: conn,
+      systemPrompt: "sys",
+      historyMessages: [],
+      userPrompt: "hi",
+      toolContext: { adapter: null },
+      signal: new AbortController().signal,
+      onDelta: () => {},
+      onThought: () => {},
+      onToolStep: (s) => steps.push({ status: s.status, detail: s.detail })
+    });
+    expect(chatRes.text).toBe("已收到参数错误提示");
+    expect(steps.some((s) => s.status === "error" && s.detail?.includes("参数 JSON 解析失败"))).toBe(true);
+  });
+
+  it("enforces file/zip limits (M5) and pinned SHA-256 verification in fetch-opencode.mjs (M6)", async () => {
+    const dir = makeTempDir("ns-m5-m6-");
+
+    // M5: Reference importer rejects symlink and EPUB exceeding entry limit
+    const targetTxt = join(dir, "real.txt");
+    writeFileSync(targetTxt, "正文内容", "utf8");
+    const linkTxt = join(dir, "link.txt");
+    symlinkSync(targetTxt, linkTxt);
+    await expect(parseReferenceFile(linkTxt)).rejects.toThrow(/符号链接/);
+
+    const hugeEntriesZip = new JSZip();
+    for (let i = 0; i < 2005; i++) {
+      hugeEntriesZip.file(`item-${i}.txt`, "x");
+    }
+    const bigEpubPath = join(dir, "too-many.epub");
+    writeFileSync(bigEpubPath, await hugeEntriesZip.generateAsync({ type: "nodebuffer" }));
+    await expect(parseReferenceFile(bigEpubPath)).rejects.toThrow(/条目数超过上限/);
+
+    // M5: SkillsManager rejects symlink zip & excessive entry count
+    const manager = new SkillsManager(join(dir, "skills"));
+    const realZip = join(dir, "skill.zip");
+    const skillZip = new JSZip();
+    skillZip.file("s/SKILL.md", "---\nname: s\n---\n");
+    writeFileSync(realZip, await skillZip.generateAsync({ type: "nodebuffer" }));
+    const linkZip = join(dir, "link-skill.zip");
+    symlinkSync(realZip, linkZip);
+    await expect(manager.importZip(linkZip)).rejects.toThrow(/符号链接/);
+
+    const tooManySkillZip = new JSZip();
+    tooManySkillZip.file("s/SKILL.md", "---\nname: s\n---\n");
+    for (let i = 0; i < 505; i++) {
+      tooManySkillZip.file(`s/f-${i}.md`, "hi");
+    }
+    const tooManySkillPath = join(dir, "too-many-skill.zip");
+    writeFileSync(tooManySkillPath, await tooManySkillZip.generateAsync({ type: "nodebuffer" }));
+    await expect(manager.importZip(tooManySkillPath)).rejects.toThrow(/条目数超过/);
+
+    // M6: fetch-opencode.mjs pinned SHA-256 map & failure on unknown version or mismatch
+    expect(Object.keys(OPENCODE_SHA256_MAP["v1.19.6"])).toHaveLength(6);
+    expect(resolveExpectedSha256("v1.19.6", "linux-x64")).toBe(
+      OPENCODE_SHA256_MAP["v1.19.6"]["linux-x64"]
+    );
+    expect(() => resolveExpectedSha256("v9.9.9", "linux-x64")).toThrow(/No pinned SHA-256/);
+
+    // Verify runFetchOpencode rejects a mismatched download before extraction (dry-run vs tampered check)
+    await expect(
+      runFetchOpencode({
+        version: "v1.19.6",
+        platform: "linux",
+        arch: "x64",
+        outDir: join(dir, "bin"),
+        sha256: "bad-hex",
+        dryRun: true
+      })
+    ).rejects.toThrow(/Invalid --sha256/);
   });
 });

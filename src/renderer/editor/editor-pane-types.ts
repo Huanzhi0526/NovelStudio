@@ -9,6 +9,7 @@ export interface StandaloneEditorBuffer {
   error?: string;
   onChange: (nextContent: string) => void;
   onSave: () => Promise<void> | void;
+  onRestored?: (restoredContent: string, contentHash?: string) => void;
   onNotify?: (msg: string) => void;
 }
 

@@ -24,6 +24,7 @@ export function BoardDrawerPanel({
   isMaximized = false
 }: BoardDrawerPanelProps) {
   const board = useBoardStore((s) => s.board);
+  const loadedBookRoot = useBoardStore((s) => s.loadedBookRoot);
   const autoOutline = useBoardStore((s) => s.autoOutline);
   const loading = useBoardStore((s) => s.loading);
   const outlineLoading = useBoardStore((s) => s.outlineLoading);
@@ -37,11 +38,16 @@ export function BoardDrawerPanel({
     );
   }
 
-  if (loading && !board) {
+  const normalizeRoot = (p: string | null | undefined) =>
+    String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const isLoadedForActiveBook =
+    Boolean(board) && normalizeRoot(loadedBookRoot) === normalizeRoot(activeBook.bookRoot);
+
+  if (loading || (!isLoadedForActiveBook && !error)) {
     return <div className="ns-board-empty">正在读取《{activeBook.title}》的故事看板…</div>;
   }
 
-  if (!board) {
+  if (!board || !isLoadedForActiveBook) {
     return (
       <div className="ns-board-empty is-error">
         <AlertCircle size={15} />

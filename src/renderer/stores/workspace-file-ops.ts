@@ -14,6 +14,8 @@ function getApi() {
   return window.novelApi;
 }
 
+const openReqSeqByPath = new Map<string, number>();
+
 export function createFileStoreActions(set: SetState, get: GetState) {
   return {
     openFile: async (relPath: string, forceReload = false): Promise<boolean> => {
@@ -25,6 +27,10 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         get().syncActiveBookFromFile(relPath);
         return true;
       }
+
+      const reqRoot = get().snapshot?.workspaceRoot ?? null;
+      const seq = (openReqSeqByPath.get(relPath) ?? 0) + 1;
+      openReqSeqByPath.set(relPath, seq);
 
       const name = relPath.split("/").pop() ?? relPath;
       const dotIdx = name.lastIndexOf(".");
@@ -49,7 +55,16 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       }));
       get().syncActiveBookFromFile(relPath);
 
-      const res = await api.file.read(relPath);
+      const res = await api.file.read(relPath, reqRoot ?? undefined);
+      const currentState = get();
+      if (
+        (currentState.snapshot?.workspaceRoot ?? null) !== reqRoot ||
+        openReqSeqByPath.get(relPath) !== seq ||
+        !currentState.openFiles[relPath]
+      ) {
+        return false;
+      }
+
       if (!res.ok) {
         set((state) => {
           const cur = state.openFiles[relPath];
@@ -62,26 +77,77 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         return false;
       }
 
-      set((state) => ({
-        openFiles: {
-          ...state.openFiles,
-          [relPath]: {
-            relPath: res.data.relPath,
-            name: res.data.name,
-            extension: res.data.extension,
-            content: res.data.content,
-            savedContent: res.data.content,
-            dirty: false,
-            loading: false,
-            saving: false
-          }
+      set((state) => {
+        if (
+          (state.snapshot?.workspaceRoot ?? null) !== reqRoot ||
+          openReqSeqByPath.get(relPath) !== seq ||
+          !state.openFiles[relPath]
+        ) {
+          return state;
         }
-      }));
+        return {
+          openFiles: {
+            ...state.openFiles,
+            [relPath]: {
+              relPath: res.data.relPath,
+              name: res.data.name,
+              extension: res.data.extension,
+              content: res.data.content,
+              savedContent: res.data.content,
+              contentHash: res.data.contentHash,
+              dirty: false,
+              loading: false,
+              saving: false
+            }
+          }
+        };
+      });
       return true;
+    },
+
+    syncExternalFileChange: async (relPath: string): Promise<void> => {
+      const api = getApi();
+      const state = get();
+      const reqRoot = state.snapshot?.workspaceRoot ?? null;
+      const buf = state.openFiles[relPath];
+      if (!api || !reqRoot || !buf || buf.dirty || buf.saving || buf.loading) return;
+
+      const res = await api.file.read(relPath, reqRoot);
+      if (!res.ok) return;
+
+      set((latestState) => {
+        if ((latestState.snapshot?.workspaceRoot ?? null) !== reqRoot) return latestState;
+        const latestBuf = latestState.openFiles[relPath];
+        if (!latestBuf || latestBuf.dirty || latestBuf.saving || latestBuf.loading) {
+          return latestState;
+        }
+        if (res.data.content === latestBuf.content) {
+          if (res.data.contentHash === latestBuf.contentHash) return latestState;
+          return {
+            openFiles: {
+              ...latestState.openFiles,
+              [relPath]: { ...latestBuf, contentHash: res.data.contentHash }
+            }
+          };
+        }
+        return {
+          openFiles: {
+            ...latestState.openFiles,
+            [relPath]: {
+              ...latestBuf,
+              content: res.data.content,
+              savedContent: res.data.content,
+              contentHash: res.data.contentHash,
+              dirty: false
+            }
+          }
+        };
+      });
     },
 
     saveFile: async (relPath: string): Promise<boolean> => {
       const api = getApi();
+      const reqRoot = get().snapshot?.workspaceRoot ?? null;
       const buf = get().openFiles[relPath];
       if (!api || !buf || buf.loading) return false;
 
@@ -90,12 +156,20 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       }));
 
       const contentToSave = buf.content;
-      const res = await api.file.write({ relPath, content: contentToSave });
+      const res = await api.file.write({
+        relPath,
+        content: contentToSave,
+        expectedHash: buf.contentHash,
+        workspaceRoot: reqRoot ?? undefined
+      });
       if (!res.ok) {
-        set((state) => ({
-          errorMessage: res.error,
-          openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: false } }
-        }));
+        set((state) => {
+          if (!state.openFiles[relPath]) return { errorMessage: res.error };
+          return {
+            errorMessage: res.error,
+            openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: false } }
+          };
+        });
         return false;
       }
 
@@ -108,6 +182,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
             [relPath]: {
               ...latest,
               savedContent: contentToSave,
+              contentHash: res.data.contentHash,
               dirty: latest.content !== contentToSave,
               saving: false
             }

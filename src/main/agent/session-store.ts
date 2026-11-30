@@ -365,14 +365,59 @@ export class AssistantSessionStore {
         toUndo.push(cp);
       }
     }
+    if (toUndo.length === 0) {
+      throw new SandboxError("CHECKPOINT_ALREADY_UNDONE", "该修改快照已被撤回");
+    }
 
-    // Strict reverse order: newest change restored first down to target checkpoint
+    const grouped = new Map<string, AssistantCheckpoint[]>();
     for (const cp of toUndo) {
-      adapter.restoreSnapshot({
-        relPath: cp.relPath,
-        existedBefore: cp.existedBefore,
-        beforeContent: cp.beforeContent
+      const normPath = cp.relPath.split(/[\\/]+/).filter(Boolean).join("/");
+      const list = grouped.get(normPath) ?? [];
+      list.push(cp);
+      grouped.set(normPath, list);
+    }
+
+    const plannedRestores: Array<{
+      relPath: string;
+      existedBefore: boolean;
+      beforeContent: string;
+    }> = [];
+
+    for (const [relPath, items] of grouped.entries()) {
+      const newest = items[0];
+      const oldest = items[items.length - 1];
+
+      for (let i = 0; i < items.length - 1; i++) {
+        const later = items[i];
+        const earlier = items[i + 1];
+        if (!later.existedBefore || later.beforeContent !== earlier.afterContent) {
+          throw new SandboxError(
+            "CHECKPOINT_CONFLICT",
+            `文件 ${relPath} 的历史快照链不连续，已中止撤回以保护当前内容`
+          );
+        }
+      }
+
+      const disk = adapter.readCurrentFileForConflictCheck(relPath);
+      if (!disk.exists || disk.content !== newest.afterContent) {
+        throw new SandboxError(
+          "CHECKPOINT_CONFLICT",
+          `文件 ${relPath} 在 AI 修改后已被手动修改或删除，已中止撤回以保护后续手写内容`
+        );
+      }
+
+      plannedRestores.push({
+        relPath: oldest.relPath,
+        existedBefore: oldest.existedBefore,
+        beforeContent: oldest.beforeContent
       });
+    }
+
+    for (const restore of plannedRestores) {
+      adapter.restoreSnapshot(restore);
+    }
+
+    for (const cp of toUndo) {
       cp.undone = true;
     }
     this.saveCheckpoints();

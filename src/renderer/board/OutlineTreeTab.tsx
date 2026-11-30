@@ -73,6 +73,12 @@ export function OutlineTreeTab({
   };
 
   const importFromAutoOutline = () => {
+    const store = useBoardStore.getState();
+    const norm = (p: string | null | undefined) =>
+      String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+    if (!store.board || norm(store.loadedBookRoot) !== norm(activeBook.bookRoot)) {
+      return;
+    }
     const importedNodes: OutlineTreeNode[] = autoOutline.map((item) => ({
       id: item.id,
       parentId: item.parentId,
@@ -84,7 +90,7 @@ export function OutlineTreeTab({
       order: item.order
     }));
     void writeBoard({
-      ...board,
+      ...store.board,
       outlineTree: {
         mode: "custom",
         nodes: importedNodes

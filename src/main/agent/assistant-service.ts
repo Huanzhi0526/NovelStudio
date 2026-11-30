@@ -50,12 +50,15 @@ export class AssistantService {
   }
 
   private resolveEntry(scope?: AssistantBookScopePayload): BookEntry {
-    const rawRoot = scope?.bookRoot?.trim() || null;
+    const authorizedScope = this.opts.resolveAuthorizedBookScope
+      ? this.opts.resolveAuthorizedBookScope(scope)
+      : scope;
+    const rawRoot = authorizedScope?.bookRoot?.trim() || null;
     const adapter = rawRoot ? new VaultBookAdapter({ bookRoot: rawRoot }) : null;
     const bookKey = adapter ? adapter.bookRoot : GLOBAL_BOOK_KEY;
-    const bookId = scope?.bookId?.trim() || (adapter ? "." : "__global__");
+    const bookId = authorizedScope?.bookId?.trim() || (adapter ? "." : "__global__");
     const bookTitle =
-      scope?.bookTitle?.trim() || (adapter ? basename(adapter.bookRoot) : "通用创作助手");
+      authorizedScope?.bookTitle?.trim() || (adapter ? basename(adapter.bookRoot) : "通用创作助手");
 
     const existing = this.entries.get(bookKey);
     if (existing) {
@@ -565,7 +568,12 @@ export class AssistantService {
     signal: AbortSignal;
     onChunk: (delta: string) => void;
   }): Promise<{ text: string; model?: string; provider?: string } | null> {
-    return runOneShotAcpExpansionTurn(this.opts.harnessRegistry, this.sessionsRoot, params);
+    return runOneShotAcpExpansionTurn(
+      this.opts.harnessRegistry,
+      this.opts.providerManager,
+      this.sessionsRoot,
+      params
+    );
   }
 
   /**

@@ -18,7 +18,7 @@ export interface UseChapterTimeMachineOptions {
   isDirty: boolean;
   viewRef: MutableRefObject<EditorView | null>;
   lastSyncedContentRef: MutableRefObject<string>;
-  onApplyRestored: (content: string) => void;
+  onApplyRestored: (content: string, contentHash?: string) => void;
 }
 
 export function useChapterTimeMachine({
@@ -53,7 +53,7 @@ export function useChapterTimeMachine({
   }, []);
 
   const handleRestored = useCallback(
-    (restoredContent: string) => {
+    (restoredContent: string, contentHash?: string) => {
       const view = viewRef.current;
       lastSyncedContentRef.current = restoredContent;
       if (view && view.state.doc.toString() !== restoredContent) {
@@ -62,7 +62,7 @@ export function useChapterTimeMachine({
           annotations: [externalSyncAnnotation.of(true), Transaction.addToHistory.of(false)]
         });
       }
-      onApplyRestored(restoredContent);
+      onApplyRestored(restoredContent, contentHash);
     },
     [lastSyncedContentRef, onApplyRestored, viewRef]
   );
@@ -96,7 +96,7 @@ export interface TimeMachineDrawerProps {
   relPath: string;
   currentContent: string;
   onClose: () => void;
-  onRestored: (restoredContent: string) => void;
+  onRestored: (restoredContent: string, contentHash?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -250,13 +250,18 @@ export function TimeMachineDrawer({
     const api = window.novelApi;
     if (!api || !detail || !bookRoot) return;
     setRestoring(true);
-    const res = await api.timeMachine.restore({ bookRoot, bookId, snapshotId: detail.id });
+    const res = await api.timeMachine.restore({
+      bookRoot,
+      bookId,
+      snapshotId: detail.id,
+      currentEditorContent: currentContent
+    });
     setRestoring(false);
     if (!res.ok) {
       onNotify(`恢复失败：${res.error}`);
       return;
     }
-    onRestored(res.data.restoredContent);
+    onRestored(res.data.restoredContent, res.data.contentHash);
     await loadList();
     onNotify("已恢复到所选版本（当前稿已自动保存为「恢复前自动备份」）");
   };

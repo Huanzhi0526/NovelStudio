@@ -15,6 +15,7 @@ import { scanBookAutoOutline } from "../book/outline-scanner";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
 import { resolveExistingDir } from "../book/workspace-scope";
 import { resolveScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
+import { assertTrustedIpcSender } from "./ipc-guard";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_MIME_BY_EXT: Record<string, string> = {
@@ -129,8 +130,9 @@ function readImageDataUrlInWorkspace(
 export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
   ipcMain.handle(
     "board:read",
-    (_event, payload?: BookScopePayload): Promise<IpcResult<BookVisualBoard>> =>
+    (event, payload?: BookScopePayload): Promise<IpcResult<BookVisualBoard>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
@@ -142,8 +144,9 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
 
   ipcMain.handle(
     "board:write",
-    (_event, payload: BookScopePayload & { board: unknown }): Promise<IpcResult<BookVisualBoard>> =>
+    (event, payload: BookScopePayload & { board: unknown }): Promise<IpcResult<BookVisualBoard>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
@@ -159,10 +162,11 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
   ipcMain.handle(
     "board:patch",
     (
-      _event,
+      event,
       payload: BookScopePayload & { ops: ReadonlyArray<BoardPatchOp> }
     ): Promise<IpcResult<BookVisualBoard>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
@@ -176,8 +180,9 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
 
   ipcMain.handle(
     "board:getAutoOutline",
-    (_event, payload?: BookScopePayload): Promise<IpcResult<AutoOutlineItem[]>> =>
+    (event, payload?: BookScopePayload): Promise<IpcResult<AutoOutlineItem[]>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         return scanBookAutoOutline(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
       })
@@ -186,10 +191,11 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
   ipcMain.handle(
     "graph:getEntityGraph",
     (
-      _event,
+      event,
       payload?: BookScopePayload & { includeOutline?: boolean }
     ): Promise<IpcResult<EntityGraphData>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(deps.getActiveRoot, payload);
         return buildBookEntityGraph(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId, {
           includeOutline: payload?.includeOutline
@@ -200,10 +206,11 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
   ipcMain.handle(
     "file:readImageDataUrl",
     (
-      _event,
+      event,
       payload: { relPath: string; bookRoot?: string; canvasRelPath?: string }
     ): Promise<IpcResult<ReadImageDataUrlResult>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         const activeRoot = deps.getActiveRoot();
         if (!activeRoot) {
           throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
@@ -215,23 +222,30 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
   ipcMain.handle(
     "window:openBoardPopout",
     (
-      _event,
+      event,
       payload?: { bookId?: string; bookRoot?: string; tab?: string; title?: string }
     ): Promise<IpcResult<{ windowId: number }>> =>
       wrapIpc(() => {
-        const activeRoot = deps.getActiveRoot();
-        if (!activeRoot) {
-          throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
-        }
-        const windowId = deps.openBoardPopoutWindow(payload);
+        assertTrustedIpcSender(event);
+        const scoped = resolveScopedBook(deps.getActiveRoot, {
+          bookId: payload?.bookId,
+          bookRoot: payload?.bookRoot
+        });
+        const windowId = deps.openBoardPopoutWindow({
+          bookId: scoped.bookId,
+          bookRoot: scoped.bookRoot,
+          tab: payload?.tab,
+          title: payload?.title
+        });
         return { windowId };
       })
   );
 
   ipcMain.handle(
     "window:focusMainAndOpenFile",
-    (_event, relPath: string): Promise<IpcResult<{ ok: boolean }>> =>
+    (event, relPath: string): Promise<IpcResult<{ ok: boolean }>> =>
       wrapIpc(() => {
+        assertTrustedIpcSender(event);
         if (typeof relPath === "string" && relPath.trim()) {
           deps.focusMainAndOpenFile(relPath.trim());
         }

@@ -1,8 +1,13 @@
 import * as chardet from "chardet";
 import JSZip from "jszip";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { basename, extname, posix as pathPosix } from "node:path";
 import { cleanMarkdownForPureCopy, parseSimpleFrontmatter } from "../../shared/markdown-clean";
+
+export const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
+export const MAX_EPUB_ZIP_ENTRIES = 2000;
+export const MAX_EPUB_ENTRY_BYTES = 10 * 1024 * 1024;
+export const MAX_EPUB_TOTAL_BYTES = 120 * 1024 * 1024;
 
 export interface ImportedParagraph {
   ordinal: number;
@@ -201,27 +206,42 @@ function htmlToParagraphs(html: string): { heading: string; lines: string[] } {
 
 async function importEpubBuffer(buf: Buffer, fallbackTitle: string): Promise<ImportedBookPayload> {
   const zip = await JSZip.loadAsync(buf);
+  const allEntries = Object.values(zip.files).filter((f) => !f.dir);
+  if (allEntries.length > MAX_EPUB_ZIP_ENTRIES) {
+    throw new Error(`EPUB 内部条目数超过上限（>${MAX_EPUB_ZIP_ENTRIES}）`);
+  }
+
+  let totalUncompressedBytes = 0;
+  const readZipTextWithBudget = async (entry: JSZip.JSZipObject): Promise<string> => {
+    const entryBuf = await entry.async("nodebuffer");
+    if (entryBuf.length > MAX_EPUB_ENTRY_BYTES) {
+      throw new Error(`EPUB 单条目解压大小超过 10MB 上限: ${entry.name}`);
+    }
+    totalUncompressedBytes += entryBuf.length;
+    if (totalUncompressedBytes > MAX_EPUB_TOTAL_BYTES) {
+      throw new Error("EPUB 累计解压大小超过 120MB 安全上限");
+    }
+    return entryBuf.toString("utf8");
+  };
 
   const findEntryCaseInsensitive = (targetPath: string) => {
     const direct = zip.file(targetPath);
     if (direct) return direct;
     const lower = targetPath.toLowerCase();
-    return Object.values(zip.files).find((f) => !f.dir && f.name.toLowerCase() === lower) ?? null;
+    return allEntries.find((f) => f.name.toLowerCase() === lower) ?? null;
   };
 
   let opfPath = "";
   const containerFile = findEntryCaseInsensitive("META-INF/container.xml");
   if (containerFile) {
-    const containerXml = await containerFile.async("string");
+    const containerXml = await readZipTextWithBudget(containerFile);
     const rootfileTag = /<rootfile\b[^>]*>/i.exec(containerXml)?.[0];
     if (rootfileTag) {
       opfPath = extractXmlAttr(rootfileTag, "full-path") ?? "";
     }
   }
   if (!opfPath) {
-    const anyOpf = Object.values(zip.files).find(
-      (f) => !f.dir && f.name.toLowerCase().endsWith(".opf")
-    );
+    const anyOpf = allEntries.find((f) => f.name.toLowerCase().endsWith(".opf"));
     opfPath = anyOpf?.name ?? "";
   }
   if (!opfPath) {
@@ -232,7 +252,7 @@ async function importEpubBuffer(buf: Buffer, fallbackTitle: string): Promise<Imp
   if (!opfEntry) {
     throw new Error(`找不到 OPF 文件: ${opfPath}`);
   }
-  const opfXml = await opfEntry.async("string");
+  const opfXml = await readZipTextWithBudget(opfEntry);
   const opfDir = pathPosix.dirname(opfPath);
 
   const title = extractXmlTagText(opfXml, "dc:title") || fallbackTitle;
@@ -280,7 +300,7 @@ async function importEpubBuffer(buf: Buffer, fallbackTitle: string): Promise<Imp
     const entry = findEntryCaseInsensitive(resolvedHref);
     if (!entry) continue;
 
-    const html = await entry.async("string");
+    const html = await readZipTextWithBudget(entry);
     const { heading, lines } = htmlToParagraphs(html);
     if (lines.length === 0) continue;
 
@@ -376,6 +396,16 @@ function importMarkdownBuffer(buf: Buffer, fallbackTitle: string): ImportedBookP
 }
 
 export async function parseReferenceFile(filePath: string): Promise<ImportedBookPayload> {
+  const lst = lstatSync(filePath);
+  if (lst.isSymbolicLink()) {
+    throw new Error("禁止导入符号链接参考书文件");
+  }
+  if (!lst.isFile()) {
+    throw new Error("仅支持导入常规参考书文件");
+  }
+  if (lst.size > MAX_REFERENCE_FILE_BYTES) {
+    throw new Error("参考书文件大小超过 64MB 安全上限");
+  }
   const ext = extname(filePath).toLowerCase();
   const baseName = basename(filePath, ext).trim() || "未命名参考书";
   const buf = readFileSync(filePath);

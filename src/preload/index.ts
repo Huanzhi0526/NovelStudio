@@ -78,8 +78,13 @@ export interface NovelBridgeApi {
     }): Promise<IpcResult<{ result: NormalizeChaptersResult; snapshot: WorkspaceSnapshot }>>;
   };
   file: {
-    read(relPath: string): Promise<IpcResult<ReadWorkspaceFileResult>>;
-    write(payload: { relPath: string; content: string }): Promise<IpcResult<WriteWorkspaceFileResult>>;
+    read(relPath: string, workspaceRoot?: string): Promise<IpcResult<ReadWorkspaceFileResult>>;
+    write(payload: {
+      relPath: string;
+      content: string;
+      expectedHash?: string;
+      workspaceRoot?: string;
+    }): Promise<IpcResult<WriteWorkspaceFileResult>>;
     create(payload: {
       relPath: string;
       content?: string;
@@ -258,6 +263,7 @@ export interface NovelBridgeApi {
       bookRoot?: string;
       bookId?: string;
       snapshotId: string;
+      currentEditorContent?: string;
     }): Promise<IpcResult<TimeMachineRestoreResult>>;
   };
   export: {
@@ -310,7 +316,8 @@ const novelApi: NovelBridgeApi = {
     normalizeChapters: (payload) => ipcRenderer.invoke("workspace:normalizeChapters", payload)
   },
   file: {
-    read: (relPath) => ipcRenderer.invoke("file:read", relPath),
+    read: (relPath, workspaceRoot) =>
+      ipcRenderer.invoke("file:read", workspaceRoot ? { relPath, workspaceRoot } : relPath),
     write: (payload) => ipcRenderer.invoke("file:write", payload),
     create: (payload) => ipcRenderer.invoke("file:create", payload),
     createFolder: (relPath) => ipcRenderer.invoke("file:createFolder", relPath),

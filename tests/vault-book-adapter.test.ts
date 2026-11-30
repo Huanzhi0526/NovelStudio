@@ -160,6 +160,40 @@ describe("VaultBookAdapter", () => {
     // Symlinked material should also be excluded from listMaterials
     const mats = adapter.listMaterials();
     expect(mats.some((m) => m.path.includes("越界"))).toBe(false);
+
+    // C2: Internal book directory symlink pointing to 正文/ or .novel-studio/ must be blocked 100%
+    symlinkSync(join(bookDir, "正文"), join(bookDir, "设定", "link_to_ms"));
+    symlinkSync(join(bookDir, ".novel-studio"), join(bookDir, "设定", "link_to_cfg"));
+    const danglingTarget = join(bookDir, "正文", "待创建章.md");
+    symlinkSync(danglingTarget, join(bookDir, "设定", "dangling_ms.md"));
+
+    for (const action of [
+      () => adapter.writeMaterialFile("设定/link_to_ms/第一卷/第01章.md", "篡改正文"),
+      () => adapter.writeMaterialFile("设定/link_to_ms/新章节.md", "绕过新建"),
+      () => adapter.patchMaterialFile("设定/link_to_ms/第一卷/第01章.md", "夜雨", "晴天"),
+      () =>
+        adapter.restoreSnapshot({
+          relPath: "设定/link_to_ms/第一卷/第01章.md",
+          existedBefore: false
+        }),
+      () => adapter.writeMaterialFile("设定/link_to_cfg/board.md", "绕过隐藏目录"),
+      () => adapter.writeMaterialFile("设定/dangling_ms.md", "悬空符号链接写入"),
+      () =>
+        adapter.restoreSnapshot({
+          relPath: "设定/dangling_ms.md",
+          existedBefore: false
+        })
+    ]) {
+      try {
+        action();
+        expect.fail("Expected SYMLINK_FORBIDDEN or FORBIDDEN_MANUSCRIPT_WRITE");
+      } catch (err) {
+        expect(["SYMLINK_FORBIDDEN", "FORBIDDEN_MANUSCRIPT_WRITE", "FORBIDDEN_PATH"]).toContain(
+          getErrorCode(err)
+        );
+      }
+    }
+    expect(readFileSync(join(bookDir, "正文", "第一卷", "第01章.md"), "utf8")).toContain("夜雨落青瓦");
   });
 
   it("validates, patches, and restores .novel-studio/board.json, order.json, and book.json", () => {
