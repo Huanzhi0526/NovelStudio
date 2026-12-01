@@ -31,8 +31,7 @@ const VALID_PROVIDER_IDS = new Set<ProviderPresetId>([
 
 const VALID_HARNESS_IDS = new Set<HarnessId>([
   "auto",
-  "direct",
-  "opencode-bundled",
+  "builtin-pi",
   "opencode-system",
   "gemini",
   "claude",
@@ -78,6 +77,13 @@ function isValidProviderId(id: unknown): id is ProviderPresetId {
 
 function isValidHarnessId(id: unknown): id is HarnessId {
   return typeof id === "string" && VALID_HARNESS_IDS.has(id as HarnessId);
+}
+
+function normalizeHarnessId(id: unknown): HarnessId {
+  if (id === "direct" || id === "opencode-bundled") {
+    return "auto";
+  }
+  return isValidHarnessId(id) ? id : "auto";
 }
 
 function sanitizeRecentEntries(raw: unknown): RecentWorkspaceEntry[] {
@@ -219,9 +225,7 @@ export class AppSettingsStore {
           ? parsed.activeProviderId
           : "deepseek",
         providerConfigs: sanitizeProviderConfigs(parsed.providerConfigs),
-        activeHarnessId: isValidHarnessId(parsed.activeHarnessId)
-          ? parsed.activeHarnessId
-          : "auto",
+        activeHarnessId: normalizeHarnessId(parsed.activeHarnessId),
         webSearchEnabled:
           typeof parsed.webSearchEnabled === "boolean" ? parsed.webSearchEnabled : true,
         autoCheckUpdates:
@@ -257,7 +261,7 @@ export class AppSettingsStore {
         ? next.activeProviderId
         : "deepseek",
       providerConfigs: sanitizeProviderConfigs(next.providerConfigs),
-      activeHarnessId: isValidHarnessId(next.activeHarnessId) ? next.activeHarnessId : "auto",
+      activeHarnessId: normalizeHarnessId(next.activeHarnessId),
       webSearchEnabled:
         typeof next.webSearchEnabled === "boolean" ? next.webSearchEnabled : true,
       autoCheckUpdates:

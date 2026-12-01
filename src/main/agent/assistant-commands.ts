@@ -8,8 +8,8 @@ import type {
 } from "../../shared/types";
 import { formatHistoryMessages, parseCompactPayload } from "./assistant-context";
 import type { AssistantCommandDeps, BookEntry } from "./assistant-types";
-import { runDirectChatTurn } from "./direct-chat-runner";
 import { executeBookMcpTool } from "./mcp-tools";
+import { runPiAssistantTurn } from "./pi-assistant-runner";
 
 export async function handleAssistantSlashCommand(
   deps: AssistantCommandDeps,
@@ -187,7 +187,7 @@ async function compactAssistantThread(
   if (conn.hasApiKey || conn.preset.apiKeyOptional) {
     const ctrl = new AbortController();
     try {
-      const res = await runDirectChatTurn({
+      const res = await runPiAssistantTurn({
         connection: conn,
         systemPrompt:
           '你是小说创作工作台的上下文压缩助手。请输出纯 JSON：{"summary":"简洁 Markdown 概括已确认设定、剧情决策与待办（<=800字）","logTitle":"简短阶段标题（<=18字）","logBullets":"- 要点1\\n- 要点2"}。禁止编造。',
@@ -195,6 +195,8 @@ async function compactAssistantThread(
         userPrompt: `作品：《${entry.bookTitle}》${instructions ? `\n额外要求：${instructions}` : ""}\n\n历史对话：\n${history.map((h) => `${h.role}: ${h.content}`).join("\n\n")}`,
         toolContext: { adapter: null },
         signal: ctrl.signal,
+        disableTools: true,
+        maxToolRounds: 1,
         onDelta: () => {},
         onThought: () => {},
         onToolStep: () => {}

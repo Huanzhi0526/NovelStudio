@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AcpClient, buildAcpChildEnv } from "../src/main/agent/acp-client";
 import { HarnessRegistry } from "../src/main/agent/harness-registry";
+import { AppSettingsStore } from "../src/main/workspace/app-settings-store";
 
 const tempDirs: string[] = [];
 
@@ -141,12 +142,10 @@ rl.on("line", (line) => {
     }
   });
 
-  it("generates isolated opencode.json with env placeholders and probes PATH + bundled binaries", () => {
+  it("generates isolated opencode.json with env placeholders and probes PATH binaries without bundled opencode", () => {
     const dir = makeTempDir("ns-m3-harness-");
     const userDataDir = join(dir, "userData");
-    const bundledDir = join(dir, "bundled");
     const pathBinDir = join(dir, "path-bin");
-    mkdirSync(bundledDir, { recursive: true });
     mkdirSync(pathBinDir, { recursive: true });
 
     const makeExec = (folder: string, name: string, windowsExtension = ".cmd") => {
@@ -157,7 +156,6 @@ rl.on("line", (line) => {
       return file;
     };
 
-    const bundledOpencode = makeExec(bundledDir, "opencode", ".exe");
     const geminiBin = makeExec(pathBinDir, "gemini");
     const claudeBin = makeExec(pathBinDir, "claude");
     const codexBin = makeExec(pathBinDir, "codex");
@@ -165,12 +163,14 @@ rl.on("line", (line) => {
 
     const registry = new HarnessRegistry({
       userDataDir,
-      bundledBinDir: bundledDir,
       env: { PATH: pathBinDir, HOME: dir }
     });
 
     const detected = registry.detectAll(true);
-    expect(detected.find((d) => d.id === "opencode-bundled")?.commandPath).toBe(bundledOpencode);
+    expect(detected.find((d) => d.id === "builtin-pi")?.available).toBe(true);
+    expect(detected.find((d) => d.id === "builtin-pi")?.source).toBe("builtin-pi");
+    expect((detected as Array<{ id: string }>).some((d) => d.id === "opencode-bundled")).toBe(false);
+    expect((detected as Array<{ id: string }>).some((d) => d.id === "direct")).toBe(false);
     expect(detected.find((d) => d.id === "gemini")?.commandPath).toBe(geminiBin);
     expect(detected.find((d) => d.id === "claude")?.commandPath).toBe(claudeBin);
     expect(detected.find((d) => d.id === "codex")?.commandPath).toBe(codexBin);
@@ -260,10 +260,10 @@ rl.on("line", (line) => {
     expect(expCfg.permission).toEqual({ "*": "deny" });
     expect(expCfg.mcp).toBeUndefined();
 
-    // C1: auto resolves to direct when key configured, and NEVER auto-selects 3rd-party CLI
-    expect(registry.resolveHarness("auto", true)).toBe("direct");
-    expect(registry.resolveHarness("auto", false)).toBe("opencode-bundled");
-    expect(registry.resolveFirstAvailableAcpHarness()).toBe("opencode-bundled");
+    // Auto resolves to builtin-pi regardless of key state and NEVER auto-selects 3rd-party CLI
+    expect(registry.resolveHarness("auto", true)).toBe("builtin-pi");
+    expect(registry.resolveHarness("auto", false)).toBe("builtin-pi");
+    expect(registry.resolveFirstAvailableAcpHarness()).toBeNull();
 
     const thirdPartyOnlyDir = makeTempDir("ns-m3-3p-only-");
     const tpBinDir = join(thirdPartyOnlyDir, "bin");
@@ -274,27 +274,35 @@ rl.on("line", (line) => {
     makeExec(tpBinDir, "agy");
     const tpRegistry = new HarnessRegistry({
       userDataDir: join(thirdPartyOnlyDir, "ud"),
-      bundledBinDir: join(thirdPartyOnlyDir, "empty-bundled"),
       env: { PATH: tpBinDir, HOME: thirdPartyOnlyDir }
     });
-    expect(tpRegistry.resolveHarness("auto", false)).toBe("direct");
+    expect(tpRegistry.resolveHarness("auto", false)).toBe("builtin-pi");
     expect(tpRegistry.resolveFirstAvailableAcpHarness()).toBeNull();
     // Explicit manual selection of third-party CLI remains allowed
     expect(tpRegistry.resolveHarness("claude", false)).toBe("claude");
 
-    // F1: auto NEVER auto-selects opencode-system when opencode-bundled is absent; strips OPENCODE_* from parent env
+    // Auto NEVER auto-selects opencode-system; strips OPENCODE_* from parent env
     const sysOnlyDir = makeTempDir("ns-m3-sys-only-");
     const sysBinDir = join(sysOnlyDir, "bin");
     mkdirSync(sysBinDir, { recursive: true });
     makeExec(sysBinDir, "opencode");
     const sysRegistry = new HarnessRegistry({
       userDataDir: join(sysOnlyDir, "ud"),
-      bundledBinDir: join(sysOnlyDir, "empty-bundled"),
       env: { PATH: sysBinDir, HOME: sysOnlyDir }
     });
-    expect(sysRegistry.resolveHarness("auto", false)).toBe("direct");
+    expect(sysRegistry.resolveHarness("auto", false)).toBe("builtin-pi");
     expect(sysRegistry.resolveFirstAvailableAcpHarness()).toBeNull();
     expect(sysRegistry.resolveHarness("opencode-system", false)).toBe("opencode-system");
+
+    // Legacy v0.1.0 settings activeHarnessId ("direct" / "opencode-bundled") migrate cleanly to "auto"
+    const settingsPath = join(dir, "legacy-settings.json");
+    writeFileSync(settingsPath, JSON.stringify({ version: 1, activeHarnessId: "direct" }), "utf8");
+    const settingsStore = new AppSettingsStore({ settingsPath });
+    expect(settingsStore.load().activeHarnessId).toBe("auto");
+    writeFileSync(settingsPath, JSON.stringify({ version: 1, activeHarnessId: "opencode-bundled" }), "utf8");
+    expect(settingsStore.load().activeHarnessId).toBe("auto");
+    settingsStore.update({ activeHarnessId: "builtin-pi" });
+    expect(settingsStore.load().activeHarnessId).toBe("builtin-pi");
 
     const launchSpec = sysRegistry.buildAcpLaunchSpec("opencode-system", {
       providerId: "deepseek",

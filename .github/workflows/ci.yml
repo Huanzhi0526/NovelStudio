@@ -39,6 +39,3 @@ jobs:
 
       - name: Build application
         run: npm run build
-
-      - name: Dry-run opencode binary fetcher
-        run: node scripts/fetch-opencode.mjs --dry-run

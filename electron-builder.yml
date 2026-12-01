@@ -17,13 +17,6 @@ files:
   - package.json
   - LICENSE
 
-extraResources:
-  - from: resources/bin
-    to: bin
-    filter:
-      - "**/*"
-      - "!.gitkeep"
-
 linux:
   target:
     - AppImage

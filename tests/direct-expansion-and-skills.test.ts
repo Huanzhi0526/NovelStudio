@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -11,7 +10,6 @@ import {
   isSkillToolCallAutoApproved,
   SkillsManager
 } from "../src/main/agent/skills-manager";
-import { parseToolArgsStrict, runDirectChatTurn } from "../src/main/agent/direct-chat-runner";
 import { parseAnthropicSse } from "../src/main/llm/sse-stream";
 import { readZipEntryWithBudget } from "../src/main/book/zip-budget";
 import { DirectExpansionEngine } from "../src/main/llm/direct-expansion";
@@ -19,11 +17,6 @@ import { ProviderManager } from "../src/main/llm/provider-presets";
 import { parseReferenceFile } from "../src/main/reference/txt-epub-importer";
 import { SecretVault } from "../src/main/secret-vault";
 import { AppSettingsStore } from "../src/main/workspace/app-settings-store";
-import {
-  OPENCODE_SHA256_MAP,
-  resolveExpectedSha256,
-  runFetchOpencode
-} from "../scripts/fetch-opencode.mjs";
 
 const tempDirs: string[] = [];
 const openServers: Server[] = [];
@@ -46,7 +39,7 @@ afterEach(async () => {
   }
 });
 
-describe("DirectExpansionEngine, SkillsManager, and fetch-opencode dry-run", () => {
+describe("DirectExpansionEngine, SkillsManager, and SSE guards", () => {
   it("streams OpenAI SSE expansion, trims repeated boundary sentences, supports AbortSignal, and falls back to ACP without API key", async () => {
     const dir = makeTempDir("ns-m3-expand-");
     const vault = new SecretVault({ vaultPath: join(dir, "secrets.vault") });
@@ -250,85 +243,19 @@ describe("DirectExpansionEngine, SkillsManager, and fetch-opencode dry-run", () 
     ).toBe(false);
   });
 
-  it("maps cross-platform opencode binary assets accurately in fetch-opencode.mjs --dry-run", () => {
-    const cases: Array<{ platform: string; arch: string; expectedAsset: string }> = [
-      { platform: "linux", arch: "x64", expectedAsset: "opencode-linux-x64.tar.gz" },
-      { platform: "linux", arch: "arm64", expectedAsset: "opencode-linux-arm64.tar.gz" },
-      { platform: "darwin", arch: "arm64", expectedAsset: "opencode-darwin-arm64.zip" },
-      { platform: "darwin", arch: "x64", expectedAsset: "opencode-darwin-x64.zip" },
-      { platform: "win32", arch: "x64", expectedAsset: "opencode-windows-x64.zip" },
-      { platform: "win32", arch: "arm64", expectedAsset: "opencode-windows-arm64.zip" }
-    ];
-
-    for (const c of cases) {
-      const out = execFileSync(
-        process.execPath,
-        ["scripts/fetch-opencode.mjs", "--dry-run", `--platform=${c.platform}`, `--arch=${c.arch}`],
-        { cwd: process.cwd(), encoding: "utf8" }
-      );
-      expect(out).toContain(c.expectedAsset);
-    }
-  });
-
-  it("rejects truncated SSE streams with STREAM_TRUNCATED and rejects malformed tool JSON without executing tools (M2)", async () => {
+  it("rejects truncated expansion SSE streams with STREAM_TRUNCATED (M2)", async () => {
     const dir = makeTempDir("ns-m2-sse-");
     const vault = new SecretVault({ vaultPath: join(dir, "secrets.vault") });
     const settingsStore = new AppSettingsStore({ settingsPath: join(dir, "settings.json") });
     const providerManager = new ProviderManager(vault, settingsStore);
-
-    let mode: "truncated-expand" | "truncated-chat" | "bad-tool-json" = "truncated-expand";
-    let chatTurnRound = 0;
 
     const srv = createServer((req, res) => {
       req.resume();
       req.on("end", () => {
         res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
         res.flushHeaders();
-        if (mode === "truncated-expand") {
-          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "半截正文" } }] })}\n\n`);
-          res.end(); // EOF without [DONE] or finish_reason
-          return;
-        }
-        if (mode === "truncated-chat") {
-          res.write(
-            `data: ${JSON.stringify({
-              choices: [
-                {
-                  delta: {
-                    tool_calls: [{ index: 0, id: "call_1", function: { name: "book_write_file", arguments: '{"path":"设定/x.md"' } }]
-                  }
-                }
-              ]
-            })}\n\n`
-          );
-          res.end(); // Truncated mid-tool-call without finish_reason or [DONE]
-          return;
-        }
-        chatTurnRound += 1;
-        if (chatTurnRound === 1) {
-          res.write(
-            `data: ${JSON.stringify({
-              choices: [
-                {
-                  delta: {
-                    tool_calls: [{ index: 0, id: "call_bad", function: { name: "book_read_file", arguments: "{not-valid-json" } }]
-                  },
-                  finish_reason: "tool_calls"
-                }
-              ]
-            })}\n\n`
-          );
-          res.write("data: [DONE]\n\n");
-          res.end();
-        } else {
-          res.write(
-            `data: ${JSON.stringify({
-              choices: [{ delta: { content: "已收到参数错误提示" }, finish_reason: "stop" }]
-            })}\n\n`
-          );
-          res.write("data: [DONE]\n\n");
-          res.end();
-        }
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "半截正文" } }] })}\n\n`);
+        res.end(); // EOF without [DONE] or finish_reason
       });
     });
     openServers.push(srv);
@@ -361,43 +288,10 @@ describe("DirectExpansionEngine, SkillsManager, and fetch-opencode dry-run", () 
         new AbortController().signal
       )
     ).rejects.toMatchObject({ code: "STREAM_TRUNCATED" });
-
-    mode = "truncated-chat";
-    const conn = providerManager.resolveConnection();
-    await expect(
-      runDirectChatTurn({
-        connection: conn,
-        systemPrompt: "sys",
-        historyMessages: [],
-        userPrompt: "hi",
-        toolContext: { adapter: null },
-        signal: new AbortController().signal,
-        onDelta: () => {},
-        onThought: () => {},
-        onToolStep: () => {}
-      })
-    ).rejects.toMatchObject({ code: "STREAM_TRUNCATED" });
-
-    mode = "bad-tool-json";
-    chatTurnRound = 0;
-    const steps: Array<{ status: string; detail?: string }> = [];
-    const chatRes = await runDirectChatTurn({
-      connection: conn,
-      systemPrompt: "sys",
-      historyMessages: [],
-      userPrompt: "hi",
-      toolContext: { adapter: null },
-      signal: new AbortController().signal,
-      onDelta: () => {},
-      onThought: () => {},
-      onToolStep: (s) => steps.push({ status: s.status, detail: s.detail })
-    });
-    expect(chatRes.text).toBe("已收到参数错误提示");
-    expect(steps.some((s) => s.status === "error" && s.detail?.includes("参数 JSON 解析失败"))).toBe(true);
   });
 
-  it("enforces file/zip limits (M5) and pinned SHA-256 verification in fetch-opencode.mjs (M6)", async () => {
-    const dir = makeTempDir("ns-m5-m6-");
+  it("enforces file/zip limits (M5)", async () => {
+    const dir = makeTempDir("ns-m5-limits-");
 
     // M5: Reference importer rejects symlink and EPUB exceeding entry limit
     const targetTxt = join(dir, "real.txt");
@@ -432,123 +326,10 @@ describe("DirectExpansionEngine, SkillsManager, and fetch-opencode dry-run", () 
     const tooManySkillPath = join(dir, "too-many-skill.zip");
     writeFileSync(tooManySkillPath, await tooManySkillZip.generateAsync({ type: "nodebuffer" }));
     await expect(manager.importZip(tooManySkillPath)).rejects.toThrow(/条目数超过/);
-
-    // M6: fetch-opencode.mjs pinned SHA-256 map & failure on unknown version or mismatch
-    expect(Object.keys(OPENCODE_SHA256_MAP["v1.19.6"])).toHaveLength(6);
-    expect(resolveExpectedSha256("v1.19.6", "linux-x64")).toBe(
-      OPENCODE_SHA256_MAP["v1.19.6"]["linux-x64"]
-    );
-    expect(() => resolveExpectedSha256("v9.9.9", "linux-x64")).toThrow(/No pinned SHA-256/);
-
-    // Verify runFetchOpencode rejects a mismatched download before extraction (dry-run vs tampered check)
-    await expect(
-      runFetchOpencode({
-        version: "v1.19.6",
-        platform: "linux",
-        arch: "x64",
-        outDir: join(dir, "bin"),
-        sha256: "bad-hex",
-        dryRun: true
-      })
-    ).rejects.toThrow(/Invalid --sha256/);
-
-    // F11: refuse overriding pinned SHA-256 for v1.19.6 with a different 64-hex digest, while allowing unpinned version
-    expect(() => resolveExpectedSha256("v1.19.6", "linux-x64", "0".repeat(64))).toThrow(
-      /Refusing to override pinned SHA-256/
-    );
-    expect(resolveExpectedSha256("v9.9.9", "linux-x64", "a".repeat(64))).toBe("a".repeat(64));
   });
 
-  it("enforces strict Anthropic message_stop + parseToolArgsStrict (F6) and streaming zip/folder budgets (F9)", async () => {
-    // F6: parseToolArgsStrict rejects empty and whitespace strings
-    expect(parseToolArgsStrict("")).toMatchObject({ ok: false });
-    expect(parseToolArgsStrict("   \n\t ")).toMatchObject({ ok: false });
-    expect(parseToolArgsStrict("{}")).toEqual({ ok: true, args: {} });
-
+  it("enforces streaming zip/folder budgets (F9) and strict Anthropic message_stop ordering", async () => {
     const dir = makeTempDir("ns-f6-f9-");
-    const vault = new SecretVault({ vaultPath: join(dir, "secrets.vault") });
-    const settingsStore = new AppSettingsStore({ settingsPath: join(dir, "settings.json") });
-    const providerManager = new ProviderManager(vault, settingsStore);
-
-    let anthropicCase: "missing-message-stop" | "zero-arg-tool-complete" = "missing-message-stop";
-    let round = 0;
-
-    const srv = createServer((req, res) => {
-      req.resume();
-      req.on("end", () => {
-        res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
-        res.flushHeaders();
-        if (anthropicCase === "missing-message-stop") {
-          res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })}\n\n`);
-          res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "半截内容" } })}\n\n`);
-          res.write(`event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", delta: { stop_reason: "end_turn" } })}\n\n`);
-          // Intentionally omit content_block_stop and message_stop
-          res.end();
-          return;
-        }
-        round += 1;
-        if (round === 1) {
-          res.write(
-            `event: content_block_start\ndata: ${JSON.stringify({
-              type: "content_block_start",
-              index: 0,
-              content_block: { type: "tool_use", id: "tu_1", name: "book_get_stats", input: {} }
-            })}\n\n`
-          );
-          res.write(`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`);
-          res.write(`event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", delta: { stop_reason: "tool_use" } })}\n\n`);
-          res.write(`event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`);
-          res.end();
-        } else {
-          res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })}\n\n`);
-          res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "完成" } })}\n\n`);
-          res.write(`event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`);
-          res.write(`event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`);
-          res.end();
-        }
-      });
-    });
-    openServers.push(srv);
-    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
-    const port = (srv.address() as AddressInfo).port;
-
-    providerManager.saveProfile({
-      providerId: "anthropic",
-      apiKey: "sk-ant-test",
-      baseUrl: `http://127.0.0.1:${port}`,
-      model: "claude-test",
-      setActive: true
-    });
-    const conn = providerManager.resolveConnection();
-
-    await expect(
-      runDirectChatTurn({
-        connection: conn,
-        systemPrompt: "sys",
-        historyMessages: [],
-        userPrompt: "hi",
-        toolContext: { adapter: null },
-        signal: new AbortController().signal,
-        onDelta: () => {},
-        onThought: () => {},
-        onToolStep: () => {}
-      })
-    ).rejects.toMatchObject({ code: "STREAM_TRUNCATED" });
-
-    anthropicCase = "zero-arg-tool-complete";
-    round = 0;
-    const chatOk = await runDirectChatTurn({
-      connection: conn,
-      systemPrompt: "sys",
-      historyMessages: [],
-      userPrompt: "stats",
-      toolContext: { adapter: null },
-      signal: new AbortController().signal,
-      onDelta: () => {},
-      onThought: () => {},
-      onToolStep: () => {}
-    });
-    expect(chatOk.text).toBe("完成");
 
     // F9: Streaming zip budget catches oversized entry & counts directory entries
     const manager = new SkillsManager(join(dir, "skills-budget"));

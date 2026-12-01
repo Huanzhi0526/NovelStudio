@@ -27,9 +27,9 @@ import {
   type AssistantServiceOptions,
   type BookEntry
 } from "./assistant-types";
-import { runDirectChatTurn } from "./direct-chat-runner";
 import { McpHttpServer } from "./mcp-server";
 import { getToolDisplayMeta, type ToolExecutionContext } from "./mcp-tools";
+import { runPiAssistantTurn } from "./pi-assistant-runner";
 import { AssistantSessionStore, deriveThreadTitle } from "./session-store";
 
 export type { AssistantServiceOptions };
@@ -456,11 +456,11 @@ export class AssistantService {
       const { resolved } = this.resolveActiveHarness();
 
       let result: { text: string; thought: string };
-      if (resolved === "direct") {
+      if (resolved === "builtin-pi") {
         const conn = this.opts.providerManager.resolveConnection();
         const historyMsgs = formatHistoryMessages(thread.messages.slice(0, -1), thread.compactedSummary);
-        entry.activity = `正在调用 ${conn.preset.name} (${conn.model})…`;
-        result = await runDirectChatTurn({
+        entry.activity = `正在调用内置 Pi 引擎 (${conn.preset.name} / ${conn.model})…`;
+        result = await runPiAssistantTurn({
           connection: conn,
           systemPrompt,
           historyMessages: historyMsgs,

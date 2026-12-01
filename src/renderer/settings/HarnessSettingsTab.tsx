@@ -12,7 +12,7 @@ export function HarnessSettingsTab() {
   const setWebSearchEnabled = useSettingsStore((s) => s.setWebSearchEnabled);
 
   const selected = harnesses?.selectedHarness ?? "auto";
-  const resolved = harnesses?.resolvedHarness ?? "direct";
+  const resolved = harnesses?.resolvedHarness ?? "builtin-pi";
   const list = harnesses?.harnesses ?? [];
   const webSearchEnabled = appSettings?.webSearchEnabled ?? true;
   const isExternalSelected = EXTERNAL_CLI_IDS.has(selected);
@@ -27,7 +27,7 @@ export function HarnessSettingsTab() {
         <div>
           <h4>多通道 Agent Harness</h4>
           <p>
-            当前实际运行通道：<strong>{resolved}</strong>（智能自动模式优先使用内置直连 16 工具沙盒或已固定版本的内置 OpenCode ACP）。
+            当前实际运行通道：<strong>{resolved}</strong>（智能自动模式默认使用内置 Pi 创作引擎，16 项工具受控沙盒运行）。
           </p>
         </div>
         <button type="button" className="ns-btn ns-btn-compact" onClick={() => void refreshHarnesses()}>
@@ -40,7 +40,7 @@ export function HarnessSettingsTab() {
         <div className="ns-ref-banner is-error" style={{ marginBottom: 10 }}>
           <AlertTriangle size={14} />
           <span>
-            安全提示：当前手动选择了外部/非内置 CLI（{selected}）。外部 CLI 版本与环境不可控（或具备自身文件与终端权限），若需严格版本校验与「正文/ 绝对只读」隔离，请切换回「内置直连引擎」或「OpenCode（内置引擎）」。
+            安全提示：当前手动选择了外部/非内置 CLI（{selected}）。外部 CLI 版本与环境不可控（或具备自身文件与终端权限），若需严格版本校验与「正文/ 绝对只读」隔离，请切换回「内置 Pi 创作引擎（零外部二进制）」。
           </span>
         </div>
       )}
@@ -60,7 +60,7 @@ export function HarnessSettingsTab() {
             )}
           </div>
           <div className="ns-harness-desc">
-            已配置 API Key（或 Ollama 等免 Key 平台）时优先使用内置直连引擎（16 工具受控沙盒）；未配 Key 时仅尝试已校验版本的内置 OpenCode ACP，绝不自动拉起本机外部 CLI。
+            优先使用主进程内置 Pi 创作引擎（零外部二进制、16 项受控沙盒工具与严格「正文/ 只读」隔离），绝不自动拉起本机外部 CLI。
           </div>
         </button>
 

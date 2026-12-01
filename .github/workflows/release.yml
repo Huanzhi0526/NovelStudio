@@ -21,7 +21,6 @@ jobs:
             platform: linux
             arch: x64
             builder_cmd: npx electron-builder --linux --x64 --publish never
-            smoke_cmd: ./resources/bin/opencode --version
             update_manifest: release/latest-linux.yml
             artifact_paths: |
               release/*.AppImage
@@ -31,7 +30,6 @@ jobs:
             platform: win32
             arch: x64
             builder_cmd: npx electron-builder --win --x64 --publish never
-            smoke_cmd: ./resources/bin/opencode.exe --version
             update_manifest: release/latest.yml
             artifact_paths: |
               release/*.exe
@@ -41,7 +39,6 @@ jobs:
             platform: darwin
             arch: arm64
             builder_cmd: npx electron-builder --mac --arm64 --publish never
-            smoke_cmd: ./resources/bin/opencode --version
             update_manifest: ""
             artifact_paths: |
               release/*.dmg
@@ -50,7 +47,6 @@ jobs:
             platform: darwin
             arch: x64
             builder_cmd: npx electron-builder --mac --x64 --publish never
-            smoke_cmd: ./resources/bin/opencode --version
             update_manifest: ""
             artifact_paths: |
               release/*.dmg
@@ -77,13 +73,6 @@ jobs:
 
       - name: Run tests
         run: npm test
-
-      - name: Fetch bundled OpenCode binary
-        run: node scripts/fetch-opencode.mjs --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
-
-      - name: Smoke-check bundled OpenCode binary
-        shell: bash
-        run: ${{ matrix.smoke_cmd }}
 
       - name: Build application
         run: npm run build

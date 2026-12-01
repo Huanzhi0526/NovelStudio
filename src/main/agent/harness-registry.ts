@@ -13,7 +13,6 @@ import type {
 
 export interface HarnessRegistryOptions {
   userDataDir: string;
-  bundledBinDir?: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
 }
@@ -116,31 +115,18 @@ function findBinaryInDirs(
 }
 
 /**
- * Cross-platform scanner and config isolator for bundled OpenCode and local CLI harnesses.
+ * Cross-platform scanner and config isolator for built-in Pi engine and local CLI harnesses.
  */
 export class HarnessRegistry {
   private readonly userDataDir: string;
-  private readonly bundledBinDir: string;
   private readonly env: NodeJS.ProcessEnv;
   private readonly platform: NodeJS.Platform;
   private cachedDetections: HarnessDetectionInfo[] | null = null;
 
   constructor(options: HarnessRegistryOptions) {
     this.userDataDir = resolve(options.userDataDir);
-    this.bundledBinDir = options.bundledBinDir
-      ? resolve(options.bundledBinDir)
-      : this.resolveDefaultBundledBinDir();
     this.env = options.env ?? process.env;
     this.platform = options.platform ?? process.platform;
-  }
-
-  private resolveDefaultBundledBinDir(): string {
-    const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-    if (resourcesPath) {
-      const prodBin = join(resourcesPath, "bin");
-      if (existsSync(prodBin)) return prodBin;
-    }
-    return resolve(process.cwd(), "resources", "bin");
   }
 
   detectAll(forceRefresh = false): HarnessDetectionInfo[] {
@@ -149,9 +135,6 @@ export class HarnessRegistry {
     }
 
     const dirs = collectSearchDirs(this.env, this.platform);
-    const bundledName = this.platform === "win32" ? "opencode.exe" : "opencode";
-    const bundledPath = join(this.bundledBinDir, bundledName);
-    const hasBundled = isExecutableFile(bundledPath, this.platform);
 
     const systemOpencode = findBinaryInDirs("opencode", dirs, this.platform);
     const geminiPath = findBinaryInDirs("gemini", dirs, this.platform);
@@ -165,23 +148,13 @@ export class HarnessRegistry {
 
     const list: HarnessDetectionInfo[] = [
       {
-        id: "direct",
-        name: "内置直连引擎（零 CLI）",
+        id: "builtin-pi",
+        name: "内置 Pi 创作引擎（零外部二进制）",
         available: true,
         commandPath: null,
-        source: "builtin-direct",
-        description: "直接使用设置中心配置的 API Key 驱动 16 工具循环与流式对话，无需外部 CLI。",
+        source: "builtin-pi",
+        description: "主进程内置纯 TypeScript Pi 创作引擎，直接驱动 16 项受控沙盒工具与流式思考/回复，无需外部 CLI 或二进制。",
         supportsAcp: false
-      },
-      {
-        id: "opencode-bundled",
-        name: "OpenCode（内置引擎）",
-        available: hasBundled,
-        commandPath: hasBundled ? bundledPath : null,
-        source: "bundled",
-        description: "内置 MIT 开源 opencode acp 二进制，通过隔离配置注入当前平台 Key 与 MCP。",
-        detail: hasBundled ? bundledPath : `未检测到 ${bundledPath}（可运行 npm run fetch:opencode 下载）`,
-        supportsAcp: true
       },
       {
         id: "opencode-system",
@@ -246,32 +219,21 @@ export class HarnessRegistry {
 
   resolveHarness(
     selected: HarnessId,
-    hasConfiguredApiKey: boolean,
+    _hasConfiguredApiKey: boolean,
     harnesses = this.detectAll(false)
   ): ResolvedHarnessId {
     const isAvail = (id: ResolvedHarnessId) =>
       harnesses.some((h) => h.id === id && h.available);
 
-    if (selected !== "auto") {
-      if (isAvail(selected)) return selected;
+    if (selected !== "auto" && isAvail(selected)) {
+      return selected;
     }
 
-    // Auto priority:
-    // 1. If user configured an API key (or key-optional provider like Ollama), always use builtin direct 16-tool sandbox.
-    if (hasConfiguredApiKey) {
-      return "direct";
-    }
-
-    // 2. Without a key, only allow pinned bundled OpenCode (strict permission lock); never auto-select system or third-party CLIs.
-    if (isAvail("opencode-bundled")) return "opencode-bundled";
-    return "direct";
+    // Auto mode always uses the built-in Pi engine; never auto-selects external system CLIs.
+    return "builtin-pi";
   }
 
-  resolveFirstAvailableAcpHarness(): "opencode-bundled" | null {
-    const harnesses = this.detectAll(false);
-    if (harnesses.some((h) => h.id === "opencode-bundled" && h.available)) {
-      return "opencode-bundled";
-    }
+  resolveFirstAvailableAcpHarness(): ResolvedHarnessId | null {
     return null;
   }
 
@@ -410,7 +372,6 @@ export class HarnessRegistry {
     }
 
     switch (harnessId) {
-      case "opencode-bundled":
       case "opencode-system": {
         const isolated = opencodeInput ? this.writeIsolatedOpencodeConfig(opencodeInput) : null;
         return {

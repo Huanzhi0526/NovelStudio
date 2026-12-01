@@ -118,8 +118,7 @@ describe("repo-hygiene", () => {
 
     const builderYml = readFileSync(join(ROOT, "electron-builder.yml"), "utf8");
     expect(builderYml).toContain("appId: com.novelstudio.app");
-    expect(builderYml).toContain("from: resources/bin");
-    expect(builderYml).toContain("to: bin");
+    expect(builderYml).not.toContain("resources/bin");
     expect(builderYml).toContain("provider: github");
     expect(builderYml).toContain("owner: Huanzhi0526");
     expect(builderYml).toContain("repo: NovelStudio");
@@ -129,10 +128,11 @@ describe("repo-hygiene", () => {
     expect(ciYml).toContain("ubuntu-latest");
     expect(ciYml).toContain("windows-latest");
     expect(ciYml).toContain("macos-latest");
+    expect(ciYml).not.toContain("fetch-opencode.mjs");
 
     const releaseYml = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
     expect(releaseYml).toContain("softprops/action-gh-release@v2");
-    expect(releaseYml).toContain("fetch-opencode.mjs");
+    expect(releaseYml).not.toContain("fetch-opencode.mjs");
     expect(releaseYml).toContain("release/latest.yml");
     expect(releaseYml).toContain("release/latest-linux.yml");
 

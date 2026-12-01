@@ -72,8 +72,7 @@ export interface ProviderTestResult {
 
 export type HarnessId =
   | "auto"
-  | "direct"
-  | "opencode-bundled"
+  | "builtin-pi"
   | "opencode-system"
   | "gemini"
   | "claude"
@@ -87,7 +86,7 @@ export interface HarnessDetectionInfo {
   name: string;
   available: boolean;
   commandPath: string | null;
-  source: "bundled" | "system" | "builtin-direct";
+  source: "builtin-pi" | "system";
   description: string;
   detail?: string;
   supportsAcp: boolean;
