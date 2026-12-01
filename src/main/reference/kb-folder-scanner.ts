@@ -174,13 +174,16 @@ export function verifyPinnedMountRoot(
   if (!sameResolvedPath(currentReal, abs)) {
     throw new Error("已挂载的知识库目录路径边界发生变化，请移除后重新挂载确认");
   }
+  // Match fs/promises.realpath in the scanner, including Windows 8.3 aliases.
+  // The stored path still uses realpathSync so existing mount records remain valid.
+  const canonicalRoot = realpathSync.native(currentReal);
   if (expectedIdentity) {
-    const currentId = computeDirIdentity(currentReal);
+    const currentId = computeDirIdentity(canonicalRoot);
     if (currentId && currentId !== expectedIdentity) {
       throw new Error("已挂载的知识库目录身份已变更，请移除后重新挂载确认");
     }
   }
-  return currentReal;
+  return canonicalRoot;
 }
 
 /**
@@ -199,7 +202,7 @@ export function readKbFileSafelyBounded(
   }
 
   const candidate = resolve(realRoot, ...relPath.split("/"));
-  const resolvedReal = realpathSync(candidate);
+  const resolvedReal = realpathSync.native(candidate);
   if (!isStrictlyInside(realRoot, resolvedReal)) {
     throw new Error(`知识库文件越界逃逸挂载边界: ${relPath}`);
   }

@@ -279,7 +279,7 @@ aliases: [三段式冲突]
 
     try {
       const mount = await store.addMount({ rootPath: kbRoot, name: "我的写作库" });
-      expect(mount.docCount).toBe(6);
+      expect(mount.docCount, mount.lastError ?? "six supported files should be indexed").toBe(6);
       expect(mount.noteCount).toBe(4);
       expect(mount.longWorkCount).toBe(2);
 

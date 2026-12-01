@@ -46,7 +46,7 @@ function makeNodeCliBinary(binDir: string, name: string, jsBody: string): string
   writeFileSync(scriptPath, jsBody, "utf8");
   if (isWin) {
     const cmdPath = join(binDir, `${name}.cmd`);
-    writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${scriptPath}" %*\r\n`, "utf8");
+    writeFileSync(cmdPath, `@echo off\r\nset "dp0=%~dp0"\r\n"${process.execPath}" "%dp0%\\${name}.mjs" %*\r\n`, "utf8");
     return cmdPath;
   }
   const shPath = join(binDir, name);
