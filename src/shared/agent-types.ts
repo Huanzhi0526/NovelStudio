@@ -59,6 +59,76 @@ export interface ProviderSavePayload {
   baseUrl?: string;
   model?: string;
   setActive?: boolean;
+  applyTo?: "assistant" | "expansion" | "both" | "none";
+}
+
+export type CliProtocol = "acp-stdio" | "headless-cli";
+
+export type AiChannelSlot = "assistant" | "expansion";
+
+export interface AiChannelTarget {
+  kind: "builtin-pi" | "external-cli";
+  providerId?: ProviderPresetId;
+  cliInstanceId?: string;
+  modelId: string;
+  options?: Record<string, string | boolean>;
+}
+
+export interface CustomCliConfig {
+  id: string;
+  name: string;
+  command: string;
+  protocol: CliProtocol;
+  args: string[];
+  expansionArgs?: string[];
+  envVars?: Record<string, string>;
+  customModels: string[];
+  defaultModel?: string;
+  description?: string;
+}
+
+export interface CliModelOption {
+  id: string;
+  name: string;
+  description?: string;
+  source: "probed" | "curated" | "custom";
+}
+
+export type CliProbeStatus = "ready" | "not_installed" | "auth_required" | "error";
+
+export interface CliProbeResult {
+  cliId: string;
+  status: CliProbeStatus;
+  available: boolean;
+  authHint?: string;
+  models: CliModelOption[];
+  defaultModelId?: string;
+  version?: string;
+  commandPath?: string | null;
+  message?: string;
+  probedAt?: string;
+}
+
+export interface CliInstanceInfo {
+  id: string;
+  name: string;
+  description: string;
+  source: "preset" | "custom";
+  protocol: CliProtocol;
+  command: string;
+  commandPath: string | null;
+  available: boolean;
+  supportsExpansion: boolean;
+  customConfig?: CustomCliConfig;
+  probe: CliProbeResult;
+}
+
+export interface AssistantActiveDocument {
+  relPath: string;
+  content: string;
+  cursorLine?: number;
+  startLine?: number;
+  dirty?: boolean;
 }
 
 export interface ProviderTestResult {
@@ -79,7 +149,7 @@ export type HarnessId =
   | "codex"
   | "agy";
 
-export type ResolvedHarnessId = Exclude<HarnessId, "auto">;
+export type ResolvedHarnessId = Exclude<HarnessId, "auto"> | "custom-cli";
 
 export interface HarnessDetectionInfo {
   id: ResolvedHarnessId;
@@ -218,6 +288,9 @@ export interface AssistantRuntimeState {
   resolvedHarness: ResolvedHarnessId;
   activeProviderId: ProviderPresetId;
   activeModel: string;
+  activeTarget?: AiChannelTarget;
+  activeChannelLabel?: string;
+  activeCliProtocol?: CliProtocol;
   lastError: { code?: string; message: string } | null;
   pendingScopeSync: boolean;
 }
@@ -292,6 +365,7 @@ export interface AssistantSendPayload extends AssistantBookScopePayload {
     endLine: number;
     text: string;
   }>;
+  activeDocument?: AssistantActiveDocument;
   modelId?: string;
   requestId?: string;
 }

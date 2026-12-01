@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { APP_ID, APP_NAME, APP_VERSION_FALLBACK, MANUSCRIPT_DIR_NAME } from "../shared/brand";
 import type { AppInfo, IpcResult, WorkspaceRenamedPair } from "../shared/types";
 import { AssistantService } from "./agent/assistant-service";
+import { CliRegistry } from "./agent/cli-drivers/cli-registry";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
 import { syncBookBoardLinks } from "./book/board-link-sync";
@@ -20,9 +21,9 @@ import { registerSessionIpcHandlers } from "./ipc/session-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { registerUpdaterIpcHandlers } from "./ipc/updater-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
-import { DirectExpansionEngine } from "./llm/direct-expansion";
 import { registerExpansionEngine } from "./llm/expansion-contract";
 import { ProviderManager } from "./llm/provider-presets";
+import { StatelessExpansionRunner } from "./llm/stateless-expansion-runner";
 import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
 import { AppUpdaterService } from "./updater/app-updater";
@@ -428,6 +429,7 @@ app.whenReady().then(() => {
   });
   const providerManager = new ProviderManager(secretVault, settingsStore);
   const harnessRegistry = new HarnessRegistry({ userDataDir });
+  const cliRegistry = new CliRegistry({ settingsStore });
   const skillsManager = new SkillsManager(join(userDataDir, "skills"));
   const initialSettings = settingsStore.load();
 
@@ -453,6 +455,7 @@ app.whenReady().then(() => {
     settingsStore,
     providerManager,
     harnessRegistry,
+    cliRegistry,
     skillsManager,
     referenceProvider: shelfStore,
     resolveAuthorizedBookScope: (scope) => {
@@ -479,12 +482,15 @@ app.whenReady().then(() => {
     onBoardChanged: (event) => broadcastToWindows("board:changed", event)
   });
 
-  const directExpansion = new DirectExpansionEngine({
+  const expansionRunner = new StatelessExpansionRunner({
+    settingsStore,
     providerManager,
-    acpFallback: (params) => assistantService!.runOneShotAcpExpansion(params)
+    cliRegistry,
+    harnessRegistry,
+    userDataDir
   });
   registerExpansionEngine((request, signal, onChunk) =>
-    directExpansion.generate(request, signal, onChunk)
+    expansionRunner.generate(request, signal, onChunk)
   );
 
   runtimeController = new WorkspaceRuntimeController({
@@ -677,6 +683,7 @@ app.whenReady().then(() => {
     settingsStore,
     providerManager,
     harnessRegistry,
+    cliRegistry,
     skillsManager,
     getMainWindow: () => mainWindow,
     onConfigChanged: () => assistantService?.notifyConfigChanged()

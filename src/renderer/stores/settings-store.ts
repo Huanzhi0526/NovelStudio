@@ -1,7 +1,12 @@
 import { create } from "zustand";
 import type {
   ActiveHarnessConfig,
+  AiChannelSlot,
+  AiChannelTarget,
   AppSettings,
+  CliInstanceInfo,
+  CliProbeResult,
+  CustomCliConfig,
   HarnessId,
   ProviderPresetId,
   ProviderProfileState,
@@ -20,6 +25,8 @@ export interface SettingsStoreState {
   appSettings: AppSettings | null;
   providers: ProviderProfileState[];
   harnesses: ActiveHarnessConfig | null;
+  clis: CliInstanceInfo[];
+  probingCliIds: Record<string, boolean>;
   skillsOverview: SkillsOverviewState | null;
   testingProvider: boolean;
   savingProvider: boolean;
@@ -30,10 +37,16 @@ export interface SettingsStoreState {
   closeModal(): void;
   setActiveTab(tab: SettingsTabId): void;
   loadAll(bookKey?: string): Promise<void>;
+  ensureChannelsLoaded(): Promise<void>;
   saveProvider(payload: ProviderSavePayload): Promise<boolean>;
   testAndSaveProvider(payload: ProviderSavePayload): Promise<ProviderTestResult>;
   refreshHarnesses(): Promise<void>;
   setActiveHarness(harnessId: HarnessId): Promise<void>;
+  setChannelTarget(slot: AiChannelSlot, target: AiChannelTarget): Promise<void>;
+  refreshClis(forceRefresh?: boolean): Promise<void>;
+  probeCli(cliId: string): Promise<CliProbeResult | null>;
+  saveCustomCli(config: CustomCliConfig): Promise<boolean>;
+  deleteCustomCli(cliId: string): Promise<boolean>;
   setWebSearchEnabled(enabled: boolean): Promise<void>;
   setAutoCheckUpdates(enabled: boolean): Promise<void>;
   setAutoSaveEnabled(enabled: boolean): Promise<void>;
@@ -47,6 +60,8 @@ export interface SettingsStoreState {
   clearError(): void;
 }
 
+const probeSeqByCli = new Map<string, number>();
+
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   modalOpen: false,
   activeTab: "providers",
@@ -54,6 +69,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   appSettings: null,
   providers: [],
   harnesses: null,
+  clis: [],
+  probingCliIds: {},
   skillsOverview: null,
   testingProvider: false,
   savingProvider: false,
@@ -78,10 +95,11 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     const api = window.novelApi;
     if (!api) return;
     set({ loading: true });
-    const [appRes, provRes, harnessRes, skillsRes] = await Promise.all([
+    const [appRes, provRes, harnessRes, clisRes, skillsRes] = await Promise.all([
       api.settings.getApp(),
       api.settings.getProviders(),
       api.settings.getHarnesses(),
+      api.settings.listClis(false),
       api.skills.list(bookKey)
     ]);
     set({
@@ -89,7 +107,25 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       ...(appRes.ok ? { appSettings: appRes.data } : {}),
       ...(provRes.ok ? { providers: provRes.data } : {}),
       ...(harnessRes.ok ? { harnesses: harnessRes.data } : {}),
+      ...(clisRes.ok ? { clis: clisRes.data } : {}),
       ...(skillsRes.ok ? { skillsOverview: skillsRes.data } : {})
+    });
+  },
+
+  ensureChannelsLoaded: async () => {
+    const api = window.novelApi;
+    if (!api) return;
+    const state = get();
+    if (state.appSettings && state.providers.length > 0 && state.clis.length > 0) return;
+    const [appRes, provRes, clisRes] = await Promise.all([
+      api.settings.getApp(),
+      api.settings.getProviders(),
+      api.settings.listClis(false)
+    ]);
+    set({
+      ...(appRes.ok ? { appSettings: appRes.data } : {}),
+      ...(provRes.ok ? { providers: provRes.data } : {}),
+      ...(clisRes.ok ? { clis: clisRes.data } : {})
     });
   },
 
@@ -146,7 +182,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     }
     set({ testingProvider: false, lastTestResult: testRes.data });
     if (testRes.data.ok) {
-      await get().saveProvider({ ...payload, setActive: true });
+      await get().saveProvider({ ...payload, setActive: payload.setActive ?? false });
     }
     return testRes.data;
   },
@@ -170,6 +206,106 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     } else {
       set({ errorMessage: res.error });
     }
+  },
+
+  setChannelTarget: async (slot, target) => {
+    const api = window.novelApi;
+    if (!api) return;
+    const res = await api.settings.setChannelTarget({ slot, target });
+    if (res.ok) {
+      const nextServer = res.data;
+      set((state) => {
+        const merged = state.appSettings
+          ? {
+              ...state.appSettings,
+              ...(slot === "assistant"
+                ? {
+                    assistantTarget: nextServer.assistantTarget,
+                    assistantModelByChannel: nextServer.assistantModelByChannel,
+                    activeHarnessId: nextServer.activeHarnessId,
+                    activeProviderId: nextServer.activeProviderId
+                  }
+                : {
+                    expansionTarget: nextServer.expansionTarget,
+                    expansionModelByChannel: nextServer.expansionModelByChannel
+                  })
+            }
+          : nextServer;
+        useWorkspaceStore.setState({ settings: merged });
+        return { appSettings: merged, errorMessage: null };
+      });
+    } else {
+      set({ errorMessage: res.error });
+    }
+  },
+
+  refreshClis: async (forceRefresh = true) => {
+    const api = window.novelApi;
+    if (!api) return;
+    const res = await api.settings.listClis(forceRefresh);
+    if (res.ok) set({ clis: res.data });
+    else set({ errorMessage: res.error });
+  },
+
+  probeCli: async (cliId) => {
+    const api = window.novelApi;
+    if (!api) return null;
+    const seq = (probeSeqByCli.get(cliId) ?? 0) + 1;
+    probeSeqByCli.set(cliId, seq);
+    set((state) => ({
+      probingCliIds: { ...state.probingCliIds, [cliId]: true },
+      errorMessage: null
+    }));
+    const res = await api.settings.probeCli(cliId);
+    const isLatest = probeSeqByCli.get(cliId) === seq;
+    if (!res.ok) {
+      if (isLatest) {
+        set((state) => {
+          const nextProbing = { ...state.probingCliIds };
+          delete nextProbing[cliId];
+          return { probingCliIds: nextProbing, errorMessage: res.error };
+        });
+      }
+      return null;
+    }
+    const clisRes = await api.settings.listClis(false);
+    if (isLatest) {
+      set((state) => {
+        const nextProbing = { ...state.probingCliIds };
+        delete nextProbing[cliId];
+        return {
+          probingCliIds: nextProbing,
+          ...(clisRes.ok ? { clis: clisRes.data } : {})
+        };
+      });
+    }
+    return res.data;
+  },
+
+  saveCustomCli: async (config) => {
+    const api = window.novelApi;
+    if (!api) return false;
+    const res = await api.settings.saveCustomCli(config);
+    if (!res.ok) {
+      set({ errorMessage: res.error });
+      return false;
+    }
+    set({ clis: res.data.clis, appSettings: res.data.settings, errorMessage: null });
+    useWorkspaceStore.setState({ settings: res.data.settings });
+    return true;
+  },
+
+  deleteCustomCli: async (cliId) => {
+    const api = window.novelApi;
+    if (!api) return false;
+    const res = await api.settings.deleteCustomCli(cliId);
+    if (!res.ok) {
+      set({ errorMessage: res.error });
+      return false;
+    }
+    set({ clis: res.data.clis, appSettings: res.data.settings, errorMessage: null });
+    useWorkspaceStore.setState({ settings: res.data.settings });
+    return true;
   },
 
   setWebSearchEnabled: async (enabled) => {

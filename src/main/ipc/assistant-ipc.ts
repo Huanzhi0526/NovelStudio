@@ -45,7 +45,25 @@ export function registerAssistantIpcHandlers(assistantService: AssistantService)
     (event, payload: AssistantSendPayload): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return assistantService.send(payload);
+        const rawDoc = payload?.activeDocument;
+        const safeActiveDocument =
+          rawDoc && typeof rawDoc === "object" && typeof rawDoc.relPath === "string" && rawDoc.relPath.trim()
+            ? {
+                relPath: rawDoc.relPath.replace(/[\r\n\0]/g, " ").trim().slice(0, 260),
+                content: typeof rawDoc.content === "string" ? rawDoc.content.slice(0, 8000) : "",
+                ...(typeof rawDoc.cursorLine === "number" && Number.isFinite(rawDoc.cursorLine)
+                  ? { cursorLine: Math.max(1, Math.min(1_000_000, Math.floor(rawDoc.cursorLine))) }
+                  : {}),
+                ...(typeof rawDoc.startLine === "number" && Number.isFinite(rawDoc.startLine)
+                  ? { startLine: Math.max(1, Math.min(1_000_000, Math.floor(rawDoc.startLine))) }
+                  : {}),
+                dirty: Boolean(rawDoc.dirty)
+              }
+            : undefined;
+        return assistantService.send({
+          ...payload,
+          activeDocument: safeActiveDocument
+        });
       })
   );
 

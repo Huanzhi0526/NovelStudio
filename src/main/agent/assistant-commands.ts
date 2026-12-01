@@ -22,8 +22,7 @@ export async function handleAssistantSlashCommand(
   const thread = entry.store.getActiveThread();
 
   if (cmd === "/status") {
-    const conn = deps.providerManager.resolveConnection();
-    const harness = deps.resolveHarness();
+    const statePreview = deps.buildRuntimeState(entry);
     const skills = deps.skillsManager.getEnabledSkillIds(entry.bookKey);
     const msg: AssistantMessage = {
       id: randomUUID(),
@@ -33,8 +32,8 @@ export async function handleAssistantSlashCommand(
       text: [
         "当前状态：",
         `- 作品：《${entry.bookTitle}》`,
-        `- Agent 通道：${harness.resolved}（配置模式：${harness.selected}）`,
-        `- 模型平台：${conn.preset.name} / ${conn.model}`,
+        `- 助手通道：${statePreview.activeChannelLabel ?? statePreview.resolvedHarness}`,
+        `- 当前模型：${statePreview.activeModel}`,
         `- 已启用技能包：${skills.length} 个`,
         `- 当前会话消息数：${thread.messages.length}`
       ].join("\n")

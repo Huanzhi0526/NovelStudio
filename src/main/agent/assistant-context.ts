@@ -95,11 +95,91 @@ export function buildBookSystemPrompt(opts: {
     .join("\n\n");
 }
 
+export function buildActiveDocumentExcerpt(
+  content: string,
+  cursorLine?: number,
+  maxChars = 3000
+): { excerpt: string; startLine: number; endLine: number; truncated: boolean } {
+  const safeContent = typeof content === "string" ? content : "";
+  const normalized = safeContent.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  if (normalized.length <= maxChars) {
+    return {
+      excerpt: normalized,
+      startLine: 1,
+      endLine: lines.length,
+      truncated: false
+    };
+  }
+
+  const safeCursor =
+    typeof cursorLine === "number" && Number.isFinite(cursorLine) ? Math.floor(cursorLine) : 1;
+  const clampedCursor = Math.max(1, Math.min(lines.length, safeCursor));
+  let startIdx = clampedCursor - 1;
+  let endIdx = clampedCursor - 1;
+  let used = lines[startIdx].length;
+
+  while (startIdx > 0 || endIdx < lines.length - 1) {
+    let expanded = false;
+    if (startIdx > 0) {
+      const addLen = lines[startIdx - 1].length + 1;
+      if (used + addLen <= maxChars) {
+        startIdx -= 1;
+        used += addLen;
+        expanded = true;
+      }
+    }
+    if (endIdx < lines.length - 1) {
+      const addLen = lines[endIdx + 1].length + 1;
+      if (used + addLen <= maxChars) {
+        endIdx += 1;
+        used += addLen;
+        expanded = true;
+      }
+    }
+    if (!expanded) break;
+  }
+
+  let excerpt = lines.slice(startIdx, endIdx + 1).join("\n");
+  if (excerpt.length > maxChars) {
+    excerpt = excerpt.slice(0, maxChars);
+  }
+  return {
+    excerpt,
+    startLine: startIdx + 1,
+    endLine: endIdx + 1,
+    truncated: startIdx > 0 || endIdx < lines.length - 1 || excerpt.length < normalized.length
+  };
+}
+
 export function buildUserTurnPrompt(
   adapter: VaultBookAdapter | null,
   payload: AssistantSendPayload
 ): string {
   const sections: string[] = [];
+
+  if (payload.activeDocument?.relPath?.trim()) {
+    const doc = payload.activeDocument;
+    const safeRelPath = doc.relPath
+      .replace(/[\r\n\t\0【】]/g, " ")
+      .trim()
+      .slice(0, 260);
+    const { excerpt, startLine, endLine } = buildActiveDocumentExcerpt(
+      typeof doc.content === "string" ? doc.content.slice(0, 12_000) : "",
+      doc.cursorLine,
+      3000
+    );
+    if (safeRelPath && excerpt.trim()) {
+      const dirtyFlag = doc.dirty ? " · 未保存缓冲区" : "";
+      const offsetBase =
+        typeof doc.startLine === "number" && Number.isFinite(doc.startLine) && doc.startLine >= 1
+          ? Math.floor(doc.startLine) - 1
+          : 0;
+      sections.push(
+        `【当前打开文档：${safeRelPath} (L${offsetBase + startLine}-${offsetBase + endLine}${dirtyFlag})】\n${excerpt}`
+      );
+    }
+  }
 
   if (adapter && Array.isArray(payload.mentions) && payload.mentions.length > 0) {
     let budget = 14_000;

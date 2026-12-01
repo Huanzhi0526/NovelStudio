@@ -1,4 +1,6 @@
 import type {
+  AiChannelTarget,
+  CustomCliConfig,
   ExpansionGlobalPreferences,
   HarnessId,
   ProviderCustomConfig,
@@ -58,6 +60,11 @@ export interface AppSettings {
   activeProviderId: ProviderPresetId;
   providerConfigs: Partial<Record<ProviderPresetId, ProviderCustomConfig>>;
   activeHarnessId: HarnessId;
+  assistantTarget?: AiChannelTarget;
+  expansionTarget?: AiChannelTarget;
+  assistantModelByChannel?: Record<string, string>;
+  expansionModelByChannel?: Record<string, string>;
+  customClis?: CustomCliConfig[];
   webSearchEnabled: boolean;
   autoCheckUpdates?: boolean;
   autoSaveEnabled?: boolean;

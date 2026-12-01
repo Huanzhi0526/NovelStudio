@@ -1,7 +1,12 @@
 import { BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type {
   ActiveHarnessConfig,
+  AiChannelSlot,
+  AiChannelTarget,
   AppSettings,
+  CliInstanceInfo,
+  CliProbeResult,
+  CustomCliConfig,
   HarnessId,
   IpcResult,
   ProviderPresetId,
@@ -11,6 +16,7 @@ import type {
   SkillPackageInfo,
   SkillsOverviewState
 } from "../../shared/types";
+import type { CliRegistry } from "../agent/cli-drivers/cli-registry";
 import type { HarnessRegistry } from "../agent/harness-registry";
 import type { SkillsManager } from "../agent/skills-manager";
 import type { ProviderManager } from "../llm/provider-presets";
@@ -21,6 +27,7 @@ export interface SettingsIpcDeps {
   settingsStore: AppSettingsStore;
   providerManager: ProviderManager;
   harnessRegistry: HarnessRegistry;
+  cliRegistry?: CliRegistry;
   skillsManager: SkillsManager;
   getMainWindow: () => BrowserWindow | null;
   onConfigChanged?: () => Promise<void> | void;
@@ -142,9 +149,100 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     (event, harnessId: HarnessId): Promise<IpcResult<ActiveHarnessConfig>> =>
       wrapIpc(async () => {
         assertTrustedIpcSender(event);
+        const current = deps.settingsStore.load();
+        if (harnessId === "auto" || harnessId === "builtin-pi") {
+          const providerId =
+            current.assistantTarget?.kind === "builtin-pi" && current.assistantTarget.providerId
+              ? current.assistantTarget.providerId
+              : current.activeProviderId;
+          deps.settingsStore.setChannelTarget("assistant", {
+            kind: "builtin-pi",
+            providerId,
+            modelId: ""
+          });
+        } else {
+          deps.settingsStore.setChannelTarget("assistant", {
+            kind: "external-cli",
+            cliInstanceId: harnessId,
+            modelId: ""
+          });
+        }
         deps.settingsStore.update({ activeHarnessId: harnessId });
         await deps.onConfigChanged?.();
         return buildHarnessConfig(false);
+      })
+  );
+
+  ipcMain.handle(
+    "settings:setChannelTarget",
+    (
+      event,
+      payload: { slot: AiChannelSlot; target: AiChannelTarget }
+    ): Promise<IpcResult<AppSettings>> =>
+      wrapIpc(async () => {
+        assertTrustedIpcSender(event);
+        const slot: AiChannelSlot = payload?.slot === "expansion" ? "expansion" : "assistant";
+        deps.settingsStore.setChannelTarget(slot, payload.target);
+        if (slot === "assistant") {
+          await deps.onConfigChanged?.();
+        }
+        return deps.settingsStore.load();
+      })
+  );
+
+  ipcMain.handle(
+    "settings:listClis",
+    (event, forceRefresh?: boolean): Promise<IpcResult<CliInstanceInfo[]>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        if (!deps.cliRegistry) return [];
+        return deps.cliRegistry.listInstances(Boolean(forceRefresh));
+      })
+  );
+
+  ipcMain.handle(
+    "settings:probeCli",
+    (event, cliId: string): Promise<IpcResult<CliProbeResult>> =>
+      wrapIpc(async () => {
+        assertTrustedIpcSender(event);
+        if (!deps.cliRegistry) {
+          throw new Error("CLI 注册表未初始化");
+        }
+        return deps.cliRegistry.probeInstance(String(cliId ?? ""));
+      })
+  );
+
+  ipcMain.handle(
+    "settings:saveCustomCli",
+    (
+      event,
+      config: CustomCliConfig
+    ): Promise<IpcResult<{ clis: CliInstanceInfo[]; settings: AppSettings }>> =>
+      wrapIpc(async () => {
+        assertTrustedIpcSender(event);
+        if (!deps.cliRegistry) {
+          throw new Error("CLI 注册表未初始化");
+        }
+        const clis = deps.cliRegistry.saveCustomCli(config);
+        await deps.onConfigChanged?.();
+        return { clis, settings: deps.settingsStore.load() };
+      })
+  );
+
+  ipcMain.handle(
+    "settings:deleteCustomCli",
+    (
+      event,
+      cliId: string
+    ): Promise<IpcResult<{ clis: CliInstanceInfo[]; settings: AppSettings }>> =>
+      wrapIpc(async () => {
+        assertTrustedIpcSender(event);
+        if (!deps.cliRegistry) {
+          throw new Error("CLI 注册表未初始化");
+        }
+        const clis = deps.cliRegistry.deleteCustomCli(String(cliId ?? ""));
+        await deps.onConfigChanged?.();
+        return { clis, settings: deps.settingsStore.load() };
       })
   );
 

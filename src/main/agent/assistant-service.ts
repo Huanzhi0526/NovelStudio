@@ -2,20 +2,23 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { BOARD_CONFIG_FILENAME, BOOK_CONFIG_DIR } from "../../shared/brand";
-import type {
-  AssistantBookScopePayload,
-  AssistantFileChange,
-  AssistantMessage,
-  AssistantRuntimeState,
-  AssistantSendPayload,
-  AssistantStreamEvent,
-  FileWriteSnapshot,
-  HarnessId,
-  ResolvedHarnessId
+import {
+  CLI_DEFAULT_MODEL_ID,
+  getDefaultModelForProvider,
+  type AiChannelTarget,
+  type AssistantBookScopePayload,
+  type AssistantFileChange,
+  type AssistantMessage,
+  type AssistantRuntimeState,
+  type AssistantSendPayload,
+  type AssistantStreamEvent,
+  type FileWriteSnapshot,
+  type HarnessId,
+  type ResolvedHarnessId
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
-import { runAcpAssistantTurn, runOneShotAcpExpansionTurn } from "./assistant-acp-runner";
+import { evaluateAcpPermission } from "./assistant-acp-runner";
 import { handleAssistantSlashCommand } from "./assistant-commands";
 import {
   buildBookSystemPrompt,
@@ -27,6 +30,7 @@ import {
   type AssistantServiceOptions,
   type BookEntry
 } from "./assistant-types";
+import { CliRegistry } from "./cli-drivers/cli-registry";
 import { McpHttpServer } from "./mcp-server";
 import { getToolDisplayMeta, type ToolExecutionContext } from "./mcp-tools";
 import { runPiAssistantTurn } from "./pi-assistant-runner";
@@ -37,12 +41,15 @@ export type { AssistantServiceOptions };
 export class AssistantService {
   private readonly sessionsRoot: string;
   private readonly opts: AssistantServiceOptions;
+  private readonly cliRegistry: CliRegistry;
   private readonly entries = new Map<string, BookEntry>();
   private activeBookKey: string = GLOBAL_BOOK_KEY;
 
   constructor(options: AssistantServiceOptions) {
     this.opts = options;
     this.sessionsRoot = join(resolve(options.userDataDir), "assistant-sessions");
+    this.cliRegistry =
+      options.cliRegistry ?? new CliRegistry({ settingsStore: options.settingsStore });
   }
 
   private emit(event: AssistantStreamEvent): void {
@@ -85,6 +92,7 @@ export class AssistantService {
       acpClient: null,
       acpSessionId: null,
       acpHarnessId: null,
+      acpLaunchFingerprint: null,
       busy: false,
       requestId: null,
       turnController: null,
@@ -101,20 +109,81 @@ export class AssistantService {
     return entry;
   }
 
-  private resolveActiveHarness(): { selected: HarnessId; resolved: ResolvedHarnessId } {
+  private resolveAssistantTarget(): {
+    target: AiChannelTarget;
+    selectedHarness: HarnessId;
+    resolvedHarness: ResolvedHarnessId;
+    channelLabel: string;
+    modelLabel: string;
+    cliProtocol?: import("../../shared/types").CliProtocol;
+  } {
     const settings = this.opts.settingsStore.load();
-    const conn = this.opts.providerManager.resolveConnection();
-    const selected = settings.activeHarnessId;
-    const resolved = this.opts.harnessRegistry.resolveHarness(
-      selected,
-      conn.hasApiKey || Boolean(conn.preset.apiKeyOptional)
-    );
-    return { selected, resolved };
+    const fallbackProvider = settings.activeProviderId ?? "deepseek";
+    const target: AiChannelTarget = settings.assistantTarget ?? {
+      kind: "builtin-pi",
+      providerId: fallbackProvider,
+      modelId:
+        settings.providerConfigs[fallbackProvider]?.model?.trim() ||
+        getDefaultModelForProvider(fallbackProvider)
+    };
+
+    if (target.kind === "external-cli") {
+      const cliId = target.cliInstanceId?.trim() || "agy";
+      const instance = this.cliRegistry.getInstance(cliId);
+      const isPreset =
+        cliId === "opencode-system" ||
+        cliId === "gemini" ||
+        cliId === "claude" ||
+        cliId === "codex" ||
+        cliId === "agy";
+      const resolvedHarness: ResolvedHarnessId = isPreset ? cliId : "custom-cli";
+      const modelId = target.modelId?.trim() || CLI_DEFAULT_MODEL_ID;
+      const modelLabel =
+        modelId === CLI_DEFAULT_MODEL_ID
+          ? instance?.probe.defaultModelId
+            ? `默认 (${instance.probe.defaultModelId})`
+            : "CLI 默认模型"
+          : modelId;
+
+      return {
+        target,
+        selectedHarness: isPreset ? cliId : settings.activeHarnessId,
+        resolvedHarness,
+        channelLabel: instance?.name ?? cliId,
+        modelLabel,
+        cliProtocol: instance?.protocol
+      };
+    }
+
+    const providerId = target.providerId ?? fallbackProvider;
+    const conn = this.opts.providerManager.resolveConnection(providerId, target.modelId);
+    return {
+      target: {
+        kind: "builtin-pi",
+        providerId: conn.preset.id,
+        modelId: conn.model,
+        ...(target.options ? { options: target.options } : {})
+      },
+      selectedHarness: "builtin-pi",
+      resolvedHarness: "builtin-pi",
+      channelLabel: `内置 Pi · ${conn.preset.name}`,
+      modelLabel: conn.model
+    };
+  }
+
+  private resolveActiveHarness(): { selected: HarnessId; resolved: ResolvedHarnessId } {
+    const info = this.resolveAssistantTarget();
+    return { selected: info.selectedHarness, resolved: info.resolvedHarness };
   }
 
   buildRuntimeState(entry: BookEntry): AssistantRuntimeState {
-    const conn = this.opts.providerManager.resolveConnection();
-    const harness = this.resolveActiveHarness();
+    const info = this.resolveAssistantTarget();
+    const settings = this.opts.settingsStore.load();
+    const activeProviderId =
+      info.target.kind === "builtin-pi"
+        ? info.target.providerId ?? settings.activeProviderId
+        : settings.activeProviderId;
+
     return {
       bookKey: entry.bookKey,
       bookId: entry.bookId,
@@ -134,10 +203,13 @@ export class AssistantService {
       liveToolSteps: [...entry.liveToolSteps],
       liveFileChanges: [...entry.liveFileChanges],
       permissions: Array.from(entry.pendingPermissions.values()).map((p) => p.prompt),
-      activeHarness: harness.selected,
-      resolvedHarness: harness.resolved,
-      activeProviderId: conn.preset.id,
-      activeModel: conn.model,
+      activeHarness: info.selectedHarness,
+      resolvedHarness: info.resolvedHarness,
+      activeProviderId,
+      activeModel: info.modelLabel,
+      activeTarget: info.target,
+      activeChannelLabel: info.channelLabel,
+      ...(info.cliProtocol ? { activeCliProtocol: info.cliProtocol } : {}),
       lastError: entry.lastError,
       pendingScopeSync: entry.pendingScopeSync
     };
@@ -360,6 +432,7 @@ export class AssistantService {
       entry.acpClient = null;
       entry.acpSessionId = null;
       entry.acpHarnessId = null;
+      entry.acpLaunchFingerprint = null;
       await client.close();
     }
   }
@@ -453,12 +526,15 @@ export class AssistantService {
         enabledSkills
       });
       const userPrompt = buildUserTurnPrompt(entry.adapter, payload);
-      const { resolved } = this.resolveActiveHarness();
+      const resolvedTarget = this.resolveAssistantTarget();
 
+      const historyMsgs = formatHistoryMessages(thread.messages.slice(0, -1), thread.compactedSummary);
       let result: { text: string; thought: string };
-      if (resolved === "builtin-pi") {
-        const conn = this.opts.providerManager.resolveConnection();
-        const historyMsgs = formatHistoryMessages(thread.messages.slice(0, -1), thread.compactedSummary);
+      if (resolvedTarget.target.kind === "builtin-pi") {
+        const conn = this.opts.providerManager.resolveConnection(
+          resolvedTarget.target.providerId,
+          resolvedTarget.target.modelId
+        );
         entry.activity = `正在调用内置 Pi 引擎 (${conn.preset.name} / ${conn.model})…`;
         result = await runPiAssistantTurn({
           connection: conn,
@@ -496,20 +572,115 @@ export class AssistantService {
           }
         });
       } else {
-        result = await runAcpAssistantTurn(
-          {
-            ensureMcpServer: (e) => this.ensureMcpServer(e),
-            closeEntryAcp: (e) => this.closeEntryAcp(e),
-            emit: (ev) => this.emit(ev),
-            harnessRegistry: this.opts.harnessRegistry,
-            providerManager: this.opts.providerManager
-          },
-          entry,
-          resolved,
+        const cliId = resolvedTarget.target.cliInstanceId?.trim() || "agy";
+        const instance =
+          this.cliRegistry.getInstance(cliId, false) ?? this.cliRegistry.getInstance(cliId, true);
+        if (!instance || !instance.available) {
+          throw new Error(
+            `选定的外部 CLI 通道「${resolvedTarget.channelLabel}」当前不可用或未安装，请在「设置 → AI 引擎」确认安装或切换其他通道。`
+          );
+        }
+
+        const requestedModel = resolvedTarget.target.modelId?.trim() || CLI_DEFAULT_MODEL_ID;
+        const launchFingerprint = JSON.stringify({
+          id: instance.id,
+          commandPath: instance.commandPath,
+          args: instance.customConfig?.args ?? null,
+          envVars: instance.customConfig?.envVars ?? null,
+          modelId: requestedModel,
+          cwd: entry.store.sessionDir
+        });
+
+        if (entry.acpClient && entry.acpLaunchFingerprint !== launchFingerprint) {
+          await this.closeEntryAcp(entry);
+        }
+
+        const mcpInfo = await this.ensureMcpServer(entry);
+        let opencodeEnvVars: Record<string, string> | undefined;
+        if (instance.id === "opencode-system") {
+          const explicitOpencodeModel =
+            requestedModel !== CLI_DEFAULT_MODEL_ID ? requestedModel : undefined;
+          const conn = this.opts.providerManager.resolveConnection(undefined, explicitOpencodeModel);
+          opencodeEnvVars = this.opts.harnessRegistry.writeIsolatedOpencodeConfig({
+            providerId: conn.preset.id,
+            protocol: conn.protocol,
+            baseUrl: conn.baseUrl,
+            model: conn.model,
+            hasApiKey: conn.hasApiKey,
+            apiKey: conn.apiKey,
+            mcpUrl: mcpInfo.url,
+            mcpToken: mcpInfo.token,
+            mode: "chat",
+            readOnlySkillsDir: join(entry.store.sessionDir, ".agents", "skills")
+          }).envVars;
+        }
+
+        const driver = this.cliRegistry.getDriverForInstance(instance.id);
+        entry.activity = `正在通过 ${instance.name} 生成…`;
+        const canReuseAcp =
+          entry.acpHarnessId === instance.id && entry.acpLaunchFingerprint === launchFingerprint;
+        const driverRes = await driver.runChatTurn({
+          instance,
+          modelId: requestedModel,
           systemPrompt,
+          historyMessages: historyMsgs,
           userPrompt,
-          controller.signal
-        );
+          cwd: entry.store.sessionDir,
+          bookRoot: entry.bookRoot,
+          mcpUrl: mcpInfo.url,
+          mcpToken: mcpInfo.token,
+          signal: controller.signal,
+          existingClient: canReuseAcp ? entry.acpClient : null,
+          existingSessionId: canReuseAcp ? entry.acpSessionId : null,
+          onAcpClientCreated: (client, sessionId) => {
+            entry.acpClient = client;
+            entry.acpSessionId = sessionId;
+            entry.acpHarnessId = instance.id;
+            entry.acpLaunchFingerprint = launchFingerprint;
+            thread.acpSessionId = sessionId;
+            entry.store.saveThread(thread);
+          },
+          onAcpClientRetired: () => {
+            entry.acpClient = null;
+            entry.acpSessionId = null;
+            entry.acpHarnessId = null;
+            entry.acpLaunchFingerprint = null;
+          },
+          onDelta: (delta) => {
+            entry.partial += delta;
+            this.emit({ bookKey: entry.bookKey, type: "delta", requestId, delta, partial: entry.partial });
+          },
+          onThought: (delta) => {
+            entry.partialThought += delta;
+            this.emit({
+              bookKey: entry.bookKey,
+              type: "thought",
+              requestId,
+              delta,
+              partialThought: entry.partialThought
+            });
+          },
+          onToolStep: (step) => {
+            const idx = entry.liveToolSteps.findIndex((s) => s.id === step.id);
+            if (idx >= 0) entry.liveToolSteps[idx] = step;
+            else entry.liveToolSteps.push(step);
+            entry.activity = step.label;
+            this.emit({
+              bookKey: entry.bookKey,
+              type: "tool_step",
+              requestId,
+              activity: entry.activity,
+              steps: [...entry.liveToolSteps]
+            });
+          },
+          onPermissionRequest: (params) =>
+            evaluateAcpPermission(entry, params, (ev) => this.emit(ev)),
+          opencodeEnvVars
+        });
+        result = {
+          text: driverRes.text || entry.partial,
+          thought: driverRes.thought || entry.partialThought
+        };
       }
 
       thread.messages.push({
@@ -560,20 +731,6 @@ export class AssistantService {
     }
 
     return this.buildRuntimeState(entry);
-  }
-
-  runOneShotAcpExpansion(params: {
-    systemPrompt: string;
-    userPayloadJson: string;
-    signal: AbortSignal;
-    onChunk: (delta: string) => void;
-  }): Promise<{ text: string; model?: string; provider?: string } | null> {
-    return runOneShotAcpExpansionTurn(
-      this.opts.harnessRegistry,
-      this.opts.providerManager,
-      this.sessionsRoot,
-      params
-    );
   }
 
   /**

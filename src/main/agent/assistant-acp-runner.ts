@@ -18,6 +18,7 @@ import {
 import type { BookEntry } from "./assistant-types";
 import type { HarnessRegistry } from "./harness-registry";
 import { BOOK_MCP_TOOL_NAMES } from "./mcp-tools";
+import { checkAcpManuscriptGuard } from "./cli-drivers/acp-permission-guard";
 import { isSkillToolCallAutoApproved } from "./skills-manager";
 
 export interface AcpTurnCallbacks {
@@ -33,6 +34,11 @@ export function evaluateAcpPermission(
   params: AcpPermissionParams,
   emit: (event: AssistantStreamEvent) => void
 ): Promise<AcpPermissionOutcome> {
+  const manuscriptGuard = checkAcpManuscriptGuard(params, entry.bookRoot);
+  if (manuscriptGuard.blocked) {
+    return Promise.resolve(manuscriptGuard.outcome ?? { outcome: "cancelled" });
+  }
+
   const toolName = params.toolCall?.name ?? "";
   const allowOpt = params.options?.find((o) => o.kind === "allow_once");
 

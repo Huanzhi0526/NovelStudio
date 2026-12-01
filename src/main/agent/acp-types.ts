@@ -54,6 +54,8 @@ export interface AcpClientOptions {
   args: string[];
   cwd: string;
   env?: Record<string, string | undefined>;
+  /** When true, `env` is used as the complete child environment without re-merging `process.env`. */
+  useExactEnv?: boolean;
   stripEnvPrefixes?: readonly string[];
   initializeTimeoutMs?: number;
   requestTimeoutMs?: number;

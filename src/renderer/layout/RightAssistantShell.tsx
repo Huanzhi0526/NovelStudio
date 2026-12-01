@@ -1,7 +1,9 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { BookText, FileClock, Settings2, Sparkles } from "lucide-react";
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { AlertTriangle, BookText, FileClock, Settings2, ShieldCheck, Sparkles } from "lucide-react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
+import { getChannelSafetyBadge } from "../../shared/types";
 import { AssistantWorkspace } from "../assistant/AssistantWorkspace";
+import { useAssistantStore } from "../stores/assistant-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
@@ -15,7 +17,22 @@ export function RightAssistantShell({ overlay = false }: RightAssistantShellProp
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const rightSidebarWidth = useWorkspaceStore((s) => s.rightSidebarWidth);
   const setRightSidebarWidth = useWorkspaceStore((s) => s.setRightSidebarWidth);
+  const appSettings = useSettingsStore((s) => s.appSettings);
+  const clis = useSettingsStore((s) => s.clis);
+  const ensureChannelsLoaded = useSettingsStore((s) => s.ensureChannelsLoaded);
   const openSettingsModal = useSettingsStore((s) => s.openModal);
+  const runtime = useAssistantStore((s) => s.runtime);
+
+  useEffect(() => {
+    void ensureChannelsLoaded();
+  }, [ensureChannelsLoaded]);
+
+  const activeTarget = appSettings?.assistantTarget;
+  const activeCliProtocol =
+    activeTarget?.kind === "external-cli"
+      ? clis.find((c) => c.id === activeTarget.cliInstanceId)?.protocol ?? runtime?.activeCliProtocol
+      : runtime?.activeCliProtocol;
+  const safety = getChannelSafetyBadge(activeTarget ?? runtime, activeCliProtocol);
 
   const dragStartRef = useRef<{ x: number; width: number } | null>(null);
 
@@ -73,6 +90,14 @@ export function RightAssistantShell({ overlay = false }: RightAssistantShellProp
         >
           <Settings2 size={14} />
         </button>
+      </div>
+
+      <div
+        className={`ns-asst-safety-strip ${safety.tier === "external-cli" ? "is-warning" : "is-strict"}`}
+        title={safety.detail}
+      >
+        {safety.tier === "external-cli" ? <AlertTriangle size={11} /> : <ShieldCheck size={11} />}
+        <span className="ns-ellipsis">{safety.badgeLabel}</span>
       </div>
 
       {activeBook && (

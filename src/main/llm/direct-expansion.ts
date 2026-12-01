@@ -54,6 +54,83 @@ export interface DirectExpansionEngineOptions {
   timeoutMs?: number;
 }
 
+export function buildExpansionPayload(request: ExpansionGenerateRequest): {
+  userJson: string;
+  context: {
+    before: string;
+    after: string;
+    earlierTextOmitted: boolean;
+    laterTextOmitted: boolean;
+  };
+  maxTokens: number;
+} {
+  const chapterText = request.chapterText ?? "";
+  const from = Math.max(0, Math.min(request.from, chapterText.length));
+  const to = Math.max(from, Math.min(request.to, chapterText.length));
+
+  const rawContext = chapterContext(chapterText, { from, to });
+  const rawBefore =
+    typeof request.cleanBefore === "string"
+      ? request.cleanBefore
+      : cleanContextSegment(rawContext.before, {
+          stripFrontmatter: !rawContext.earlierTextOmitted
+        });
+  const rawAfter =
+    typeof request.cleanAfter === "string"
+      ? request.cleanAfter
+      : cleanContextSegment(rawContext.after, { stripFrontmatter: false });
+
+  const left = Math.min(rawBefore.length, Math.max(3400, CHAPTER_BUDGET - rawAfter.length));
+  const right = Math.min(rawAfter.length, CHAPTER_BUDGET - left);
+  const context = {
+    before: excerpt(rawBefore, rawBefore.length - left, rawBefore.length),
+    after: excerpt(rawAfter, 0, right),
+    earlierTextOmitted: rawContext.earlierTextOmitted || left < rawBefore.length,
+    laterTextOmitted: rawContext.laterTextOmitted || right < rawAfter.length
+  };
+
+  const matched = expansionSelection(chapterText, from, to);
+  const basePrompt =
+    request.promptOverride?.trim() ||
+    request.prompt?.trim() ||
+    matched?.prompt?.trim() ||
+    "扩写当前片段";
+  const cleanedTask =
+    cleanContextSegment(basePrompt, { stripFrontmatter: false }).trim().slice(0, 1200) ||
+    basePrompt.slice(0, 1200);
+
+  const lengthSpec =
+    request.targetLength && request.targetLength !== "default"
+      ? TARGET_LENGTH_SPEC[request.targetLength]
+      : null;
+
+  const budgetedMaterials =
+    request.useMaterials !== false ? budgetMaterials(request.materials ?? []) : [];
+
+  const source: Record<string, unknown> = {
+    task: cleanedTask,
+    workTitle: request.workTitle?.trim() || "未命名作品",
+    chapterTitle: request.chapterTitle?.trim() || "未命名章节",
+    chapter: context
+  };
+
+  if (request.extraInstruction?.trim()) {
+    source.extraInstruction = request.extraInstruction.trim().slice(0, 200);
+  }
+  if (lengthSpec) {
+    source.lengthRequirement = lengthSpec.guidance;
+  }
+  if (budgetedMaterials.length > 0) {
+    source.materials = budgetedMaterials;
+  }
+
+  return {
+    userJson: JSON.stringify(source),
+    context,
+    maxTokens: lengthSpec?.maxTokens ?? 900
+  };
+}
+
 export class DirectExpansionEngine {
   private readonly providerManager: ProviderManager;
   private readonly acpFallback?: AcpExpansionFallback;
@@ -65,81 +142,8 @@ export class DirectExpansionEngine {
     this.timeoutMs = options.timeoutMs ?? 90_000;
   }
 
-  private buildPayload(request: ExpansionGenerateRequest): {
-    userJson: string;
-    context: {
-      before: string;
-      after: string;
-      earlierTextOmitted: boolean;
-      laterTextOmitted: boolean;
-    };
-    maxTokens: number;
-  } {
-    const chapterText = request.chapterText ?? "";
-    const from = Math.max(0, Math.min(request.from, chapterText.length));
-    const to = Math.max(from, Math.min(request.to, chapterText.length));
-
-    const rawContext = chapterContext(chapterText, { from, to });
-    const rawBefore =
-      typeof request.cleanBefore === "string"
-        ? request.cleanBefore
-        : cleanContextSegment(rawContext.before, {
-            stripFrontmatter: !rawContext.earlierTextOmitted
-          });
-    const rawAfter =
-      typeof request.cleanAfter === "string"
-        ? request.cleanAfter
-        : cleanContextSegment(rawContext.after, { stripFrontmatter: false });
-
-    const left = Math.min(rawBefore.length, Math.max(3400, CHAPTER_BUDGET - rawAfter.length));
-    const right = Math.min(rawAfter.length, CHAPTER_BUDGET - left);
-    const context = {
-      before: excerpt(rawBefore, rawBefore.length - left, rawBefore.length),
-      after: excerpt(rawAfter, 0, right),
-      earlierTextOmitted: rawContext.earlierTextOmitted || left < rawBefore.length,
-      laterTextOmitted: rawContext.laterTextOmitted || right < rawAfter.length
-    };
-
-    const matched = expansionSelection(chapterText, from, to);
-    const basePrompt =
-      request.promptOverride?.trim() ||
-      request.prompt?.trim() ||
-      matched?.prompt?.trim() ||
-      "扩写当前片段";
-    const cleanedTask =
-      cleanContextSegment(basePrompt, { stripFrontmatter: false }).trim().slice(0, 1200) ||
-      basePrompt.slice(0, 1200);
-
-    const lengthSpec =
-      request.targetLength && request.targetLength !== "default"
-        ? TARGET_LENGTH_SPEC[request.targetLength]
-        : null;
-
-    const budgetedMaterials =
-      request.useMaterials !== false ? budgetMaterials(request.materials ?? []) : [];
-
-    const source: Record<string, unknown> = {
-      task: cleanedTask,
-      workTitle: request.workTitle?.trim() || "未命名作品",
-      chapterTitle: request.chapterTitle?.trim() || "未命名章节",
-      chapter: context
-    };
-
-    if (request.extraInstruction?.trim()) {
-      source.extraInstruction = request.extraInstruction.trim().slice(0, 200);
-    }
-    if (lengthSpec) {
-      source.lengthRequirement = lengthSpec.guidance;
-    }
-    if (budgetedMaterials.length > 0) {
-      source.materials = budgetedMaterials;
-    }
-
-    return {
-      userJson: JSON.stringify(source),
-      context,
-      maxTokens: lengthSpec?.maxTokens ?? 900
-    };
+  private buildPayload(request: ExpansionGenerateRequest) {
+    return buildExpansionPayload(request);
   }
 
   async generate(

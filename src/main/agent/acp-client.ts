@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { resolveSpawnCommand } from "./cli-drivers/binary-discovery";
 import {
   AcpClientError,
   buildAcpChildEnv,
@@ -71,6 +72,16 @@ export class AcpClient {
 
   get lastStderr(): string {
     return this.stderrTail;
+  }
+
+  setHandlers(handlers: {
+    onUpdate?: AcpClientOptions["onUpdate"];
+    onPermissionRequest?: AcpClientOptions["onPermissionRequest"];
+  }): void {
+    if (handlers.onUpdate !== undefined) this.options.onUpdate = handlers.onUpdate;
+    if (handlers.onPermissionRequest !== undefined) {
+      this.options.onPermissionRequest = handlers.onPermissionRequest;
+    }
   }
 
   async initialize(signal?: AbortSignal): Promise<Record<string, unknown>> {
@@ -265,16 +276,25 @@ export class AcpClient {
   private ensureSpawned(): void {
     if (this.child && !this.childExited) return;
     mkdirSync(this.options.cwd, { recursive: true });
-    const env = buildAcpChildEnv(
-      process.env,
-      this.options.env,
-      this.options.stripEnvPrefixes
-    );
-    const child = this.spawnImpl(this.options.command, this.options.args, {
+    const env = this.options.useExactEnv && this.options.env
+      ? buildAcpChildEnv(this.options.env, undefined, this.options.stripEnvPrefixes)
+      : buildAcpChildEnv(
+          process.env,
+          this.options.env,
+          this.options.stripEnvPrefixes
+        );
+    const resolved = this.options.spawnImpl
+      ? { command: this.options.command, args: this.options.args, env }
+      : resolveSpawnCommand(this.options.command, this.options.args, env);
+    const child = this.spawnImpl(resolved.command, resolved.args, {
       cwd: this.options.cwd,
-      env,
+      env: resolved.env,
+      shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"]
+    });
+    child.stdin.on("error", () => {
+      // avoid unhandled EPIPE if child exits before consuming stdin
     });
     this.child = child;
     this.childExited = false;
@@ -295,9 +315,20 @@ export class AcpClient {
       this.handleStdoutChunk(chunk, child);
     });
 
-    const handleExit = (reason: string) => {
+    const handleTerminated = (reason: string) => {
       this.childExited = true;
       if (this.child !== child) return;
+      // Flush any trailing unterminated JSON-RPC line before rejecting pending RPCs
+      const trailing = this.stdoutBuffer.trim();
+      this.stdoutBuffer = "";
+      if (trailing) {
+        try {
+          const msg = JSON.parse(trailing) as Record<string, unknown>;
+          this.dispatchMessage(msg, child);
+        } catch {
+          // ignore partial trailing frame
+        }
+      }
       this.child = null;
       this.rejectAllPending(
         new AcpClientError(
@@ -307,8 +338,10 @@ export class AcpClient {
       );
     };
 
-    child.on("error", (err) => handleExit(err.message));
-    child.on("exit", (code, sig) => handleExit(sig ? `signal=${sig}` : `code=${code ?? "unknown"}`));
+    child.on("error", (err) => handleTerminated(err.message));
+    child.on("close", (code, sig) =>
+      handleTerminated(sig ? `signal=${sig}` : `code=${code ?? "unknown"}`)
+    );
   }
 
   private handleStdoutChunk(chunk: string, child: ChildProcessWithoutNullStreams): void {
@@ -352,10 +385,13 @@ export class AcpClient {
       const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
       const update = (params.update ?? {}) as AcpSessionUpdate;
       const buf = sessionId ? this.sessionBuffers.get(sessionId) : undefined;
-      if (buf && update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
+      if (!buf) {
+        // Ignore updates when no active prompt is awaiting this session
+        return;
+      }
+      if (update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
         buf.text += update.content.text;
       } else if (
-        buf &&
         update.sessionUpdate === "agent_thought_chunk" &&
         typeof update.content?.text === "string"
       ) {

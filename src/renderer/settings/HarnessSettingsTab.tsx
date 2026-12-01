@@ -1,101 +1,268 @@
-import { AlertTriangle, CheckCircle2, Globe, RefreshCw, Terminal } from "lucide-react";
-import type { HarnessId } from "../../shared/types";
+import { useState } from "react";
+import {
+  AlertTriangle,
+  Globe,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Terminal,
+  Trash2
+} from "lucide-react";
+import {
+  CLI_DEFAULT_MODEL_ID,
+  getChannelSafetyBadge,
+  type CliInstanceInfo,
+  type CustomCliConfig
+} from "../../shared/types";
+import { ChannelModelPicker } from "../components/ChannelModelPicker";
 import { useSettingsStore } from "../stores/settings-store";
-
-const EXTERNAL_CLI_IDS = new Set<HarnessId>(["opencode-system", "gemini", "claude", "codex", "agy"]);
+import { CustomCliEditor } from "./CustomCliEditor";
 
 export function HarnessSettingsTab() {
-  const harnesses = useSettingsStore((s) => s.harnesses);
   const appSettings = useSettingsStore((s) => s.appSettings);
-  const refreshHarnesses = useSettingsStore((s) => s.refreshHarnesses);
-  const setActiveHarness = useSettingsStore((s) => s.setActiveHarness);
+  const clis = useSettingsStore((s) => s.clis);
+  const probingCliIds = useSettingsStore((s) => s.probingCliIds);
+  const refreshClis = useSettingsStore((s) => s.refreshClis);
+  const probeCli = useSettingsStore((s) => s.probeCli);
+  const setChannelTarget = useSettingsStore((s) => s.setChannelTarget);
+  const saveCustomCli = useSettingsStore((s) => s.saveCustomCli);
+  const deleteCustomCli = useSettingsStore((s) => s.deleteCustomCli);
   const setWebSearchEnabled = useSettingsStore((s) => s.setWebSearchEnabled);
 
-  const selected = harnesses?.selectedHarness ?? "auto";
-  const resolved = harnesses?.resolvedHarness ?? "builtin-pi";
-  const list = harnesses?.harnesses ?? [];
-  const webSearchEnabled = appSettings?.webSearchEnabled ?? true;
-  const isExternalSelected = EXTERNAL_CLI_IDS.has(selected);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingCli, setEditingCli] = useState<CustomCliConfig | null>(null);
 
-  const choose = (id: HarnessId) => {
-    void setActiveHarness(id);
+  const assistantTarget = appSettings?.assistantTarget;
+  const expansionTarget = appSettings?.expansionTarget;
+  const webSearchEnabled = appSettings?.webSearchEnabled ?? true;
+  const activeCliProtocol =
+    assistantTarget?.kind === "external-cli"
+      ? clis.find((c) => c.id === assistantTarget.cliInstanceId)?.protocol
+      : undefined;
+  const safety = getChannelSafetyBadge(assistantTarget, activeCliProtocol);
+
+  const applyCliToSlot = (slot: "assistant" | "expansion", cli: CliInstanceInfo) => {
+    const modelMap =
+      (slot === "assistant"
+        ? appSettings?.assistantModelByChannel
+        : appSettings?.expansionModelByChannel) ?? {};
+    const remembered = modelMap[`external-cli:${cli.id}`];
+    void setChannelTarget(slot, {
+      kind: "external-cli",
+      cliInstanceId: cli.id,
+      modelId: remembered || CLI_DEFAULT_MODEL_ID
+    });
   };
 
   return (
     <div className="ns-settings-pane">
-      <div className="ns-settings-toolbar">
-        <div>
-          <h4>多通道 Agent Harness</h4>
-          <p>
-            当前实际运行通道：<strong>{resolved}</strong>（智能自动模式默认使用内置 Pi 创作引擎，16 项工具受控沙盒运行）。
-          </p>
+      <div className="ns-settings-form-card">
+        <div className="ns-settings-form-head">
+          <div>
+            <h4>双模块独立通道配置</h4>
+            <p>
+              底层共享 API 密钥池与本机 CLI 注册表；「创作助手」与「AI 原位扩写」分别独立记忆所选渠道与模型，互不覆盖。
+            </p>
+          </div>
         </div>
-        <button type="button" className="ns-btn ns-btn-compact" onClick={() => void refreshHarnesses()}>
-          <RefreshCw size={12} />
-          <span>重新扫描本机 CLI</span>
-        </button>
+
+        <div className="ns-field-row-2">
+          <div className="ns-field">
+            <span className="ns-field-label">创作助手默认通道</span>
+            <ChannelModelPicker slot="assistant" placement="down" />
+          </div>
+
+          <div className="ns-field">
+            <span className="ns-field-label">AI 原位扩写默认通道</span>
+            <ChannelModelPicker slot="expansion" placement="down" />
+          </div>
+        </div>
+
+        <div
+          className={`ns-safety-banner ${safety.tier === "external-cli" ? "is-warning" : "is-strict"}`}
+        >
+          {safety.tier === "external-cli" ? (
+            <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+          ) : (
+            <ShieldCheck size={14} style={{ flexShrink: 0 }} />
+          )}
+          <div className="ns-safety-banner-text">
+            <strong>{safety.badgeLabel}</strong>
+            <span>{safety.detail}</span>
+          </div>
+        </div>
       </div>
 
-      {isExternalSelected && (
-        <div className="ns-ref-banner is-error" style={{ marginBottom: 10 }}>
-          <AlertTriangle size={14} />
-          <span>
-            安全提示：当前手动选择了外部/非内置 CLI（{selected}）。外部 CLI 版本与环境不可控（或具备自身文件与终端权限），若需严格版本校验与「正文/ 绝对只读」隔离，请切换回「内置 Pi 创作引擎（零外部二进制）」。
-          </span>
+      <div className="ns-settings-toolbar" style={{ marginTop: 4 }}>
+        <div>
+          <h4>本机与自定义外部 CLI 注册表</h4>
+          <p>支持自动探测本机 CLI 与用户导入自定义 ACP / headless CLI（如 CodeBuddy、Kiro）。</p>
         </div>
+        <div style={{ display: "inline-flex", gap: 6 }}>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            onClick={() => void refreshClis(true)}
+          >
+            <RefreshCw size={12} />
+            <span>重新扫描</span>
+          </button>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact ns-btn-primary"
+            onClick={() => {
+              setEditingCli(null);
+              setEditorOpen(true);
+            }}
+          >
+            <Plus size={12} />
+            <span>添加自定义 CLI</span>
+          </button>
+        </div>
+      </div>
+
+      {editorOpen && (
+        <CustomCliEditor
+          key={editingCli?.id ?? "__new__"}
+          initial={editingCli}
+          onCancel={() => {
+            setEditorOpen(false);
+            setEditingCli(null);
+          }}
+          onSave={saveCustomCli}
+        />
       )}
 
       <div className="ns-harness-list">
-        <button
-          type="button"
-          className={`ns-harness-card ${selected === "auto" ? "is-selected" : ""}`}
-          onClick={() => choose("auto")}
-        >
-          <div className="ns-harness-card-head">
-            <span className="ns-harness-title">智能自动选择（推荐）</span>
-            {selected === "auto" && (
-              <span className="ns-badge is-accent">
-                <CheckCircle2 size={11} /> 已选中 · 当前解析为 {resolved}
-              </span>
-            )}
-          </div>
-          <div className="ns-harness-desc">
-            优先使用主进程内置 Pi 创作引擎（零外部二进制、16 项受控沙盒工具与严格「正文/ 只读」隔离），绝不自动拉起本机外部 CLI。
-          </div>
-        </button>
+        {clis.map((cli) => {
+          const isAsstSelected =
+            assistantTarget?.kind === "external-cli" &&
+            assistantTarget.cliInstanceId === cli.id;
+          const isExpSelected =
+            expansionTarget?.kind === "external-cli" &&
+            expansionTarget.cliInstanceId === cli.id;
+          const isProbing = Boolean(probingCliIds[cli.id]);
+          const status = cli.probe.status;
+          const statusLabel =
+            status === "ready"
+              ? cli.probe.models.length > 0
+                ? `已就绪 · ${cli.probe.models.length} 个模型`
+                : "已就绪"
+              : status === "auth_required"
+                ? "已安装未登录"
+                : status === "not_installed"
+                  ? "未检测到"
+                  : "探测异常";
+          const statusClass =
+            status === "ready"
+              ? "is-success"
+              : status === "auth_required"
+                ? "is-warning"
+                : status === "error"
+                  ? "is-danger"
+                  : "is-muted";
 
-        {list.map((h) => {
-          const isSelected = selected === h.id;
-          const isExternal = EXTERNAL_CLI_IDS.has(h.id);
           return (
-            <button
-              key={h.id}
-              type="button"
-              disabled={!h.available}
-              className={`ns-harness-card ${isSelected ? "is-selected" : ""} ${!h.available ? "is-disabled" : ""}`}
-              onClick={() => choose(h.id)}
+            <div
+              key={cli.id}
+              className={`ns-harness-card ${isAsstSelected || isExpSelected ? "is-selected" : ""}`}
             >
               <div className="ns-harness-card-head">
                 <span className="ns-harness-title">
                   <Terminal size={13} />
-                  <span>{h.name}</span>
+                  <span>{cli.name}</span>
+                  <span className="ns-badge">{cli.protocol}</span>
+                  {cli.source === "custom" && <span className="ns-badge is-accent">自定义</span>}
                 </span>
-                <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                  {isExternal && <span className="ns-badge is-warning">外部非内置 CLI</span>}
-                  <span className={`ns-badge ${h.available ? "is-success" : "is-muted"}`}>
-                    {h.available ? "可用" : "未检测到"}
-                  </span>
-                  {isSelected && <span className="ns-badge is-accent">当前选中</span>}
+                <div style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                  <span className={`ns-badge ${statusClass}`}>{statusLabel}</span>
+                  {isAsstSelected && <span className="ns-badge is-accent">助手使用中</span>}
+                  {isExpSelected && <span className="ns-badge is-accent">扩写使用中</span>}
                 </div>
               </div>
-              <div className="ns-harness-desc">
-                {h.description}
-                {isExternal ? "（外部非内置 CLI，需显式手动启用并自行确认权限/版本）" : ""}
-              </div>
-              {(h.commandPath || h.detail) && (
-                <div className="ns-harness-path">{h.commandPath || h.detail}</div>
+
+              <div className="ns-harness-desc">{cli.description}</div>
+
+              {cli.commandPath && (
+                <div className="ns-harness-path">
+                  {cli.commandPath}
+                  {cli.probe.version ? ` · ${cli.probe.version}` : ""}
+                </div>
               )}
-            </button>
+
+              {status === "auth_required" && cli.probe.authHint && (
+                <div className="ns-channel-auth-hint">
+                  <AlertTriangle size={12} />
+                  <span>{cli.probe.authHint}</span>
+                </div>
+              )}
+
+              {status === "error" && cli.probe.message && (
+                <div className="ns-channel-auth-hint is-error">
+                  <span>{cli.probe.message}</span>
+                </div>
+              )}
+
+              <div className="ns-cli-card-actions">
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact"
+                  disabled={!cli.available || isProbing}
+                  onClick={() => void probeCli(cli.id)}
+                >
+                  {isProbing ? (
+                    <Loader2 size={11} className="ns-spin" />
+                  ) : (
+                    <RefreshCw size={11} />
+                  )}
+                  <span>检测连接与模型</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact"
+                  disabled={!cli.available}
+                  onClick={() => applyCliToSlot("assistant", cli)}
+                >
+                  设为助手通道
+                </button>
+
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact"
+                  disabled={!cli.available}
+                  onClick={() => applyCliToSlot("expansion", cli)}
+                >
+                  设为扩写通道
+                </button>
+
+                {cli.source === "custom" && cli.customConfig && (
+                  <>
+                    <button
+                      type="button"
+                      className="ns-icon-btn"
+                      title="编辑自定义 CLI"
+                      onClick={() => {
+                        setEditingCli(cli.customConfig!);
+                        setEditorOpen(true);
+                      }}
+                    >
+                      <Pencil size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="ns-icon-btn"
+                      title="删除自定义 CLI"
+                      onClick={() => void deleteCustomCli(cli.id)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           );
         })}
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  Cpu,
+  Eye,
+  EyeOff,
   FileText,
   Paperclip,
   Send,
@@ -10,10 +11,10 @@ import {
   X
 } from "lucide-react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
-import type { AssistantRuntimeState } from "../../shared/types";
+import type { AssistantActiveDocument, AssistantRuntimeState } from "../../shared/types";
+import { ChannelModelPicker } from "../components/ChannelModelPicker";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
-import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 interface SlashCommandDef {
@@ -38,6 +39,7 @@ export interface AssistantComposerProps {
     text: string;
     mentions: string[];
     attachments: Array<{ relPath: string; startLine: number; endLine: number; text: string }>;
+    activeDocument?: AssistantActiveDocument;
   }) => Promise<boolean>;
   onStop: () => Promise<void>;
 }
@@ -53,13 +55,20 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const selectionQuickActions = useEditorPrefsStore((s) => s.selectionQuickActions);
   const bookIndexById = useEditorPrefsStore((s) => s.bookIndexById);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
-  const openSettingsModal = useSettingsStore((s) => s.openModal);
+  const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
+  const openFiles = useWorkspaceStore((s) => s.openFiles);
 
+  const [includeActiveDoc, setIncludeActiveDoc] = useState(true);
   const [mentions, setMentions] = useState<string[]>([]);
   const [popupKind, setPopupKind] = useState<"slash" | "mention" | null>(null);
   const [popupQuery, setPopupQuery] = useState("");
   const [popupIdx, setPopupIdx] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const activeDocBuffer = activeRelPath ? openFiles[activeRelPath] : undefined;
+  const hasUsableActiveDoc = Boolean(
+    activeRelPath && activeDocBuffer && !activeDocBuffer.loading && !activeDocBuffer.error
+  );
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -157,10 +166,51 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       endLine: a.endLine,
       text: a.text
     }));
+    let activeDocument: AssistantActiveDocument | undefined;
+    if (includeActiveDoc && activeRelPath) {
+      const ws = useWorkspaceStore.getState();
+      const buf = ws.openFiles[activeRelPath];
+      if (buf && !buf.loading && !buf.error) {
+        const raw = buf.content;
+        const head = ws.viewStates[activeRelPath]?.head ?? 0;
+        const clampedHead = Math.max(0, Math.min(head, raw.length));
+        const maxTransferChars = 3600;
+        if (raw.length <= maxTransferChars) {
+          const cursorLine = raw.slice(0, clampedHead).split("\n").length;
+          activeDocument = {
+            relPath: activeRelPath,
+            content: raw,
+            cursorLine,
+            startLine: 1,
+            dirty: buf.dirty
+          };
+        } else {
+          const half = Math.floor(maxTransferChars / 2);
+          let winStart = Math.max(0, clampedHead - half);
+          let winEnd = Math.min(raw.length, winStart + maxTransferChars);
+          winStart = Math.max(0, winEnd - maxTransferChars);
+          const prevNl = winStart > 0 ? raw.lastIndexOf("\n", winStart) : -1;
+          if (prevNl >= 0 && winStart - prevNl < 200) winStart = prevNl + 1;
+          const nextNl = raw.indexOf("\n", winEnd);
+          if (nextNl >= 0 && nextNl - winEnd < 200) winEnd = nextNl;
+          const startLine = raw.slice(0, winStart).split("\n").length;
+          const relCursorLine = raw.slice(winStart, clampedHead).split("\n").length;
+          activeDocument = {
+            relPath: activeRelPath,
+            content: raw.slice(winStart, winEnd),
+            cursorLine: relCursorLine,
+            startLine,
+            dirty: buf.dirty
+          };
+        }
+      }
+    }
+
     const ok = await onSend({
       text,
       mentions: usedMentions,
-      attachments: payloadAttachments
+      attachments: payloadAttachments,
+      ...(activeDocument ? { activeDocument } : {})
     });
     if (ok) {
       setDraftPrompt("");
@@ -267,6 +317,28 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         </>
       )}
 
+      {hasUsableActiveDoc && activeRelPath && (
+        <div className="ns-asst-active-doc-bar">
+          <button
+            type="button"
+            className={`ns-asst-active-doc-chip ${includeActiveDoc ? "is-active" : ""}`}
+            aria-pressed={includeActiveDoc}
+            onClick={() => setIncludeActiveDoc((v) => !v)}
+            title={
+              includeActiveDoc
+                ? "发送时将附带当前打开文档的实时缓冲区视口上下文（点击关闭）"
+                : "已暂停附带当前打开文档上下文（点击开启）"
+            }
+          >
+            {includeActiveDoc ? <Eye size={11} /> : <EyeOff size={11} />}
+            <span className="ns-ellipsis">
+              当前打开：{activeRelPath}
+              {activeDocBuffer?.dirty ? " · 未保存" : ""}
+            </span>
+          </button>
+        </div>
+      )}
+
       <div className="ns-asst-input-wrap">
         {popupKind === "slash" && slashCandidates.length > 0 && (
           <div className="ns-asst-popup" role="listbox" aria-label="斜杠指令菜单">
@@ -318,17 +390,12 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         />
 
         <div className="ns-asst-composer-bar">
-          <button
-            type="button"
-            className="ns-asst-model-pill"
-            onClick={() => void openSettingsModal("providers", runtime?.bookKey)}
-            title="切换模型平台、API Key 或 AI 引擎"
-          >
-            <Cpu size={12} />
-            <span className="ns-ellipsis">
-              {runtime ? `${runtime.resolvedHarness} · ${runtime.activeModel}` : "配置模型"}
-            </span>
-          </button>
+          <ChannelModelPicker
+            slot="assistant"
+            compact
+            placement="up"
+            disabled={Boolean(runtime?.busy)}
+          />
 
           <div className="ns-asst-composer-actions">
             {runtime?.busy ? (

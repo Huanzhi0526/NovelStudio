@@ -15,6 +15,7 @@ import type { VaultBookAdapter } from "../book/vault-book-adapter";
 import type { ProviderManager } from "../llm/provider-presets";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import type { AcpClient, AcpPermissionOutcome } from "./acp-client";
+import type { CliRegistry } from "./cli-drivers/cli-registry";
 import type { HarnessRegistry } from "./harness-registry";
 import type { McpHttpServer } from "./mcp-server";
 import type { ReferenceProvider, ToolExecutionContext } from "./mcp-tools";
@@ -39,7 +40,8 @@ export interface BookEntry {
   mcpServer: McpHttpServer | null;
   acpClient: AcpClient | null;
   acpSessionId: string | null;
-  acpHarnessId: ResolvedHarnessId | null;
+  acpHarnessId: string | null;
+  acpLaunchFingerprint: string | null;
   busy: boolean;
   requestId: string | null;
   turnController: AbortController | null;
@@ -58,6 +60,7 @@ export interface AssistantServiceOptions {
   settingsStore: AppSettingsStore;
   providerManager: ProviderManager;
   harnessRegistry: HarnessRegistry;
+  cliRegistry?: CliRegistry;
   skillsManager: SkillsManager;
   referenceProvider?: ReferenceProvider | null;
   resolveAuthorizedBookScope?: (

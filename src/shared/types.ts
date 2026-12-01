@@ -255,6 +255,9 @@ export type {
 
 export type {
   ActiveHarnessConfig,
+  AiChannelSlot,
+  AiChannelTarget,
+  AssistantActiveDocument,
   AssistantAttachmentRef,
   AssistantBookScopePayload,
   AssistantCheckpoint,
@@ -268,6 +271,12 @@ export type {
   AssistantThreadDetail,
   AssistantThreadSummary,
   AssistantToolStep,
+  CliInstanceInfo,
+  CliModelOption,
+  CliProbeResult,
+  CliProbeStatus,
+  CliProtocol,
+  CustomCliConfig,
   ExpansionGlobalPreferences,
   ExpansionStreamEvent,
   HarnessDetectionInfo,
@@ -283,6 +292,16 @@ export type {
   SkillPackageInfo,
   SkillsOverviewState
 } from "./agent-types";
+
+export {
+  CLI_DEFAULT_MODEL_ID,
+  DEFAULT_MODEL_BY_PROVIDER,
+  getChannelSafetyBadge,
+  getDefaultModelForProvider,
+  makeChannelKey,
+  type ChannelSafetyBadgeInfo,
+  type ChannelSafetyTier
+} from "./safety-tier";
 
 export type {
   BookExportFormat,

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { AlertCircle, Lock, MessageSquarePlus, Trash2, X } from "lucide-react";
-import type { BookContextInfo } from "../../shared/types";
+import type { AssistantActiveDocument, BookContextInfo } from "../../shared/types";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useAssistantStore } from "../stores/assistant-store";
 import { AssistantComposer } from "./AssistantComposer";
@@ -35,6 +35,7 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
     text: string;
     mentions: string[];
     attachments: Array<{ relPath: string; startLine: number; endLine: number; text: string }>;
+    activeDocument?: AssistantActiveDocument;
   }) => {
     return send({
       ...(activeBook
@@ -42,7 +43,8 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
         : {}),
       text: params.text,
       mentions: params.mentions,
-      attachments: params.attachments
+      attachments: params.attachments,
+      ...(params.activeDocument ? { activeDocument: params.activeDocument } : {})
     });
   };
 

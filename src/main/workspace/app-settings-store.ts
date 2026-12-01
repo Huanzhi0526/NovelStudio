@@ -1,49 +1,45 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type {
-  AppSettings,
-  BookExportTitleMode,
-  ExpansionGlobalPreferences,
-  HarnessId,
-  ProviderCustomConfig,
-  ProviderPresetId,
-  RecentWorkspaceEntry,
-  SelectionQuickAction,
-  ThemeMode,
-  WorkspaceMode
+import {
+  CLI_DEFAULT_MODEL_ID,
+  getDefaultModelForProvider,
+  makeChannelKey,
+  type AiChannelSlot,
+  type AiChannelTarget,
+  type AppSettings,
+  type BookExportTitleMode,
+  type CustomCliConfig,
+  type HarnessId,
+  type ProviderPresetId,
+  type RecentWorkspaceEntry,
+  type ThemeMode,
+  type WorkspaceMode
 } from "../../shared/types";
+import {
+  deriveLegacyChannelTarget,
+  isValidProviderId,
+  normalizeHarnessId,
+  sanitizeChannelTarget,
+  sanitizeCustomClis,
+  sanitizeExpansionPrefs,
+  sanitizeModelByChannel,
+  sanitizeProviderConfigs,
+  sanitizeRecentEntries
+} from "./settings-migration";
 
 const MAX_RECENT_WORKSPACES = 10;
-
-const VALID_PROVIDER_IDS = new Set<ProviderPresetId>([
-  "deepseek",
-  "kimi",
-  "siliconflow",
-  "dashscope",
-  "zhipu",
-  "openrouter",
-  "openai",
-  "anthropic",
-  "gemini",
-  "ollama"
-]);
-
-const VALID_HARNESS_IDS = new Set<HarnessId>([
-  "auto",
-  "builtin-pi",
-  "opencode-system",
-  "gemini",
-  "claude",
-  "codex",
-  "agy"
-]);
 
 export interface AppSettingsStoreOptions {
   settingsPath: string;
 }
 
 function createDefaultSettings(): AppSettings {
+  const defaultTarget: AiChannelTarget = {
+    kind: "builtin-pi",
+    providerId: "deepseek",
+    modelId: getDefaultModelForProvider("deepseek")
+  };
   return {
     version: 1,
     theme: "light",
@@ -52,6 +48,11 @@ function createDefaultSettings(): AppSettings {
     activeProviderId: "deepseek",
     providerConfigs: {},
     activeHarnessId: "auto",
+    assistantTarget: { ...defaultTarget },
+    expansionTarget: { ...defaultTarget },
+    assistantModelByChannel: { [makeChannelKey(defaultTarget)]: defaultTarget.modelId },
+    expansionModelByChannel: { [makeChannelKey(defaultTarget)]: defaultTarget.modelId },
+    customClis: [],
     webSearchEnabled: true,
     autoCheckUpdates: true,
     autoSaveEnabled: false,
@@ -67,132 +68,28 @@ function isValidTheme(theme: unknown): theme is ThemeMode {
   return theme === "light" || theme === "dark" || theme === "sepia";
 }
 
-function isValidMode(mode: unknown): mode is WorkspaceMode {
-  return mode === "vault" || mode === "single-book";
-}
-
-function isValidProviderId(id: unknown): id is ProviderPresetId {
-  return typeof id === "string" && VALID_PROVIDER_IDS.has(id as ProviderPresetId);
-}
-
-function isValidHarnessId(id: unknown): id is HarnessId {
-  return typeof id === "string" && VALID_HARNESS_IDS.has(id as HarnessId);
-}
-
-function normalizeHarnessId(id: unknown): HarnessId {
-  if (id === "direct" || id === "opencode-bundled") {
-    return "auto";
+function syncLegacyFieldsFromAssistantTarget(
+  target: AiChannelTarget,
+  fallbackProviderId: ProviderPresetId
+): { activeHarnessId: HarnessId; activeProviderId: ProviderPresetId } {
+  if (target.kind === "builtin-pi") {
+    return {
+      activeHarnessId: "builtin-pi",
+      activeProviderId: target.providerId ?? fallbackProviderId
+    };
   }
-  return isValidHarnessId(id) ? id : "auto";
-}
-
-function sanitizeRecentEntries(raw: unknown): RecentWorkspaceEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const out: RecentWorkspaceEntry[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    if (
-      typeof rec.path !== "string" ||
-      !rec.path.trim() ||
-      typeof rec.name !== "string" ||
-      !rec.name.trim() ||
-      !isValidMode(rec.mode) ||
-      typeof rec.lastOpenedAt !== "string"
-    ) {
-      continue;
-    }
-    const cleanPath = rec.path.trim();
-    if (seen.has(cleanPath)) continue;
-    seen.add(cleanPath);
-    out.push({
-      path: cleanPath,
-      name: rec.name.trim(),
-      mode: rec.mode,
-      lastOpenedAt: rec.lastOpenedAt
-    });
-    if (out.length >= MAX_RECENT_WORKSPACES) break;
-  }
-  return out;
-}
-
-function sanitizeProviderConfigs(
-  raw: unknown
-): Partial<Record<ProviderPresetId, ProviderCustomConfig>> {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const out: Partial<Record<ProviderPresetId, ProviderCustomConfig>> = {};
-  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isValidProviderId(key) || !val || typeof val !== "object" || Array.isArray(val)) {
-      continue;
-    }
-    const rec = val as Record<string, unknown>;
-    // Never allow plaintext apiKey inside settings.json
-    const cfg: ProviderCustomConfig = {};
-    if (typeof rec.baseUrl === "string" && rec.baseUrl.trim()) {
-      cfg.baseUrl = rec.baseUrl.trim();
-    }
-    if (typeof rec.model === "string" && rec.model.trim()) {
-      cfg.model = rec.model.trim();
-    }
-    if (cfg.baseUrl || cfg.model) {
-      out[key] = cfg;
-    }
-  }
-  return out;
-}
-
-function sanitizeQuickActions(raw: unknown): SelectionQuickAction[] | undefined {
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  const out: SelectionQuickAction[] = [];
-  for (const item of raw.slice(0, 4)) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    if (
-      typeof rec.id === "string" &&
-      rec.id.trim() &&
-      typeof rec.label === "string" &&
-      rec.label.trim() &&
-      typeof rec.prompt === "string" &&
-      rec.prompt.trim()
-    ) {
-      out.push({
-        id: rec.id.trim(),
-        label: rec.label.trim(),
-        prompt: rec.prompt.trim()
-      });
-    }
-  }
-  return out.length === 4 ? out : undefined;
-}
-
-function sanitizeExpansionPrefs(raw: unknown): ExpansionGlobalPreferences | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const rec = raw as Record<string, unknown>;
-  const syntax =
-    rec.syntax === "paren" || rec.syntax === "double" || rec.syntax === "prefixed"
-      ? rec.syntax
-      : "prefixed";
-  const prefix =
-    typeof rec.prefix === "string" && rec.prefix.trim() ? rec.prefix.trim().slice(0, 12) : "AI";
-  const quickMode = typeof rec.quickMode === "boolean" ? rec.quickMode : true;
-  const defaultLength =
-    rec.defaultLength === "default" ||
-    rec.defaultLength === "short" ||
-    rec.defaultLength === "medium" ||
-    rec.defaultLength === "long"
-      ? rec.defaultLength
-      : "default";
-  const autoIncludeMaterials =
-    typeof rec.autoIncludeMaterials === "boolean" ? rec.autoIncludeMaterials : true;
-  const selectionQuickActions = sanitizeQuickActions(rec.selectionQuickActions);
+  const cliId = target.cliInstanceId;
+  const legacyHarness: HarnessId =
+    cliId === "agy" ||
+    cliId === "codex" ||
+    cliId === "claude" ||
+    cliId === "gemini" ||
+    cliId === "opencode-system"
+      ? cliId
+      : "auto";
   return {
-    syntax,
-    prefix,
-    quickMode,
-    defaultLength,
-    autoIncludeMaterials,
-    ...(selectionQuickActions ? { selectionQuickActions } : {})
+    activeHarnessId: legacyHarness,
+    activeProviderId: fallbackProviderId
   };
 }
 
@@ -201,6 +98,66 @@ export class AppSettingsStore {
 
   constructor(options: AppSettingsStoreOptions) {
     this.settingsPath = resolve(options.settingsPath);
+  }
+
+  private normalizeObject(raw: Record<string, unknown>, seedProviders: boolean): AppSettings {
+    const activeProviderId: ProviderPresetId = isValidProviderId(raw.activeProviderId)
+      ? raw.activeProviderId
+      : "deepseek";
+    const providerConfigs = sanitizeProviderConfigs(raw.providerConfigs);
+    const activeHarnessId = normalizeHarnessId(raw.activeHarnessId);
+
+    const assistantTarget =
+      sanitizeChannelTarget(raw.assistantTarget, activeProviderId, providerConfigs) ??
+      deriveLegacyChannelTarget("assistant", activeHarnessId, activeProviderId, providerConfigs);
+    const expansionTarget =
+      sanitizeChannelTarget(raw.expansionTarget, activeProviderId, providerConfigs) ??
+      deriveLegacyChannelTarget("expansion", activeHarnessId, activeProviderId, providerConfigs);
+
+    const assistantModelByChannel = sanitizeModelByChannel(
+      raw.assistantModelByChannel,
+      assistantTarget,
+      providerConfigs,
+      seedProviders
+    );
+    const expansionModelByChannel = sanitizeModelByChannel(
+      raw.expansionModelByChannel,
+      expansionTarget,
+      providerConfigs,
+      seedProviders
+    );
+    const customClis = sanitizeCustomClis(raw.customClis);
+    const expansionPrefs = sanitizeExpansionPrefs(raw.expansionPrefs);
+
+    return {
+      version: 1,
+      theme: isValidTheme(raw.theme) ? raw.theme : "light",
+      lastWorkspacePath:
+        typeof raw.lastWorkspacePath === "string" && raw.lastWorkspacePath.trim()
+          ? raw.lastWorkspacePath.trim()
+          : null,
+      recentWorkspaces: sanitizeRecentEntries(raw.recentWorkspaces),
+      activeProviderId,
+      providerConfigs,
+      activeHarnessId,
+      assistantTarget,
+      expansionTarget,
+      assistantModelByChannel,
+      expansionModelByChannel,
+      customClis,
+      webSearchEnabled: typeof raw.webSearchEnabled === "boolean" ? raw.webSearchEnabled : true,
+      autoCheckUpdates: typeof raw.autoCheckUpdates === "boolean" ? raw.autoCheckUpdates : true,
+      autoSaveEnabled: typeof raw.autoSaveEnabled === "boolean" ? raw.autoSaveEnabled : false,
+      exportTitleMode: isValidExportTitleMode(raw.exportTitleMode)
+        ? raw.exportTitleMode
+        : "smart_dedupe",
+      ...(expansionPrefs ? { expansionPrefs } : {}),
+      ...(typeof raw.externalReferenceDbPath === "string" && raw.externalReferenceDbPath.trim()
+        ? { externalReferenceDbPath: raw.externalReferenceDbPath.trim() }
+        : raw.externalReferenceDbPath === null
+          ? { externalReferenceDbPath: null }
+          : {})
+    };
   }
 
   load(): AppSettings {
@@ -212,72 +169,14 @@ export class AppSettingsStore {
       if (!parsed || typeof parsed !== "object") {
         return createDefaultSettings();
       }
-      const expansionPrefs = sanitizeExpansionPrefs(parsed.expansionPrefs);
-      return {
-        version: 1,
-        theme: isValidTheme(parsed.theme) ? parsed.theme : "light",
-        lastWorkspacePath:
-          typeof parsed.lastWorkspacePath === "string" && parsed.lastWorkspacePath.trim()
-            ? parsed.lastWorkspacePath.trim()
-            : null,
-        recentWorkspaces: sanitizeRecentEntries(parsed.recentWorkspaces),
-        activeProviderId: isValidProviderId(parsed.activeProviderId)
-          ? parsed.activeProviderId
-          : "deepseek",
-        providerConfigs: sanitizeProviderConfigs(parsed.providerConfigs),
-        activeHarnessId: normalizeHarnessId(parsed.activeHarnessId),
-        webSearchEnabled:
-          typeof parsed.webSearchEnabled === "boolean" ? parsed.webSearchEnabled : true,
-        autoCheckUpdates:
-          typeof parsed.autoCheckUpdates === "boolean" ? parsed.autoCheckUpdates : true,
-        autoSaveEnabled:
-          typeof parsed.autoSaveEnabled === "boolean" ? parsed.autoSaveEnabled : false,
-        exportTitleMode: isValidExportTitleMode(parsed.exportTitleMode)
-          ? parsed.exportTitleMode
-          : "smart_dedupe",
-        ...(expansionPrefs ? { expansionPrefs } : {}),
-        ...(typeof parsed.externalReferenceDbPath === "string" && parsed.externalReferenceDbPath.trim()
-          ? { externalReferenceDbPath: parsed.externalReferenceDbPath.trim() }
-          : parsed.externalReferenceDbPath === null
-            ? { externalReferenceDbPath: null }
-            : {})
-      };
+      return this.normalizeObject(parsed, true);
     } catch {
       return createDefaultSettings();
     }
   }
 
   save(next: AppSettings): AppSettings {
-    const expansionPrefs = sanitizeExpansionPrefs(next.expansionPrefs);
-    const normalized: AppSettings = {
-      version: 1,
-      theme: isValidTheme(next.theme) ? next.theme : "light",
-      lastWorkspacePath:
-        typeof next.lastWorkspacePath === "string" && next.lastWorkspacePath.trim()
-          ? next.lastWorkspacePath.trim()
-          : null,
-      recentWorkspaces: sanitizeRecentEntries(next.recentWorkspaces),
-      activeProviderId: isValidProviderId(next.activeProviderId)
-        ? next.activeProviderId
-        : "deepseek",
-      providerConfigs: sanitizeProviderConfigs(next.providerConfigs),
-      activeHarnessId: normalizeHarnessId(next.activeHarnessId),
-      webSearchEnabled:
-        typeof next.webSearchEnabled === "boolean" ? next.webSearchEnabled : true,
-      autoCheckUpdates:
-        typeof next.autoCheckUpdates === "boolean" ? next.autoCheckUpdates : true,
-      autoSaveEnabled:
-        typeof next.autoSaveEnabled === "boolean" ? next.autoSaveEnabled : false,
-      exportTitleMode: isValidExportTitleMode(next.exportTitleMode)
-        ? next.exportTitleMode
-        : "smart_dedupe",
-      ...(expansionPrefs ? { expansionPrefs } : {}),
-      ...(typeof next.externalReferenceDbPath === "string" && next.externalReferenceDbPath.trim()
-        ? { externalReferenceDbPath: next.externalReferenceDbPath.trim() }
-        : next.externalReferenceDbPath === null
-          ? { externalReferenceDbPath: null }
-          : {})
-    };
+    const normalized = this.normalizeObject(next as unknown as Record<string, unknown>, false);
     const parent = dirname(this.settingsPath);
     mkdirSync(parent, { recursive: true });
     const tmpPath = `${this.settingsPath}.${randomUUID()}.tmp`;
@@ -304,7 +203,107 @@ export class AppSettingsStore {
       ...patch,
       providerConfigs: patch.providerConfigs
         ? { ...current.providerConfigs, ...patch.providerConfigs }
-        : current.providerConfigs
+        : current.providerConfigs,
+      assistantModelByChannel: patch.assistantModelByChannel
+        ? { ...current.assistantModelByChannel, ...patch.assistantModelByChannel }
+        : current.assistantModelByChannel,
+      expansionModelByChannel: patch.expansionModelByChannel
+        ? { ...current.expansionModelByChannel, ...patch.expansionModelByChannel }
+        : current.expansionModelByChannel
+    });
+  }
+
+  /**
+   * Updates ONLY the target for `slot` ("assistant" or "expansion") and its own per-channel model memory.
+   * Never mutates the other slot or leaks models across channels.
+   */
+  setChannelTarget(slot: AiChannelSlot, rawTarget: AiChannelTarget): AppSettings {
+    const current = this.load();
+    const fallbackProvider = current.activeProviderId ?? "deepseek";
+    const sanitized = sanitizeChannelTarget(rawTarget, fallbackProvider, current.providerConfigs);
+    if (!sanitized) {
+      throw new Error(`无效的通道目标配置（${slot}）`);
+    }
+
+    const channelKey = makeChannelKey(sanitized);
+    const mapField = slot === "assistant" ? "assistantModelByChannel" : "expansionModelByChannel";
+    const existingMap = { ...(current[mapField] ?? {}) };
+
+    // If caller didn't pass an explicit modelId (or passed empty), recall ONLY this slot's own remembered model
+    let effectiveModel = rawTarget.modelId?.trim();
+    if (!effectiveModel) {
+      effectiveModel =
+        existingMap[channelKey] ||
+        (sanitized.kind === "builtin-pi"
+          ? current.providerConfigs[sanitized.providerId ?? fallbackProvider]?.model?.trim() ||
+            getDefaultModelForProvider(sanitized.providerId ?? fallbackProvider)
+          : CLI_DEFAULT_MODEL_ID);
+    }
+
+    const nextTarget: AiChannelTarget = {
+      ...sanitized,
+      modelId: effectiveModel
+    };
+    existingMap[channelKey] = effectiveModel;
+
+    if (slot === "assistant") {
+      const legacy = syncLegacyFieldsFromAssistantTarget(nextTarget, fallbackProvider);
+      return this.save({
+        ...current,
+        assistantTarget: nextTarget,
+        assistantModelByChannel: existingMap,
+        activeHarnessId: legacy.activeHarnessId,
+        activeProviderId: legacy.activeProviderId
+      });
+    }
+
+    return this.save({
+      ...current,
+      expansionTarget: nextTarget,
+      expansionModelByChannel: existingMap
+    });
+  }
+
+  saveCustomCli(config: CustomCliConfig): AppSettings {
+    const current = this.load();
+    const list = [...(current.customClis ?? [])];
+    const sanitizedList = sanitizeCustomClis([config]);
+    if (sanitizedList.length === 0) {
+      throw new Error("自定义 CLI 配置无效：请检查唯一 ID（仅小写字母/数字/-/_）、名称与可执行命令。");
+    }
+    const clean = sanitizedList[0];
+    const idx = list.findIndex((c) => c.id === clean.id);
+    if (idx >= 0) list[idx] = clean;
+    else list.push(clean);
+    return this.save({ ...current, customClis: list });
+  }
+
+  deleteCustomCli(cliId: string): AppSettings {
+    const current = this.load();
+    const cleanId = cliId.trim();
+    const nextClis = (current.customClis ?? []).filter((c) => c.id !== cleanId);
+    const fallbackTarget: AiChannelTarget = {
+      kind: "builtin-pi",
+      providerId: current.activeProviderId,
+      modelId:
+        current.providerConfigs[current.activeProviderId]?.model ||
+        getDefaultModelForProvider(current.activeProviderId)
+    };
+    const nextAssistant =
+      current.assistantTarget?.kind === "external-cli" &&
+      current.assistantTarget.cliInstanceId === cleanId
+        ? fallbackTarget
+        : current.assistantTarget;
+    const nextExpansion =
+      current.expansionTarget?.kind === "external-cli" &&
+      current.expansionTarget.cliInstanceId === cleanId
+        ? fallbackTarget
+        : current.expansionTarget;
+    return this.save({
+      ...current,
+      customClis: nextClis,
+      assistantTarget: nextAssistant,
+      expansionTarget: nextExpansion
     });
   }
 

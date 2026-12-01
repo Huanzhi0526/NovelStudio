@@ -1,4 +1,5 @@
 import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
+import { ChannelModelPicker } from "../components/ChannelModelPicker";
 import { useEditorPrefsStore, EDITOR_COMFORT_PRESETS, type EditorComfortPreset } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -68,8 +69,13 @@ export function EditorExpansionTab() {
         <div className="ns-settings-form-head">
           <div>
             <h4>Alt+E 原位括号扩写规则</h4>
-            <p>控制正文括号提示识别语法、默认篇幅与设定召回策略。</p>
+            <p>控制扩写独立通道、正文括号识别语法、默认篇幅与设定召回策略。</p>
           </div>
+        </div>
+
+        <div className="ns-field">
+          <span className="ns-field-label">AI 原位扩写默认通道（完全独立于创作助手）</span>
+          <ChannelModelPicker slot="expansion" placement="down" />
         </div>
 
         <div className="ns-field-row-2">

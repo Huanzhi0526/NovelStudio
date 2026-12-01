@@ -4,7 +4,14 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [
+      externalizeDepsPlugin({
+        exclude: [
+          "@earendil-works/pi-agent-core",
+          "@earendil-works/pi-ai"
+        ]
+      })
+    ],
     resolve: {
       alias: {
         "@shared": resolve("src/shared"),

@@ -7,6 +7,7 @@ import type {
   ResolvedMaterial
 } from "../../shared/types";
 import { ModalShell } from "../layout/ModalShell";
+import { ChannelModelPicker } from "../components/ChannelModelPicker";
 
 const KIND_LABEL: Record<ResolvedMaterial["kind"], string> = {
   outline: "大纲",
@@ -241,6 +242,11 @@ export function ExpansionModal({
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }} onKeyDown={handleKeyDown}>
+        <div className="ns-field-block">
+          <span className="ns-field-label">扩写专用通道与模型（独立于创作助手 · 无状态隔离）</span>
+          <ChannelModelPicker slot="expansion" compact placement="inline" />
+        </div>
+
         <div className="ns-field-block">
           <label className="ns-field-label" htmlFor="ns-exp-prompt">
             扩写提示（仅本次生效，不改动正文括号原文）

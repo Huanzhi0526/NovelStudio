@@ -39,18 +39,25 @@ export function ProviderWizardTab() {
     return <div className="ns-settings-empty">正在加载模型平台预设…</div>;
   }
 
-  const handleSaveOnly = async () => {
+  const handleSaveOnly = async (applyTo: "none" | "assistant" | "expansion" = "none") => {
     setSavedNotice(null);
     const ok = await saveProvider({
       providerId: selectedProfile.id,
       ...(apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
       baseUrl: baseUrlInput.trim(),
       model: modelInput.trim(),
-      setActive: true
+      setActive: false,
+      applyTo
     });
     if (ok) {
       setApiKeyInput("");
-      setSavedNotice(`已保存并启用 ${selectedProfile.name}`);
+      setSavedNotice(
+        applyTo === "assistant"
+          ? `已保存 ${selectedProfile.name} 并设为创作助手通道`
+          : applyTo === "expansion"
+            ? `已保存 ${selectedProfile.name} 并设为 AI 扩写通道`
+            : `已加密保存 ${selectedProfile.name} 凭据至共享密钥池`
+      );
     }
   };
 
@@ -61,11 +68,12 @@ export function ProviderWizardTab() {
       ...(apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
       baseUrl: baseUrlInput.trim(),
       model: modelInput.trim(),
-      setActive: true
+      setActive: false,
+      applyTo: "none"
     });
     if (res.ok) {
       setApiKeyInput("");
-      setSavedNotice(`连接测试通过，已加密保存至系统密钥库并设为当前默认平台`);
+      setSavedNotice(`连接测试通过，已加密保存至共享密钥池（可在助手或扩写通道随时选用）`);
     }
   };
 
@@ -85,8 +93,8 @@ export function ProviderWizardTab() {
       <div className="ns-settings-intro">
         <ShieldCheck size={15} style={{ color: "var(--color-success)", flexShrink: 0 }} />
         <span>
-          填写任一平台 API Key 后，<strong>右侧创作助手</strong>与<strong>左侧 Alt+E 原位扩写</strong>
-          立即同步生效；密钥仅加密存储于本机密钥保险箱（绝不写入 settings.json）。
+          在此集中管理各平台 API Key 共享凭据池（加密存储于本机密钥保险箱，绝不写入 settings.json）；
+          <strong>创作助手</strong>与<strong>AI 原位扩写</strong>可在各自通道菜单中独立选用。
         </span>
       </div>
 
@@ -231,14 +239,30 @@ export function ProviderWizardTab() {
           </div>
         )}
 
-        <div className="ns-settings-form-actions">
+        <div className="ns-settings-form-actions" style={{ flexWrap: "wrap" }}>
           <button
             type="button"
             className="ns-btn"
             disabled={savingProvider || testingProvider}
-            onClick={() => void handleSaveOnly()}
+            onClick={() => void handleSaveOnly("assistant")}
           >
-            <span>仅保存并设为当前</span>
+            <span>保存并设为助手通道</span>
+          </button>
+          <button
+            type="button"
+            className="ns-btn"
+            disabled={savingProvider || testingProvider}
+            onClick={() => void handleSaveOnly("expansion")}
+          >
+            <span>保存并设为扩写通道</span>
+          </button>
+          <button
+            type="button"
+            className="ns-btn"
+            disabled={savingProvider || testingProvider}
+            onClick={() => void handleSaveOnly("none")}
+          >
+            <span>仅保存凭据</span>
           </button>
           <button
             type="button"

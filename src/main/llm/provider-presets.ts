@@ -214,7 +214,10 @@ export class ProviderManager {
     });
   }
 
-  resolveConnection(overrideProviderId?: ProviderPresetId): ResolvedProviderConnection {
+  resolveConnection(
+    overrideProviderId?: ProviderPresetId,
+    overrideModel?: string
+  ): ResolvedProviderConnection {
     const settings = this.settingsStore.load();
     const id = overrideProviderId ?? settings.activeProviderId ?? "deepseek";
     const preset = getProviderPreset(id);
@@ -225,7 +228,7 @@ export class ProviderManager {
       preset,
       protocol: preset.protocol,
       baseUrl: custom?.baseUrl?.trim() || preset.defaultBaseUrl,
-      model: custom?.model?.trim() || preset.defaultModel,
+      model: overrideModel?.trim() || custom?.model?.trim() || preset.defaultModel,
       apiKey,
       hasApiKey: Boolean(apiKey)
     };
@@ -249,9 +252,13 @@ export class ProviderManager {
         : prevCustom.baseUrl;
     const nextModel =
       payload.model !== undefined ? payload.model.trim() || preset.defaultModel : prevCustom.model;
+    const effectiveModel = nextModel?.trim() || preset.defaultModel;
+
+    const applyTo =
+      payload.applyTo ?? (payload.setActive === true ? "both" : payload.setActive === false ? "none" : "none");
 
     this.settingsStore.update({
-      ...(payload.setActive !== false ? { activeProviderId: preset.id } : {}),
+      ...(payload.setActive === true ? { activeProviderId: preset.id } : {}),
       providerConfigs: {
         ...current.providerConfigs,
         [preset.id]: {
@@ -260,6 +267,21 @@ export class ProviderManager {
         }
       }
     });
+
+    if (applyTo === "assistant" || applyTo === "both") {
+      this.settingsStore.setChannelTarget("assistant", {
+        kind: "builtin-pi",
+        providerId: preset.id,
+        modelId: effectiveModel
+      });
+    }
+    if (applyTo === "expansion" || applyTo === "both") {
+      this.settingsStore.setChannelTarget("expansion", {
+        kind: "builtin-pi",
+        providerId: preset.id,
+        modelId: effectiveModel
+      });
+    }
 
     return this.listProfiles();
   }

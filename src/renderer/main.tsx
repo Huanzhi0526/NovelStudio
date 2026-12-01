@@ -7,6 +7,7 @@ import "./styles/base.css";
 import "./styles/workbench.css";
 import "./styles/editor.css";
 import "./styles/assistant-settings.css";
+import "./styles/channels.css";
 import "./styles/board-canvas.css";
 import "./styles/m5-features.css";
 import "./styles/m5-modals.css";

@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type {
   ActiveHarnessConfig,
+  AiChannelSlot,
+  AiChannelTarget,
   AppInfo,
   AppSettings,
   AssistantBookScopePayload,
@@ -20,6 +22,9 @@ import type {
   BookVisualBoard,
   BookVolumeChoice,
   BookWritingStats,
+  CliInstanceInfo,
+  CliProbeResult,
+  CustomCliConfig,
   DraftRecoveryEntry,
   EntityGraphData,
   ExpansionGenerateRequest,
@@ -209,6 +214,18 @@ export interface NovelBridgeApi {
     getHarnesses(): Promise<IpcResult<ActiveHarnessConfig>>;
     refreshHarnesses(): Promise<IpcResult<ActiveHarnessConfig>>;
     setActiveHarness(harnessId: HarnessId): Promise<IpcResult<ActiveHarnessConfig>>;
+    setChannelTarget(payload: {
+      slot: AiChannelSlot;
+      target: AiChannelTarget;
+    }): Promise<IpcResult<AppSettings>>;
+    listClis(forceRefresh?: boolean): Promise<IpcResult<CliInstanceInfo[]>>;
+    probeCli(cliId: string): Promise<IpcResult<CliProbeResult>>;
+    saveCustomCli(
+      config: CustomCliConfig
+    ): Promise<IpcResult<{ clis: CliInstanceInfo[]; settings: AppSettings }>>;
+    deleteCustomCli(
+      cliId: string
+    ): Promise<IpcResult<{ clis: CliInstanceInfo[]; settings: AppSettings }>>;
   };
   skills: {
     list(bookKey?: string): Promise<IpcResult<SkillsOverviewState>>;
@@ -429,7 +446,12 @@ const novelApi: NovelBridgeApi = {
     testProvider: (payload) => ipcRenderer.invoke("settings:testProvider", payload),
     getHarnesses: () => ipcRenderer.invoke("settings:getHarnesses"),
     refreshHarnesses: () => ipcRenderer.invoke("settings:refreshHarnesses"),
-    setActiveHarness: (harnessId) => ipcRenderer.invoke("settings:setActiveHarness", harnessId)
+    setActiveHarness: (harnessId) => ipcRenderer.invoke("settings:setActiveHarness", harnessId),
+    setChannelTarget: (payload) => ipcRenderer.invoke("settings:setChannelTarget", payload),
+    listClis: (forceRefresh) => ipcRenderer.invoke("settings:listClis", forceRefresh),
+    probeCli: (cliId) => ipcRenderer.invoke("settings:probeCli", cliId),
+    saveCustomCli: (config) => ipcRenderer.invoke("settings:saveCustomCli", config),
+    deleteCustomCli: (cliId) => ipcRenderer.invoke("settings:deleteCustomCli", cliId)
   },
   skills: {
     list: (bookKey) => ipcRenderer.invoke("skills:list", bookKey),
