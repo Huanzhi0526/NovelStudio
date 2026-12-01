@@ -3,7 +3,7 @@
 > 本文档供人类贡献者与 AI Agent 阅读，沉淀项目长期有效的目录职责、架构约束、安全红线与验证命令。
 
 ## 1. 项目简介
-**Novel Studio** 是一款基于 **MIT 协议** 开源的跨平台本地优先小说创作桌面工作台（Electron 35 + React 19 + TypeScript 5.8 + CodeMirror 6 + Dockview + react-arborist + `@xyflow/react` + `force-graph` + 原生 `node:sqlite` + 内置 OpenCode ACP + 多本机 CLI 探测）。
+**Novel Studio** 是一款基于 **MIT 协议** 开源的跨平台本地优先小说创作桌面工作台（Electron 35 + React 19 + TypeScript 5.8 + CodeMirror 6 + Dockview + react-arborist + `@xyflow/react` + `force-graph` + 原生 `node:sqlite` + 主进程内置 Pi Harness + 多协议本机/自定义 CLI 驱动 + 零侵入本地知识库）。
 
 - 数据底座为磁盘上的纯文本 `.md`（以及标准 JSON Canvas 1.0 `.canvas`）文件夹，兼容 Obsidian 小说库。
 - 支持多书总书库模式（`vault`）与单书专享模式（`single-book`）自动识别。
@@ -14,8 +14,8 @@
 3. **大众泛化与零私料**：严禁在公开仓库或安装包中夹带任何私人写作流派教材或私有拆书数据库；技能系统保持中立开放容器（用户自行导入标准 `SKILL.md`）。`tests/repo-hygiene.test.ts` 对 `src/`、`scripts/` 与根目录配置文件执行自动化门禁校验。
 4. **MIT 协议纯净门禁**：严禁引入任何 `GPL`、`AGPL`、`LGPL`（静态/强传染）、`FCL`、`SSPL`、`BUSL` 或 `UNLICENSED`/`UNKNOWN` 依赖；每次新增依赖后必须通过 `npm run check-licenses`。
 5. **全跨平台零硬编码**：严禁出现仅限 Windows 的硬编码（如 `powershell.exe`、`reg.exe`、硬编码 `.exe` 后缀或反斜杠路径假设）；默认在 Linux 原生开发、测试与打包，同时兼顾 Windows 与 macOS。
-6. **零原生 C++ 编译依赖（`node:sqlite`）**：参考书架 FTS5 与正文本地时光机统一使用 Node 22 / Electron 35 原生内置的 `node:sqlite`（`DatabaseSync`），严禁引入需 `node-gyp` / Python 编译的 `better-sqlite3` 等原生模块，保障三端纯 JS 打包稳定性。
-7. **打包资源路径对齐**：`electron-builder.yml` 通过 `extraResources` 将 `resources/bin`（排除 `.gitkeep`）映射到应用包 `bin` 目录，与 `src/main/agent/harness-registry.ts` 中 `join(process.resourcesPath, "bin")` 严格对齐；`release/` 与 `resources/bin/*` 二进制严禁进入 Git 跟踪。
+6. **零原生 C++ 编译依赖（`node:sqlite`）**：外部本地知识库 FTS5、传统参考书架与正文本地时光机统一使用 Node 22 / Electron 35 原生内置的 `node:sqlite`（`DatabaseSync`），严禁引入需 `node-gyp` / Python 编译的 `better-sqlite3` 等原生模块，保障三端纯 JS 打包稳定性。
+7. **轻量化纯 JS 打包与产物隔离**：主进程内置纯 TS **Pi Harness**（`@earendil-works/pi-agent-core` + `@earendil-works/pi-ai`），不再捆绑大体积外部 CLI 二进制（`electron-builder.yml` 保持零 `resources/bin` 依赖并排除已打包入 `out/main` 的冗余大型 SDK）；`release/` 与临时打包产物严禁进入 Git 跟踪。
 8. **品牌解耦与防屎山约束**：应用名称、ID、数据目录名统一定义在 `src/shared/brand.ts`；职责单一、类型严格（`strict: true`），单源码文件原则上控制在 `200 ~ 450` 行以内，杜绝巨石组件与上帝类。
 9. **视觉 Token 与公共组件约定**：除 `src/renderer/styles/tokens.css` 外严禁在其他样式或 TSX 中硬编码主题色值；全局按钮、徽标、输入框、原生 `<dialog>` 弹窗外壳（`src/renderer/layout/ModalShell.tsx`）与平台快捷键格式化（`src/shared/shortcut-label.ts`）统一复用公共实现，禁止在业务模块重复定义同名样式或 window 级全局 `Esc` 监听；布局预算由 `useLayoutBudget.ts` 保障写作区保底宽度 ≥ 560px。
 
@@ -30,34 +30,33 @@ novel-studio-app/
 │   ├── adr/                 # 跨版本重大架构决策记录（NNNN-topic.md）
 │   └── releases/            # 各版本发布说明与跨平台验收摘要（v0.1.0.md ...）
 ├── electron-builder.yml     # 跨平台打包配置（Linux AppImage/deb、Windows NSIS、macOS DMG）
-├── resources/bin/           # 打包时注入的开源 opencode 二进制（.gitignore 忽略）
 ├── scripts/
 │   ├── check-licenses.mjs   # 递归遍历 node_modules 的 MIT/Permissive 许可证门禁（含 UNLICENSED/UNKNOWN 拦截）
-│   ├── fetch-opencode.mjs   # 跨平台 6 架构 opencode 二进制自动下载、解压与 SHA-256 校验
-│   └── generate-icon.mjs    # 纯 Node + node:zlib 零依赖生成 512×512 抗锯齿 PNG 图标
+│   ├── generate-icon.mjs    # 纯 Node + node:zlib 零依赖生成 512×512 抗锯齿 PNG 图标
+│   └── verify-update-manifest.mjs # Release 更新清单版本、体积、SHA-512 与 NSIS blockmap 校验脚本
 ├── src/
-│   ├── shared/              # 零 Node/DOM 依赖的三端共享契约、品牌常量与纯算法（diff/markdown-clean/materials-rank 等）
+│   ├── shared/              # 零 Node/DOM 依赖的三端共享契约、品牌常量与纯算法（diff/markdown-clean/materials-rank/kb-types 等）
 │   ├── main/
-│   │   ├── agent/           # ACP 客户端、HarnessRegistry、16 工具 HTTP MCP Server、Checkpoint、SkillsManager
-│   │   ├── book/            # 沙盒 FS、单书索引、码字统计、关系图谱、大纲扫描、时光机、顺序感知导出器
-│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/board/settings/assistant/m5/updater）
-│   │   ├── llm/             # 十大平台预设、OpenAI/Anthropic SSE 解析、DirectExpansionEngine
-│   │   ├── reference/       # 基于 node:sqlite FTS5 的繁简归一化参考书架与外部只读 DB 挂载
+│   │   ├── agent/           # 主进程内置 PiAssistantRunner、多协议外部/自定义 CLI 驱动（cli-drivers/）、20 工具 HTTP MCP Server、Checkpoint、SkillsManager
+│   │   ├── book/            # 沙盒 FS、单书索引、码字统计、关系图谱、大纲扫描、时光机、顺序感知导出器（智能标题去重）与流式 ZIP 预算守卫
+│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/board/settings/assistant/m5/kb/session/updater，全量 assertTrustedIpcSender）
+│   │   ├── llm/             # 十大平台预设、Pi 模型工厂、无状态 StatelessExpansionRunner 与 SSE 解析
+│   │   ├── reference/       # 零侵入多文件夹本地知识库（kb-* + FTS5 + 知识库优先预检索）及传统参考书架/外部只读 DB 兼容
 │   │   ├── updater/         # 基于 electron-updater 与 GitHub Releases 的跨平台应用内自动更新服务
-│   │   ├── workspace/       # 双模式书库管理、跨文件搜索、chokidar 监听与全局设置持久化
+│   │   ├── workspace/       # 双模式书库管理、跨文件搜索、chokidar 监听、崩溃草稿恢复、会话恢复与全局设置持久化
 │   │   ├── secret-vault.ts  # safeStorage / AES-256-GCM 跨平台加密密钥库
-│   │   └── index.ts         # Electron 主进程入口、窗口管理、统一退出清理与外链拦截
+│   │   └── index.ts         # Electron 主进程入口、窗口关闭三态协调、统一退出清理与外链拦截
 │   ├── preload/             # contextIsolation + sandbox: true 的安全 IPC 桥（window.novelApi + webUtils）
 │   └── renderer/
-│       ├── assistant/       # 右侧创作助手（/、@、Alt+L 胶囊、工具轨迹、charDiff 审阅、证据阅读弹窗）
-│       ├── board/           # Alt+B 图形化故事看板（故事线卡片墙、起伏折线图、树状卷纲）
+│       ├── assistant/       # 右侧创作助手（/、@、Alt+L 胶囊、当前打开文档感知、知识库优先开关与来源胶囊、KbReaderModal、charDiff 审阅）
+│       ├── board/           # Alt+B 图形化故事看板（故事线卡片墙、起伏折线图、树状卷纲，支持断链重绑与副窗口联动）
 │       ├── canvas-graph/    # JSON Canvas 1.0 .canvas 白板与 force-graph 人物设定关系图谱
-│       ├── editor/          # CodeMirror 6 Live Preview 编辑器、8 大扩展、Alt+E 原位扩写与时光机抽屉
-│       ├── layout/          # Dockview 四区外壳、react-arborist 拖拽树、命令面板、独立副窗口
-│       ├── settings/        # 设置中心（十大平台向导、Harness 探测、Skills 管理、参考书架、关于与更新）与导出弹窗
+│       ├── editor/          # CodeMirror 6 Live Preview 编辑器、8 大扩展、Alt+E/Alt+Shift+E 原位扩写与历史快照抽屉
+│       ├── layout/          # Dockview 四区外壳、拖拽树/全书搜索/知识库三标签、分类新建模板弹窗、三态退出确认弹窗与命令面板
+│       ├── settings/        # 设置中心（十大平台、Pi/多协议本机与自定义 CLI、Skills、知识库挂载管理、关于与更新）与导出预览弹窗
 │       ├── stores/          # Zustand 状态仓库（workspace/board/assistant/settings/editor-prefs/draft/updater）
 │       └── styles/          # 温润纸墨 / 深夜墨韵 / 护眼微黄三套 Design Tokens 与模块样式
-└── tests/                   # 21 套 Vitest 自动化测试（os.tmpdir() 隔离 + 全仓卫生门禁）
+└── tests/                   # 28 套 Vitest 自动化测试（os.tmpdir() 隔离 + 全仓卫生与 IPC 鉴权门禁）
 ```
 
 ## 4. 文档存放与版本迭代流转规范
@@ -92,6 +91,5 @@ novel-studio-app/
 - 生产构建：`npm run build`
 - 本地开发启动：`npm run dev`
 - 生成应用图标（`build/icon.png`）：`npm run generate:icon`
-- 拉取内置 OpenCode 二进制（支持 `--dry-run` / `--platform` / `--arch`）：`npm run fetch:opencode`
 - 本地目录预打包（验证 `release/linux-unpacked` 等）：`npm run package:dir`
 - 平台安装包构建：`npm run package:linux` / `npm run package:win` / `npm run package:mac`

@@ -3,12 +3,32 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **当前已发布版本**：`v0.1.0`（已完成 Milestone 0 ~ Milestone 6 全量开发、前端体验打磨、三轮验收闭环、应用内自动更新与四目标构建发版；详见 [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md)）。
-- **文档体系已规范化（2026-12-01）**：已建立 `docs/{plans,feedback,adr,releases}/` 文档分层与命名规范（详见 [`AGENTS.md`](AGENTS.md) 第 4 节与 [`docs/README.md`](docs/README.md)），首版开发方案已清洗归档至 [`docs/plans/v0.1.0.md`](docs/plans/v0.1.0.md)。
-- **下一阶段待办（`v0.2.0` 方案已定稿，进入施工阶段）**：已基于 [`docs/feedback/v0.1.0.md`](docs/feedback/v0.1.0.md) 完成需求对齐访谈，正式落盘 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md) 及重大架构决策 [`docs/adr/0001-builtin-pi-harness-and-cli-driver-registry.md`](docs/adr/0001-builtin-pi-harness-and-cli-driver-registry.md)、[`docs/adr/0002-zero-intrusion-local-kb-and-kb-first-retrieval.md`](docs/adr/0002-zero-intrusion-local-kb-and-kb-first-retrieval.md)。下一会话可直接按 `docs/plans/v0.2.0.md` 第四节的 Milestone 1 ~ Milestone 5 顺序推进施工。
-- **首版发布排障备注**：首次 CI（`46580661722`）与 Release（`46580666812`）的 Linux 任务通过。Windows 和 macOS 测试在大小写不敏感卷创建仅大小写不同的硬链接时遇到 `EEXIST`，Windows 的内置 OpenCode 测试还将 `.cmd` 当作打包二进制。测试现按实际卷行为验证重命名，并为 Windows 内置探测使用 `.exe`。
-- **本地验证基准**：许可证扫描（611 个包）、类型检查、92 项测试、生产构建与 Linux 目录打包通过。确认包内 `resources/app-update.yml` 指向本仓库，OpenCode 归档通过固定 SHA-256 并成功运行 `--version`。
-- **后续发版方式**：更新 `package.json` 的 `version` 后推送 `vX.Y.Z` 标签。Release 在对应架构的 runner 上构建四个目标并执行冒烟检查。发布前验证 Windows 和 Linux 更新清单的版本、制品大小与 SHA-512，并检查 NSIS blockmap。Windows NSIS 和 Linux AppImage 支持应用内安装更新，macOS DMG 和 Linux deb 通过发布页下载安装。
+- **当前目标版本**：`v0.2.0`（已完成 Milestone 1 ~ Milestone 4 全量实现、跨模型审阅收口、本地门禁与 `v0.2.0` 版本号/文档同步，正在交由 GPT Sol 执行四目标跨平台打包验证与 GitHub `v0.2.0` 正式发版；详见 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md) 与 [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md)）。
+- **上版已发布基线**：`v0.1.0`（详见 [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md) 与试用反馈 [`docs/feedback/v0.1.0.md`](docs/feedback/v0.1.0.md)）。
+- **本地验证基准（`v0.2.0`）**：`npm run check-licenses`（688 个包 0 违规）、`npm run typecheck`（0 errors）、`npm test`（28 套测试套件 / 122 项测试全绿）、`npm run build` 及 Electron 主进程 CJS 加载冒烟全通过。
+- **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性（不再依赖外部 OpenCode 二进制拉取）。
+
+## v0.2.0 里程碑交付记录（2026-12-01）
+
+### v0.2.0 Milestone 1：数据安全底座、P0–P3 缺陷清零与核心 UX 修复（`29b4496`）
+- 落地主/副窗口关闭、退出、切库与关标签三态确认协调器（`CloseCoordinator` + `UnsavedChangesModal`）、`<userData>/draft-recovery/` 1.2s 防抖崩溃草稿恢复、可选「停笔自动保存」、重启恢复标签页与光标滚动现场、保存状态徽标与「历史快照」去歧义。
+- 落地导出前未保存章节检测与一键保存、最终导出章序与字数预览、章标题 `smart_dedupe` / `filename_strip_h1` / `body_only` 三策略。
+- 落地章节/目录改名与规范化原子更新 `board.json` 全量引用与断链就地重绑；落地分类新建模板弹窗（智能序号防重名、扫描 `模板/` 目录）、空书库引导、保存实时刷新树状卷纲字数、单节点图谱缩放限幅与命令面板 `<dialog>` `Esc` 隔离。
+- 完成 Claude Opus + GPT Sol 双模型独立交叉审阅与主控收口修复（含多窗取消放行重置、更新重启副窗检查、草稿哈希基线保护、窗口作用域校验等）。
+
+### v0.2.0 Milestone 2：内置 Pi Harness 切换与构建瘦身（`29a1dee`）
+- 集成 MIT 协议 `@earendil-works/pi-agent-core` 与 `@earendil-works/pi-ai`（`v1.7.0`），新增 `pi-model-factory.ts` 与 `pi-assistant-runner.ts` 替换旧版 `direct-chat-runner.ts`。
+- 彻底退役捆绑 `opencode` 二进制下载脚本（`scripts/fetch-opencode.*`）与打包映射，CI / Release 流水线与 `electron-builder.yml` 完成瘦身配置。
+
+### v0.2.0 Milestone 3：AI 扩写与创作助手解耦 + 多协议外部/自定义 CLI 注册表（`830be1f`）
+- 落地共享凭据池 + 独立的 `assistantTarget` / `expansionTarget` 通道配置与无状态 `StatelessExpansionRunner`（零工具、不读写助手会话）；自动迁移 `v0.1.0` 旧设置。
+- 落地多协议 CLI 驱动（`agy`、`codex`、`claude`、`gemini`、`opencode` 与用户自定义 ACP / 非交互 CLI）、独立模型探测与登录态检测、右侧助手与扩写双处就地级联选择器、助手「当前打开文档」上下文胶囊及统一外部 CLI 安全边界徽标与 `正文/` 写拦截。
+- 完成 Claude Opus + GPT Sol 对 Milestone 2 + Milestone 3 的双模型独立交叉审阅与主控收口修复。
+
+### v0.2.0 Milestone 4：外部本地知识库零侵入挂载与知识库优先输出（`f858d5c`）
+- 落地零侵入多文件夹只读知识库引擎（`kb-docx-parser.ts`、`kb-folder-scanner.ts`、`kb-sqlite-index.ts`、`kb-mount-manager.ts`、`kb-first-retriever.ts`、`kb-ipc.ts`），兼容 `.md`/`.txt`（UTF-8/GB18030/GBK/Big5）/`.epub`/`.docx`/`.canvas`，支持短篇卡片全篇入库与长篇原著分卷切块双粒度索引、增量同步与全局/按书启停。
+- 落地创作助手三层「知识库优先输出」（目录地图 + 提问前 FTS5 预检索 + `kb_list_tree`/`kb_search`/`kb_read_doc`/`kb_read_range` 共 20 工具 MCP & Pi 沙盒工具 + 来源胶囊与 `KbReaderModal`）、左侧栏第 3 常驻标签「知识库」（`Ctrl+Shift+K`）及 `Alt+Shift+E` 技巧卡附加。
+- 完成 GPT Sol 独立审阅与主控自检全量加固（注：因 Opus 额度耗尽按作者指令跳过 M4 Opus 审阅改由主控自检补齐）：强制全路径每书挂载作用域与 IPC `bookKey` 越界鉴权、剥离 Agent 工具响应中的宿主机路径与禁用库元数据、挂载目录身份锚定与受限 `fd` 读字节上限、外部知识库数据边界防 Prompt 注入隔离、并发 `removeMount` 排空与外键防孤儿行、多卷 TXT/EPUB 全局段落编号、SQLite 字面量路径前缀防 `LIKE` 通配符泄露、DOCX/EPUB 实体越界与 ZIP 条目预检、助手回合并发锁、`/compact` 引用保留、`Alt+Shift+E` 技巧卡主进程侧鉴权解析，以及 `HeadlessTemplateDriver` `{{system}}` 去重。
 
 ## 已完成里程碑记录
 
@@ -132,9 +152,9 @@
 - [x] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
 - [x] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布
 
-### v0.2.0（已定稿规划，详见 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md)）
-- [ ] Milestone 1：数据安全底座（三态退出确认、防崩草稿恢复、重启恢复现场）、导出预览与智能标题去重、章节改名联动看板及 P0–P3 / UX 修复
-- [ ] Milestone 2：内置默认 Harness 切换为纯 TS `Pi`（`@earendil-works/pi-agent-core` + `pi-ai`）并退役捆绑 OpenCode 二进制
-- [ ] Milestone 3：AI 扩写与创作助手双槽位彻底解耦 + 类 T3 Code 多协议外部 CLI 驱动与自定义 CLI 注册表 + 当前打开文档共创感知
-- [ ] Milestone 4：外部本地知识库零侵入多文件夹挂载、自适应文档粒度索引、创作助手「知识库优先输出」三层机制与左侧「知识库」工作台入口
-- [ ] Milestone 5：异构模型交叉审阅、全套回归验证与 `v0.2.0` 跨平台打包验收
+### v0.2.0（开发中 / 待发版验收，详见 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md)）
+- [x] Milestone 1：数据安全底座（三态退出确认、防崩草稿恢复、重启恢复现场）、导出预览与智能标题去重、章节改名联动看板及 P0–P3 / UX 修复
+- [x] Milestone 2：内置默认 Harness 切换为纯 TS `Pi`（`@earendil-works/pi-agent-core` + `pi-ai`）并退役捆绑 OpenCode 二进制
+- [x] Milestone 3：AI 扩写与创作助手双槽位彻底解耦 + 类 T3 Code 多协议外部 CLI 驱动与自定义 CLI 注册表 + 当前打开文档共创感知
+- [x] Milestone 4：外部本地知识库零侵入多文件夹挂载、自适应文档粒度索引、创作助手「知识库优先输出」三层机制与左侧「知识库」工作台入口
+- [ ] Milestone 5：四目标跨平台打包验证、GitHub Actions CI/Release 全绿与 `v0.2.0` 正式上架（委派 GPT Sol 验收中）

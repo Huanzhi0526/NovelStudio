@@ -1,7 +1,7 @@
 export const APP_NAME = "Novel Studio";
 export const APP_ID = "com.novelstudio.app";
 export const APP_DATA_DIR_NAME = "novel-studio-app";
-export const APP_VERSION_FALLBACK = "0.1.0";
+export const APP_VERSION_FALLBACK = "0.2.0";
 export const APP_REPO_OWNER = "Huanzhi0526";
 export const APP_REPO_NAME = "NovelStudio";
 export const APP_REPO_URL = `https://github.com/${APP_REPO_OWNER}/${APP_REPO_NAME}`;
