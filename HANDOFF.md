@@ -5,7 +5,7 @@
 ## 当前所处阶段
 - **当前已发布版本**：`v0.1.0`（已完成 Milestone 0 ~ Milestone 6 全量开发、前端体验打磨、三轮验收闭环、应用内自动更新与四目标构建发版；详见 [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md)）。
 - **文档体系已规范化（2026-12-01）**：已建立 `docs/{plans,feedback,adr,releases}/` 文档分层与命名规范（详见 [`AGENTS.md`](AGENTS.md) 第 4 节与 [`docs/README.md`](docs/README.md)），首版开发方案已清洗归档至 [`docs/plans/v0.1.0.md`](docs/plans/v0.1.0.md)。
-- **下一阶段待办（`v0.2.0` 规划前置）**：`v0.1.0` 试用反馈（Windows 实测缺陷 P0–P3、6 项普通作者体验痛点）与作者核心演进需求（内置 Harness 切 Pi、通用本地知识库零侵入兼容与知识库优先输出、外部 CLI 模型选择异常修复、AI 扩写与创作助手解耦独立）已完整整理至 **[`docs/feedback/v0.1.0.md`](docs/feedback/v0.1.0.md)**。**下一会话规划 `v0.2.0` 时请先完整阅读该文件，再起草 `docs/plans/v0.2.0.md` 并施工。**
+- **下一阶段待办（`v0.2.0` 方案已定稿，进入施工阶段）**：已基于 [`docs/feedback/v0.1.0.md`](docs/feedback/v0.1.0.md) 完成需求对齐访谈，正式落盘 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md) 及重大架构决策 [`docs/adr/0001-builtin-pi-harness-and-cli-driver-registry.md`](docs/adr/0001-builtin-pi-harness-and-cli-driver-registry.md)、[`docs/adr/0002-zero-intrusion-local-kb-and-kb-first-retrieval.md`](docs/adr/0002-zero-intrusion-local-kb-and-kb-first-retrieval.md)。下一会话可直接按 `docs/plans/v0.2.0.md` 第四节的 Milestone 1 ~ Milestone 5 顺序推进施工。
 - **首版发布排障备注**：首次 CI（`46580661722`）与 Release（`46580666812`）的 Linux 任务通过。Windows 和 macOS 测试在大小写不敏感卷创建仅大小写不同的硬链接时遇到 `EEXIST`，Windows 的内置 OpenCode 测试还将 `.cmd` 当作打包二进制。测试现按实际卷行为验证重命名，并为 Windows 内置探测使用 `.exe`。
 - **本地验证基准**：许可证扫描（611 个包）、类型检查、92 项测试、生产构建与 Linux 目录打包通过。确认包内 `resources/app-update.yml` 指向本仓库，OpenCode 归档通过固定 SHA-256 并成功运行 `--version`。
 - **后续发版方式**：更新 `package.json` 的 `version` 后推送 `vX.Y.Z` 标签。Release 在对应架构的 runner 上构建四个目标并执行冒烟检查。发布前验证 Windows 和 Linux 更新清单的版本、制品大小与 SHA-512，并检查 NSIS blockmap。Windows NSIS 和 Linux AppImage 支持应用内安装更新，macOS DMG 和 Linux deb 通过发布页下载安装。
@@ -123,9 +123,18 @@
 - **验证结果**：`check-licenses`（611 包 0 违规）、`typecheck`（0 errors）、`vitest`（21 套件 92 用例全绿）、`electron-vite build`、以及 `electron-builder --dir` 实测生成 `resources/app-update.yml` 全部通过。
 
 ## 后续路线图
+
+### v0.1.0（已发布）
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板
 - [x] Milestone 2：CodeMirror 6 Live Preview、`[[双链]]`、防吃书词条下划线悬停与 `Alt+E` 非破坏性原位扩写
 - [x] Milestone 3：内置 OpenCode ACP + 多 CLI 探测、十大平台一键填 Key 向导与右侧模块化创作助手（16 工具 MCP）
 - [x] Milestone 4：`Alt+B` 底部图形化看板（卡片墙/折线图/树状卷纲）、`.canvas` 自由白板与轻量人物设定图谱
 - [x] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
 - [x] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布
+
+### v0.2.0（已定稿规划，详见 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md)）
+- [ ] Milestone 1：数据安全底座（三态退出确认、防崩草稿恢复、重启恢复现场）、导出预览与智能标题去重、章节改名联动看板及 P0–P3 / UX 修复
+- [ ] Milestone 2：内置默认 Harness 切换为纯 TS `Pi`（`@earendil-works/pi-agent-core` + `pi-ai`）并退役捆绑 OpenCode 二进制
+- [ ] Milestone 3：AI 扩写与创作助手双槽位彻底解耦 + 类 T3 Code 多协议外部 CLI 驱动与自定义 CLI 注册表 + 当前打开文档共创感知
+- [ ] Milestone 4：外部本地知识库零侵入多文件夹挂载、自适应文档粒度索引、创作助手「知识库优先输出」三层机制与左侧「知识库」工作台入口
+- [ ] Milestone 5：异构模型交叉审阅、全套回归验证与 `v0.2.0` 跨平台打包验收

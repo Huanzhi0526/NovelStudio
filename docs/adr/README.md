@@ -33,3 +33,10 @@
 ## 影响与权衡
 说明正面收益、引入的新风险/限制以及后续演进边界。
 ```
+
+## 已归档决策索引
+
+| 编号 | 决策主题 | 状态 | 关联版本 |
+| :--- | :--- | :---: | :---: |
+| [`0001`](./0001-builtin-pi-harness-and-cli-driver-registry.md) | 内置默认 Harness 切换为 Pi、双模块通道解耦与多协议外部 CLI 注册表 | Accepted | `v0.2.0` |
+| [`0002`](./0002-zero-intrusion-local-kb-and-kb-first-retrieval.md) | 外部本地知识库零侵入兼容与知识库优先输出机制 | Accepted | `v0.2.0` |
