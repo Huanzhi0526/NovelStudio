@@ -1054,6 +1054,59 @@
   background-color: var(--color-success);
 }
 
+.ns-unsaved-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ns-first-edit-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 14px;
+  font-size: var(--fs-xs);
+  background-color: var(--color-warning-soft);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-first-edit-hint kbd {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+}
+
+.ns-sidebar-empty-guide {
+  margin: 12px;
+  padding: 14px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.ns-sidebar-empty-guide p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
 @container (max-width: 640px) {
   .ns-editor-subbar .ns-subbar-label {
     display: none;
@@ -1524,16 +1577,33 @@ dialog.ns-dialog-lg {
   flex-shrink: 0;
 }
 
-.ns-palette-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1400;
+dialog.ns-palette-dialog {
+  margin: 12vh auto auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  width: min(560px, 92vw);
+  max-width: 92vw;
+  overflow: visible;
+  color: var(--text-primary);
+}
+
+dialog.ns-palette-dialog::backdrop {
   background-color: var(--overlay-backdrop);
   backdrop-filter: blur(3px);
+}
+
+.ns-quit-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background-color: var(--overlay-backdrop);
   display: flex;
+  align-items: center;
   justify-content: center;
-  align-items: flex-start;
-  padding-top: 12vh;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .ns-palette-card {

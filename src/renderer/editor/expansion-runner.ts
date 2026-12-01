@@ -157,6 +157,7 @@ export function useExpansionSessionHotkeys(params: {
         return;
       }
       if (event.key === "Escape") {
+        if (document.querySelector("dialog[open]")) return;
         event.preventDefault();
         event.stopPropagation();
         if (status === "editing") return onExitEditing();

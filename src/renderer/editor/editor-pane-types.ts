@@ -3,12 +3,14 @@ export interface StandaloneEditorBuffer {
   name: string;
   content: string;
   savedContent: string;
+  lastSavedAt?: string;
   dirty: boolean;
+  recoveredFromDraft?: boolean;
   loading: boolean;
   saving: boolean;
   error?: string;
   onChange: (nextContent: string) => void;
-  onSave: () => Promise<void> | void;
+  onSave: () => Promise<boolean | void> | void;
   onRestored?: (restoredContent: string, contentHash?: string) => void;
   onNotify?: (msg: string) => void;
 }

@@ -9,6 +9,7 @@ import type {
   ProviderTestResult,
   SkillsOverviewState
 } from "../../shared/types";
+import { useWorkspaceStore } from "./workspace-store";
 
 export type SettingsTabId = "providers" | "harnesses" | "skills" | "editor" | "reference" | "about";
 
@@ -35,6 +36,7 @@ export interface SettingsStoreState {
   setActiveHarness(harnessId: HarnessId): Promise<void>;
   setWebSearchEnabled(enabled: boolean): Promise<void>;
   setAutoCheckUpdates(enabled: boolean): Promise<void>;
+  setAutoSaveEnabled(enabled: boolean): Promise<void>;
   loadSkills(bookKey?: string): Promise<void>;
   importSkillFolder(bookKey?: string): Promise<void>;
   importSkillZip(bookKey?: string): Promise<void>;
@@ -182,6 +184,16 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     if (!api) return;
     const res = await api.settings.updateApp({ autoCheckUpdates: enabled });
     if (res.ok) set({ appSettings: res.data });
+  },
+
+  setAutoSaveEnabled: async (enabled) => {
+    const api = window.novelApi;
+    if (!api) return;
+    const res = await api.settings.updateApp({ autoSaveEnabled: enabled });
+    if (res.ok) {
+      set({ appSettings: res.data });
+      useWorkspaceStore.setState({ settings: res.data });
+    }
   },
 
   loadSkills: async (bookKey) => {

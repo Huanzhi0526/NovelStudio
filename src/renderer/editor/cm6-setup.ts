@@ -45,6 +45,7 @@ export function createEditorCompartments(): EditorCompartments {
 
 export function createNovelEditorState(params: {
   initialContent: string;
+  initialSelection?: { anchor: number; head: number };
   compartments: EditorCompartments;
   livePreview: boolean;
   firstLineIndent: boolean;
@@ -57,12 +58,21 @@ export function createNovelEditorState(params: {
   getEntities: () => ReadonlyArray<EntityDictionaryItem>;
   onOpenLink: (relPath: string, opts: { splitRight: boolean }) => void;
   onDocChanged: (nextContent: string) => void;
+  onSelectionChanged?: (anchor: number, head: number) => void;
 }): EditorState {
   const { compartments } = params;
   const expansionOptions = { syntax: params.expansionSyntax, prefix: params.expansionPrefix };
+  const docLen = params.initialContent.length;
+  const clampedSelection = params.initialSelection
+    ? {
+        anchor: Math.max(0, Math.min(docLen, params.initialSelection.anchor)),
+        head: Math.max(0, Math.min(docLen, params.initialSelection.head))
+      }
+    : undefined;
 
   return EditorState.create({
     doc: params.initialContent,
+    ...(clampedSelection ? { selection: clampedSelection } : {}),
     extensions: [
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
@@ -98,6 +108,10 @@ export function createNovelEditorState(params: {
           !update.transactions.some((tr) => tr.annotation(externalSyncAnnotation))
         ) {
           params.onDocChanged(update.state.doc.toString());
+        }
+        if ((update.selectionSet || update.docChanged) && params.onSelectionChanged) {
+          const sel = update.state.selection.main;
+          params.onSelectionChanged(sel.anchor, sel.head);
         }
       })
     ]

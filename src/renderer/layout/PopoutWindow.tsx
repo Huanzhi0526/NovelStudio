@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen } from "lucide-react";
+import { BookOpen, FileClock } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
-import type { ThemeMode } from "../../shared/types";
+import type { DraftRecoveryEntry, ThemeMode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { UnsavedChangesDialog } from "./UnsavedChangesModal";
 
 export interface PopoutWindowProps {
   relPath: string;
@@ -15,16 +16,30 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
+  const [lastSavedAt, setLastSavedAt] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [recoverableDraft, setRecoverableDraft] = useState<DraftRecoveryEntry | null>(null);
+  const [recoveredFromDraft, setRecoveredFromDraft] = useState(false);
+  const [quittingLocked, setQuittingLocked] = useState(false);
+  const [closeModal, setCloseModal] = useState<{
+    requestId: string;
+    reason: "close" | "quit";
+    error?: string | null;
+  } | null>(null);
 
   const initWorkspace = useWorkspaceStore((s) => s.init);
   const isCanvas = currentRelPath.toLowerCase().endsWith(".canvas");
   const dirty = content !== savedContent;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
+  const latestContentRef = useRef(content);
+  latestContentRef.current = content;
+  const closeModalOpenRef = useRef(false);
+  closeModalOpenRef.current = closeModal !== null;
+  const draftMaxWaitStartRef = useRef<number | null>(null);
   const contentHashRef = useRef<string | undefined>(undefined);
   const boundWorkspaceRootRef = useRef<string | undefined>(undefined);
   const currentRelPathRef = useRef(currentRelPath);
@@ -63,14 +78,26 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     setContent(res.data.content);
     setSavedContent(res.data.content);
     setError(null);
-    if (!silent) setLoading(false);
+    if (!silent) {
+      setLoading(false);
+      const wsRoot = res.data.workspaceRoot ?? boundWorkspaceRootRef.current;
+      if (wsRoot && api.drafts) {
+        void api.drafts.listForWorkspace(wsRoot).then((draftRes) => {
+          if (!draftRes.ok || currentRelPathRef.current !== targetRelPath) return;
+          const match = draftRes.data.find(
+            (d) => d.relPath === targetRelPath && d.content !== res.data.content
+          );
+          setRecoverableDraft(match ?? null);
+        });
+      }
+    }
   }, []);
 
   useEffect(() => {
     const api = window.novelApi;
     if (!api) return;
 
-    void initWorkspace();
+    void initWorkspace({ restoreSession: false });
     void api.workspace.getSettings().then((res) => {
       if (res.ok) setTheme(res.data.theme);
     });
@@ -117,16 +144,78 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       }
     });
 
+    const unsubClose = api.onWindowCloseCheck((payload) => {
+      void api.window.ackCloseCheck({ requestId: payload.requestId });
+      if (closeModalOpenRef.current) {
+        void api.window.confirmClose({
+          requestId: payload.requestId,
+          allow: false
+        });
+        return;
+      }
+      if (!dirtyRef.current) {
+        if (payload.reason === "quit") {
+          setQuittingLocked(true);
+        }
+        void api.window.confirmClose({
+          requestId: payload.requestId,
+          allow: true
+        });
+        return;
+      }
+      setCloseModal({ requestId: payload.requestId, reason: payload.reason, error: null });
+    });
+    const unsubQuitCancelled = api.onQuitCancelled(() => {
+      setQuittingLocked(false);
+    });
+
     return () => {
       unsubTheme();
       unsubWs();
       unsubRenamed();
+      unsubClose();
+      unsubQuitCancelled();
     };
   }, [relPath, loadFile, initWorkspace]);
 
-  const handleSave = useCallback(async () => {
+  // Report live dirty state to main process so export modal in main window can warn about popout edits
+  useEffect(() => {
     const api = window.novelApi;
-    if (!api || loading || saving) return;
+    if (!api?.window?.reportDirtyState) return;
+    void api.window.reportDirtyState({ dirty, relPath: currentRelPath });
+  }, [dirty, currentRelPath]);
+
+  // Background crash-recovery draft write (1.2s debounce with 5s maxWait)
+  useEffect(() => {
+    const api = window.novelApi;
+    const wsRoot = boundWorkspaceRootRef.current;
+    if (!api?.drafts || !wsRoot || loading || error || !dirty) {
+      draftMaxWaitStartRef.current = null;
+      return;
+    }
+
+    const now = Date.now();
+    if (draftMaxWaitStartRef.current === null) {
+      draftMaxWaitStartRef.current = now;
+    }
+    const elapsed = now - draftMaxWaitStartRef.current;
+    const delay = elapsed >= 5000 ? 0 : Math.min(1200, 5000 - elapsed);
+
+    const timer = setTimeout(() => {
+      draftMaxWaitStartRef.current = null;
+      void api.drafts.save({
+        workspaceRoot: wsRoot,
+        relPath: currentRelPathRef.current,
+        baseContentHash: contentHashRef.current,
+        content
+      });
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [content, dirty, error, loading]);
+
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    const api = window.novelApi;
+    if (!api || loading || saving) return false;
     setSaving(true);
     const reqRelPath = currentRelPathRef.current;
     const targetContent = content;
@@ -140,16 +229,28 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     if (!res.ok) {
       setFlash(res.error);
       setTimeout(() => setFlash(null), 4000);
-      return;
+      setCloseModal((prev) => (prev ? { ...prev, error: res.error } : prev));
+      return false;
     }
     if (currentRelPathRef.current !== reqRelPath) {
-      return;
+      return false;
     }
     contentHashRef.current = res.data.contentHash;
     setSavedContent(targetContent);
+    setLastSavedAt(new Date().toISOString());
     setError(null);
+    setRecoverableDraft(null);
+    setRecoveredFromDraft(false);
+    const stillDirty = latestContentRef.current !== targetContent;
+    if (boundWorkspaceRootRef.current && api.drafts && !stillDirty) {
+      void api.drafts.clear({
+        workspaceRoot: boundWorkspaceRootRef.current,
+        relPath: reqRelPath
+      });
+    }
     setFlash("已保存");
     setTimeout(() => setFlash(null), 2000);
+    return true;
   }, [content, loading, saving]);
 
   const standaloneBuffer = useMemo<StandaloneEditorBuffer>(
@@ -158,16 +259,19 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       name: currentRelPath.split("/").pop() ?? currentRelPath,
       content,
       savedContent,
+      lastSavedAt,
       dirty,
+      recoveredFromDraft,
       loading,
       saving,
       error: error ?? undefined,
       onChange: setContent,
-      onSave: handleSave,
+      onSave: async () => handleSave(),
       onRestored: (restoredContent, contentHash) => {
         if (contentHash) contentHashRef.current = contentHash;
         setContent(restoredContent);
         setSavedContent(restoredContent);
+        setRecoveredFromDraft(false);
         setError(null);
       },
       onNotify: (msg) => {
@@ -175,8 +279,21 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
         setTimeout(() => setFlash(null), 2400);
       }
     }),
-    [content, currentRelPath, dirty, error, handleSave, loading, savedContent, saving]
+    [
+      content,
+      currentRelPath,
+      dirty,
+      error,
+      handleSave,
+      lastSavedAt,
+      loading,
+      recoveredFromDraft,
+      savedContent,
+      saving
+    ]
   );
+
+  const fileName = currentRelPath.split("/").pop() ?? currentRelPath;
 
   return (
     <div className="ns-popout-shell">
@@ -190,6 +307,47 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
         {flash && <span className="ns-status-flash">{flash}</span>}
       </header>
 
+      {recoverableDraft && (
+        <div className="ns-first-edit-hint" role="status">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <FileClock size={13} style={{ color: "var(--color-warning)" }} />
+            检测到上次未保存草稿（{recoverableDraft.content.length.toLocaleString("zh-CN")} 字符），是否恢复？
+          </span>
+          <div style={{ display: "inline-flex", gap: 6 }}>
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact ns-btn-primary"
+              onClick={() => {
+                if (recoverableDraft.baseContentHash) {
+                  contentHashRef.current = recoverableDraft.baseContentHash;
+                }
+                setContent(recoverableDraft.content);
+                setRecoveredFromDraft(true);
+                setRecoverableDraft(null);
+              }}
+            >
+              恢复草稿
+            </button>
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact"
+              onClick={() => {
+                const api = window.novelApi;
+                if (api?.drafts && boundWorkspaceRootRef.current) {
+                  void api.drafts.clear({
+                    workspaceRoot: boundWorkspaceRootRef.current,
+                    relPath: currentRelPathRef.current
+                  });
+                }
+                setRecoverableDraft(null);
+              }}
+            >
+              丢弃
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="ns-popout-main">
         {isCanvas ? (
           <CanvasBoardPane relPath={currentRelPath} standaloneBuffer={standaloneBuffer} />
@@ -197,6 +355,50 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
           <NovelEditorPane relPath={currentRelPath} standaloneBuffer={standaloneBuffer} />
         )}
       </main>
+
+      {closeModal && (
+        <UnsavedChangesDialog
+          open={true}
+          title={closeModal.reason === "quit" ? "退出前保存未保存修改" : "关闭副窗口前保存未保存修改"}
+          message={`「${fileName}」尚有未保存的修改。`}
+          saveLabel={closeModal.reason === "quit" ? "保存并退出" : "保存并关闭"}
+          discardLabel={closeModal.reason === "quit" ? "放弃修改并退出" : "放弃修改并关闭"}
+          files={[{ relPath: currentRelPath, name: fileName }]}
+          error={closeModal.error}
+          onSaveAll={async () => {
+            const ok = await handleSave();
+            if (!ok) return;
+            const { requestId, reason } = closeModal;
+            setCloseModal(null);
+            if (reason === "quit") setQuittingLocked(true);
+            await window.novelApi?.window.confirmClose({ requestId, allow: true });
+          }}
+          onDiscardAll={async () => {
+            const api = window.novelApi;
+            if (api?.drafts && boundWorkspaceRootRef.current) {
+              await api.drafts.clear({
+                workspaceRoot: boundWorkspaceRootRef.current,
+                relPath: currentRelPathRef.current
+              });
+            }
+            const { requestId, reason } = closeModal;
+            setCloseModal(null);
+            if (reason === "quit") setQuittingLocked(true);
+            await api?.window.confirmClose({ requestId, allow: true });
+          }}
+          onCancel={async () => {
+            const { requestId } = closeModal;
+            setCloseModal(null);
+            await window.novelApi?.window.confirmClose({ requestId, allow: false });
+          }}
+        />
+      )}
+
+      {quittingLocked && (
+        <div className="ns-quit-lock-overlay" role="status" aria-live="polite">
+          <span>正在等待其他窗口确认退出…</span>
+        </div>
+      )}
     </div>
   );
 }

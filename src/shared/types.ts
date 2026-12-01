@@ -196,18 +196,23 @@ export type IpcResult<T> =
 
 export type {
   AppSettings,
+  DraftRecoveryEntry,
   FileTreeNode,
   NormalizeChapterItem,
   NormalizeChaptersResult,
   ReadWorkspaceFileResult,
   RecentWorkspaceEntry,
   RenameWorkspaceEntryResult,
+  WindowCloseCheckPayload,
   WorkspaceChangeEvent,
   WorkspaceEntriesRenamedEvent,
   WorkspaceRenamedPair,
   WorkspaceSearchCategory,
   WorkspaceSearchMatch,
+  WorkspaceSessionState,
   WorkspaceSnapshot,
+  WorkspaceTemplateItem,
+  WorkspaceViewState,
   WriteWorkspaceFileResult
 } from "./workspace-types";
 
@@ -281,8 +286,11 @@ export type {
 
 export type {
   BookExportFormat,
+  BookExportPreviewChapter,
+  BookExportPreviewResult,
   BookExportRequest,
   BookExportResult,
+  BookExportTitleMode,
   BookVolumeChoice,
   ReferenceImportDialogResult,
   ReferenceParagraphItem,

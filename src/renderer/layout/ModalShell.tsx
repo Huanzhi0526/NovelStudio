@@ -30,6 +30,7 @@ export function ModalShell({
 }: ModalShellProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const closingProgrammaticallyRef = useRef(false);
   const titleId = useId();
 
   useEffect(() => {
@@ -37,6 +38,7 @@ export function ModalShell({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    closingProgrammaticallyRef.current = false;
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     previousFocusRef.current = previouslyFocused;
@@ -56,6 +58,7 @@ export function ModalShell({
     return () => {
       cancelAnimationFrame(rafId);
       if (dialog.open) {
+        closingProgrammaticallyRef.current = true;
         dialog.close();
       }
       const prev = previousFocusRef.current;
@@ -76,6 +79,11 @@ export function ModalShell({
       onCancel={(e) => {
         e.preventDefault();
         onClose();
+      }}
+      onClose={() => {
+        if (!closingProgrammaticallyRef.current) {
+          onClose();
+        }
       }}
       onMouseDown={(e) => {
         if (e.target === dialogRef.current) {

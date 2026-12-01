@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ForceGraph, { type LinkObject, type NodeObject } from "force-graph";
+import ForceGraph from "force-graph";
 import { AlertCircle, Maximize2, RefreshCw, Search, Share2 } from "lucide-react";
-import type { EntityGraphData, EntityGraphLink, EntityGraphNode } from "../../shared/types";
+import type { EntityGraphData, EntityGraphNode } from "../../shared/types";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
 import { useWorkspaceStore } from "../stores/workspace-store";
-
-type ForceNode = NodeObject & EntityGraphNode;
-type ForceLink = LinkObject<ForceNode> & Omit<EntityGraphLink, "source" | "target"> & {
-  source: string | ForceNode;
-  target: string | ForceNode;
-};
+import {
+  fitGraphViewport,
+  MAX_GRAPH_ZOOM,
+  type ForceLink,
+  type ForceNode
+} from "./graph-viewport";
 
 function getThemePalette() {
   const cs = getComputedStyle(document.documentElement);
@@ -50,6 +50,8 @@ export function EntityGraphPane() {
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const fgRef = useRef<ForceGraph<ForceNode, ForceLink> | null>(null);
+  const liveNodesRef = useRef<ForceNode[]>([]);
+  const pendingInitialFitRef = useRef(false);
   const hoveredIdRef = useRef<string | null>(null);
   const neighborSetRef = useRef<Set<string>>(new Set());
   const adjacencyMapRef = useRef<Map<string, Set<string>>>(new Map());
@@ -109,6 +111,8 @@ export function EntityGraphPane() {
     fgRef.current = fg;
 
     fg.nodeId("id")
+      .minZoom(0.25)
+      .maxZoom(MAX_GRAPH_ZOOM)
       .nodeRelSize(6)
       .nodeVal((n) => 2 + Math.min(8, n.degree || 0))
       .linkDirectionalArrowLength(4.5)
@@ -117,6 +121,12 @@ export function EntityGraphPane() {
       .d3AlphaDecay(0.03)
       .d3VelocityDecay(0.32)
       .cooldownTicks(140)
+      .onEngineStop(() => {
+        if (pendingInitialFitRef.current) {
+          pendingInitialFitRef.current = false;
+          fitGraphViewport(fgRef.current, liveNodesRef.current, hostRef.current);
+        }
+      })
       .onNodeHover((node) => {
         container.style.cursor = node ? "pointer" : "grab";
         hoveredIdRef.current = node ? node.id : null;
@@ -269,12 +279,15 @@ export function EntityGraphPane() {
     if (!fg || !graphData) return;
     paletteRef.current = getThemePalette();
     fg.backgroundColor(paletteRef.current.bgCanvas);
+    const clonedNodes: ForceNode[] = graphData.nodes.map((n) => ({ ...n }));
+    liveNodesRef.current = clonedNodes;
+    pendingInitialFitRef.current = clonedNodes.length > 0;
     fg.graphData({
-      nodes: graphData.nodes.map((n) => ({ ...n })),
+      nodes: clonedNodes,
       links: graphData.links.map((l) => ({ ...l }))
     });
     const timer = setTimeout(() => {
-      fgRef.current?.zoomToFit(320, 48);
+      fitGraphViewport(fgRef.current, liveNodesRef.current, hostRef.current);
     }, 280);
     return () => clearTimeout(timer);
   }, [graphData]);
@@ -340,7 +353,7 @@ export function EntityGraphPane() {
           <button
             type="button"
             className="ns-btn ns-btn-compact"
-            onClick={() => fgRef.current?.zoomToFit(320, 48)}
+            onClick={() => fitGraphViewport(fgRef.current, liveNodesRef.current, hostRef.current)}
             title="居中缩放适配全图"
           >
             <Maximize2 size={12} />

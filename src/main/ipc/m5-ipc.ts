@@ -2,8 +2,10 @@ import { BrowserWindow, dialog, ipcMain } from "electron";
 import { lstatSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import type {
+  BookExportPreviewResult,
   BookExportRequest,
   BookExportResult,
+  BookExportTitleMode,
   BookVolumeChoice,
   IpcResult,
   ReferenceImportDialogResult,
@@ -18,7 +20,7 @@ import type {
   TimeMachineSnapshotMeta,
   TimeMachineTrigger
 } from "../../shared/types";
-import { exportBook, listExportVolumes } from "../book/book-exporter";
+import { exportBook, listExportVolumes, previewBookExport } from "../book/book-exporter";
 import { SandboxError } from "../book/book-sandbox-fs";
 import { BookTimeMachineService } from "../book/time-machine";
 import { ReferenceShelfStore } from "../reference/shelf-store";
@@ -27,6 +29,26 @@ import { assertTrustedIpcSender } from "./ipc-guard";
 
 const ALLOWED_REFERENCE_EXTS = new Set([".txt", ".epub", ".md"]);
 const MAX_REFERENCE_IMPORT_BYTES = 64 * 1024 * 1024;
+const VALID_TITLE_MODES = new Set<BookExportTitleMode>([
+  "smart_dedupe",
+  "filename_strip_h1",
+  "body_only"
+]);
+
+function normalizeExportTitleMode(raw: unknown): BookExportTitleMode {
+  if (typeof raw === "string" && VALID_TITLE_MODES.has(raw as BookExportTitleMode)) {
+    return raw as BookExportTitleMode;
+  }
+  return "smart_dedupe";
+}
+
+function normalizeVolumeNames(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new SandboxError("INVALID_ARGUMENT", "volumeNames 必须是字符串数组");
+  }
+  return raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+}
 
 export interface M5IpcDeps {
   shelfStore: ReferenceShelfStore;
@@ -292,6 +314,31 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
   );
 
   ipcMain.handle(
+    "export:preview",
+    (
+      event,
+      payload: {
+        bookRoot?: string;
+        bookId?: string;
+        volumeNames?: string[];
+        titleMode?: BookExportTitleMode;
+      }
+    ): Promise<IpcResult<BookExportPreviewResult>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
+          bookRoot: payload?.bookRoot,
+          bookId: payload?.bookId
+        });
+        return previewBookExport({
+          bookRoot: scoped.bookRoot,
+          volumeNames: normalizeVolumeNames(payload?.volumeNames),
+          titleMode: normalizeExportTitleMode(payload?.titleMode)
+        });
+      })
+  );
+
+  ipcMain.handle(
     "export:run",
     (event, payload: BookExportRequest): Promise<IpcResult<BookExportResult>> =>
       wrapIpc(async () => {
@@ -324,6 +371,8 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
         }
         return exportBook({
           ...payload,
+          volumeNames: normalizeVolumeNames(payload.volumeNames),
+          titleMode: normalizeExportTitleMode(payload.titleMode),
           bookRoot: scoped.bookRoot,
           outputPath: picked.filePath
         });

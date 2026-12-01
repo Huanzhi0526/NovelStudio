@@ -98,3 +98,11 @@ export function isBoardLinkActiveFile(
   const targetWsRel = toWorkspaceRelPath(book, mode, linkedRelPath);
   return activeRelPath === targetWsRel;
 }
+
+export function isBrokenBoardLink(
+  linkedRelPath: string | undefined,
+  mdChoices: ReadonlyArray<BookMdChoice>
+): boolean {
+  if (!linkedRelPath || mdChoices.length === 0) return false;
+  return !mdChoices.some((ch) => ch.bookRelPath === linkedRelPath);
+}

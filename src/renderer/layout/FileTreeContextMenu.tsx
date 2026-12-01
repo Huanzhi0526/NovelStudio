@@ -8,6 +8,7 @@ import {
   Trash2
 } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import type { DocCreateCategory } from "../../shared/doc-templates";
 import type { BookContextInfo, FileTreeNode, WorkspaceMode } from "../../shared/types";
 
 export interface FileTreeContextMenuProps {
@@ -19,11 +20,24 @@ export interface FileTreeContextMenuProps {
   contextBook: BookContextInfo | null;
   onClose: () => void;
   onCreateBook: () => void;
-  onCreateFile: (baseDirRelPath: string, ext: ".md" | ".canvas", label: string) => void;
+  onOpenCreateDoc: (
+    category: DocCreateCategory,
+    targetDirRelPath?: string,
+    targetBook?: BookContextInfo | null
+  ) => void;
   onCreateFolder: (baseDirRelPath: string) => void;
   onNormalizeChapters: (book: BookContextInfo, folderRelPath: string) => void;
   onRenameNode: (nodeId: string) => void;
   onDeleteNode: (node: FileTreeNode) => void;
+}
+
+function inferCategoryFromFolder(folderRel: string): DocCreateCategory {
+  const segs = folderRel.split("/").filter(Boolean);
+  if (segs.includes("人物") || segs.includes("人设") || segs.includes("角色")) return "character";
+  if (segs.includes("设定") || segs.includes("世界观")) return "setting";
+  if (segs.includes("大纲")) return "outline";
+  if (segs.includes("白板")) return "canvas";
+  return "chapter";
 }
 
 function isManuscriptFolderNode(node: FileTreeNode, mode: WorkspaceMode): boolean {
@@ -44,7 +58,7 @@ export function FileTreeContextMenu({
   contextBook,
   onClose,
   onCreateBook,
-  onCreateFile,
+  onOpenCreateDoc,
   onCreateFolder,
   onNormalizeChapters,
   onRenameNode,
@@ -70,29 +84,42 @@ export function FileTreeContextMenu({
         </button>
       )}
 
-      <button
-        type="button"
-        className="ns-ctx-item"
-        onClick={() => {
-          onClose();
-          onCreateFile(contextFolderRel, ".md", "笔记");
-        }}
-      >
-        <FilePlus2 size={13} />
-        <span>新建 Markdown (.md)</span>
-      </button>
+      {(mode === "single-book" || contextBook !== null) && (
+        <>
+          <button
+            type="button"
+            className="ns-ctx-item"
+            onClick={() => {
+              onClose();
+              const cat = inferCategoryFromFolder(contextFolderRel);
+              const dir =
+                contextFolderRel && contextFolderRel !== contextBook?.id
+                  ? contextFolderRel
+                  : undefined;
+              onOpenCreateDoc(cat === "canvas" ? "chapter" : cat, dir, contextBook);
+            }}
+          >
+            <FilePlus2 size={13} />
+            <span>新建文档 / 模板 (.md)</span>
+          </button>
 
-      <button
-        type="button"
-        className="ns-ctx-item"
-        onClick={() => {
-          onClose();
-          onCreateFile(contextFolderRel, ".canvas", "白板");
-        }}
-      >
-        <LayoutGrid size={13} />
-        <span>新建白板 (.canvas)</span>
-      </button>
+          <button
+            type="button"
+            className="ns-ctx-item"
+            onClick={() => {
+              onClose();
+              const dir =
+                contextFolderRel && contextFolderRel !== contextBook?.id
+                  ? contextFolderRel
+                  : undefined;
+              onOpenCreateDoc("canvas", dir, contextBook);
+            }}
+          >
+            <LayoutGrid size={13} />
+            <span>新建自由白板 (.canvas)</span>
+          </button>
+        </>
+      )}
 
       <button
         type="button"

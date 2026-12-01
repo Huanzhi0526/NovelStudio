@@ -1,7 +1,9 @@
+import type { DocCreateCategory } from "../../shared/doc-templates";
 import { countNovelNetWords } from "../../shared/markdown-clean";
 import type {
   AppSettings,
   BookContextInfo,
+  DraftRecoveryEntry,
   ExpansionSyntaxOptions,
   FileTreeNode,
   ReferenceSourceKind,
@@ -9,7 +11,8 @@ import type {
   WorkspaceChangeEvent,
   WorkspaceRenamedPair,
   WorkspaceSearchMatch,
-  WorkspaceSnapshot
+  WorkspaceSnapshot,
+  WorkspaceViewState
 } from "../../shared/types";
 
 export interface OpenFileBuffer {
@@ -19,10 +22,42 @@ export interface OpenFileBuffer {
   content: string;
   savedContent: string;
   contentHash?: string;
+  lastSavedAt?: string;
+  recoveredFromDraft?: boolean;
   dirty: boolean;
   loading: boolean;
   saving: boolean;
   error?: string;
+}
+
+export interface UnsavedChangesFileItem {
+  relPath: string;
+  name: string;
+}
+
+export type UnsavedChangesAction =
+  | { kind: "close-tab"; relPath: string }
+  | { kind: "open-workspace"; targetPath?: string }
+  | { kind: "create-demo" }
+  | { kind: "close-workspace" }
+  | { kind: "close-window"; requestId: string; reason: "close" | "quit" };
+
+export interface UnsavedChangesRequest {
+  title: string;
+  message: string;
+  saveLabel: string;
+  discardLabel: string;
+  files: UnsavedChangesFileItem[];
+  action: UnsavedChangesAction;
+  error?: string | null;
+}
+
+export interface CreateDocModalState {
+  open: boolean;
+  category: DocCreateCategory;
+  targetDirRelPath?: string;
+  targetBookId?: string;
+  targetBookRoot?: string;
 }
 
 export type SidebarTab = "files" | "search";
@@ -85,15 +120,22 @@ export interface WorkspaceState {
   statusMessage: string | null;
   errorMessage: string | null;
   promptDialog: PromptDialogState | null;
+  unsavedModal: UnsavedChangesRequest | null;
+  recoverableDrafts: DraftRecoveryEntry[];
+  viewStates: Record<string, WorkspaceViewState>;
+  restoringSession: boolean;
+  quittingLocked: boolean;
+  createDocModal: CreateDocModalState | null;
+  lastCreatedBookId: string | null;
 
-  init(): Promise<void>;
+  init(options?: { restoreSession?: boolean }): Promise<void>;
   setTheme(theme: ThemeMode): Promise<void>;
   applyThemeLocal(theme: ThemeMode): void;
   pickAndOpenFolder(): Promise<void>;
-  openWorkspace(path?: string): Promise<void>;
-  createDemoVault(): Promise<void>;
+  openWorkspace(path?: string, options?: { confirmUnsaved?: boolean }): Promise<void>;
+  createDemoVault(options?: { confirmUnsaved?: boolean }): Promise<void>;
   refreshWorkspace(): Promise<void>;
-  closeWorkspace(): Promise<void>;
+  closeWorkspace(options?: { confirmUnsaved?: boolean }): Promise<void>;
   removeRecentWorkspace(path: string): Promise<void>;
 
   setActiveBook(bookId: string | null): void;
@@ -137,6 +179,23 @@ export interface WorkspaceState {
   openEvidenceReader(target: EvidenceReaderTarget): void;
   closeEvidenceReader(): void;
   setPromptDialog(dialog: PromptDialogState | null): void;
+  setUnsavedModal(req: UnsavedChangesRequest | null): void;
+  resolveUnsavedModal(choice: "save" | "discard" | "cancel"): Promise<void>;
+  registerTabCloseHandler(relPath: string, handler: (() => void) | null): void;
+  requestCloseTab(relPath: string): void;
+  openCreateDocModal(opts?: {
+    category?: DocCreateCategory;
+    targetDirRelPath?: string;
+    targetBookId?: string;
+    targetBookRoot?: string;
+  }): void;
+  closeCreateDocModal(): void;
+  setQuittingLocked(locked: boolean): void;
+  clearLastCreatedBookId(): void;
+  setViewState(relPath: string, viewState: WorkspaceViewState): void;
+  saveWorkspaceSessionNow(): Promise<void>;
+  restoreAllRecoverableDrafts(): Promise<void>;
+  discardAllRecoverableDrafts(): Promise<void>;
   clearError(): void;
   flashStatus(msg: string): void;
 }

@@ -8,8 +8,10 @@ import {
 } from "dockview-react";
 import {
   BookOpen,
+  BookPlus,
   Clock,
   ExternalLink,
+  FilePlus2,
   FileText,
   FolderOpen,
   LayoutGrid,
@@ -21,8 +23,9 @@ import {
   Trash2,
   X
 } from "lucide-react";
+import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { formatShortcut } from "../../shared/shortcut-label";
-import type { ThemeMode } from "../../shared/types";
+import type { FileTreeNode, ThemeMode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { EntityGraphPane } from "../canvas-graph/EntityGraphPane";
 import { NovelEditorPane } from "../editor/NovelEditorPane";
@@ -59,8 +62,8 @@ function EntityGraphPanelRenderer() {
 function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }>) {
   const relPath = props.params?.relPath ?? props.api.id;
   const openFiles = useWorkspaceStore((s) => s.openFiles);
-  const closeFileBuffer = useWorkspaceStore((s) => s.closeFileBuffer);
-  const setPromptDialog = useWorkspaceStore((s) => s.setPromptDialog);
+  const registerTabCloseHandler = useWorkspaceStore((s) => s.registerTabCloseHandler);
+  const requestCloseTab = useWorkspaceStore((s) => s.requestCloseTab);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
 
   const isEntityGraph = relPath === ENTITY_GRAPH_PANEL_ID;
@@ -69,27 +72,18 @@ function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }
   const isCanvas = !isEntityGraph && relPath.toLowerCase().endsWith(".canvas");
   const isDirty = Boolean(buf?.dirty);
 
+  useEffect(() => {
+    if (isEntityGraph) return;
+    registerTabCloseHandler(relPath, () => props.api.close());
+    return () => registerTabCloseHandler(relPath, null);
+  }, [isEntityGraph, props.api, registerTabCloseHandler, relPath]);
+
   const handleClose = () => {
     if (isEntityGraph) {
       props.api.close();
       return;
     }
-    if (isDirty) {
-      setPromptDialog({
-        kind: "confirm",
-        title: "关闭未保存文件",
-        message: `「${title}」尚有未保存的修改，确定放弃修改并关闭标签页吗？`,
-        confirmLabel: "放弃并关闭",
-        danger: true,
-        onConfirm: () => {
-          closeFileBuffer(relPath);
-          props.api.close();
-        }
-      });
-      return;
-    }
-    closeFileBuffer(relPath);
-    props.api.close();
+    requestCloseTab(relPath);
   };
 
   const handlePopout = async () => {
@@ -144,16 +138,105 @@ function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }
   );
 }
 
+function countManuscriptChaptersForBook(
+  tree: readonly FileTreeNode[],
+  bookId: string,
+  mode: "vault" | "single-book"
+): number {
+  const targetPrefix = mode === "single-book" ? MANUSCRIPT_DIR_NAME : `${bookId}/${MANUSCRIPT_DIR_NAME}`;
+  let count = 0;
+  const walk = (nodes: readonly FileTreeNode[]) => {
+    for (const n of nodes) {
+      if (n.kind === "file" && n.extension === ".md") {
+        if (n.relPath === targetPrefix || n.relPath.startsWith(`${targetPrefix}/`)) {
+          count += 1;
+        }
+      } else if (n.children) {
+        walk(n.children);
+      }
+    }
+  };
+  walk(tree);
+  return count;
+}
+
 function WorkspaceWatermark() {
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
   const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
+  const setPromptDialog = useWorkspaceStore((s) => s.setPromptDialog);
+  const createBook = useWorkspaceStore((s) => s.createBook);
+  const pickAndOpenFolder = useWorkspaceStore((s) => s.pickAndOpenFolder);
+  const openCreateDocModal = useWorkspaceStore((s) => s.openCreateDocModal);
+
+  const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+  const isEmptyVault = Boolean(snapshot && snapshot.books.length === 0);
+  const hasZeroChapters = Boolean(
+    snapshot &&
+      activeBook &&
+      countManuscriptChaptersForBook(snapshot.tree, activeBook.id, snapshot.mode) === 0
+  );
+
+  if (isEmptyVault) {
+    return (
+      <div className="ns-watermark">
+        <BookOpen size={32} style={{ color: "var(--accent-primary)", opacity: 0.8 }} />
+        <h3>当前书库还没有小说作品</h3>
+        <p>创建一个作品目录后，将自动初始化 正文 / 大纲 / 人物 / 设定 标准结构</p>
+        <div className="ns-watermark-actions">
+          <button
+            type="button"
+            className="ns-btn ns-btn-primary"
+            onClick={() =>
+              setPromptDialog({
+                kind: "input",
+                title: "新建第一部作品",
+                placeholder: "输入作品名称（自动初始化正文/大纲/人物/设定）",
+                defaultValue: "",
+                confirmLabel: "创建作品",
+                onSubmit: async (title) => {
+                  await createBook(title);
+                }
+              })
+            }
+          >
+            <BookPlus size={14} />
+            <span>新建第一部作品</span>
+          </button>
+          <button
+            type="button"
+            className="ns-btn"
+            onClick={() => void pickAndOpenFolder()}
+          >
+            <FolderOpen size={14} />
+            <span>打开其他书库文件夹</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="ns-watermark">
       <BookOpen size={30} style={{ color: "var(--accent-primary)", opacity: 0.7 }} />
-      <h3>选择左侧章节或设定开始创作</h3>
-      <p>支持拖拽标签页左右/上下分屏对照，或将任意文档弹出为独立副窗口</p>
+      <h3>{hasZeroChapters && activeBook ? `《${activeBook.title}》尚未开始写正文` : "选择左侧章节或设定开始创作"}</h3>
+      <p>
+        {hasZeroChapters
+          ? "点击下方按钮新建第一章，或展开左侧目录树继续规划设定与大纲"
+          : "支持拖拽标签页左右/上下分屏对照，或将任意文档弹出为独立副窗口"}
+      </p>
       <div className="ns-watermark-actions">
+        {hasZeroChapters && (
+          <button
+            type="button"
+            className="ns-btn ns-btn-primary"
+            onClick={() => openCreateDocModal({ category: "chapter" })}
+          >
+            <FilePlus2 size={14} />
+            <span>新建第一章开始写作</span>
+          </button>
+        )}
         <button
           type="button"
           className="ns-btn"
@@ -237,7 +320,7 @@ export function DockviewWorkspace() {
             <button
               type="button"
               className="ns-btn"
-              onClick={() => void createDemoVault()}
+              onClick={() => void createDemoVault({ confirmUnsaved: true })}
             >
               <Sparkles size={15} />
               <span>快速新建示例书库</span>
@@ -261,7 +344,7 @@ export function DockviewWorkspace() {
                     <button
                       type="button"
                       className="ns-recent-open-btn"
-                      onClick={() => void openWorkspace(item.path)}
+                      onClick={() => void openWorkspace(item.path, { confirmUnsaved: true })}
                     >
                       <div className="ns-recent-main">
                         <span className="ns-recent-name">{item.name}</span>

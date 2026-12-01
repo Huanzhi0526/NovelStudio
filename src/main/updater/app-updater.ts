@@ -58,7 +58,8 @@ export interface AppUpdaterServiceOptions {
   env?: NodeJS.ProcessEnv;
   hasAppUpdateConfig?: boolean;
   onStateChange?: (state: UpdateStateSnapshot) => void;
-  prepareForInstallQuit?: () => Promise<void>;
+  prepareForInstallQuit?: () => Promise<boolean | void>;
+  onInstallQuitFailed?: () => void;
   openExternalUrl?: (url: string) => Promise<void>;
   fetchImpl?: typeof fetch;
   nativeUpdater?: NativeAutoUpdaterLike | null;
@@ -281,7 +282,8 @@ export class AppUpdaterService {
   private state: UpdateStateSnapshot;
   private readonly isPackaged: boolean;
   private readonly onStateChange?: (state: UpdateStateSnapshot) => void;
-  private readonly prepareForInstallQuit?: () => Promise<void>;
+  private readonly prepareForInstallQuit?: () => Promise<boolean | void>;
+  private readonly onInstallQuitFailed?: () => void;
   private readonly openExternalUrl?: (url: string) => Promise<void>;
   private readonly fetchImpl: typeof fetch;
   private nativeUpdater: NativeAutoUpdaterLike | null | undefined;
@@ -311,6 +313,7 @@ export class AppUpdaterService {
     this.isPackaged = options.isPackaged;
     this.onStateChange = options.onStateChange;
     this.prepareForInstallQuit = options.prepareForInstallQuit;
+    this.onInstallQuitFailed = options.onInstallQuitFailed;
     this.openExternalUrl = options.openExternalUrl;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.nativeUpdater = options.nativeUpdater;
@@ -678,11 +681,16 @@ export class AppUpdaterService {
     this.installing = true;
     try {
       const updater = await this.ensureNativeUpdater();
-      await this.prepareForInstallQuit?.();
+      const allowed = await this.prepareForInstallQuit?.();
+      if (allowed === false) {
+        this.installing = false;
+        return { started: false };
+      }
       updater.quitAndInstall(false, true);
       return { started: true };
     } catch (err) {
       this.installing = false;
+      this.onInstallQuitFailed?.();
       this.emitState({
         status: "error",
         errorMessage: formatUpdaterError(err)

@@ -104,6 +104,8 @@ export interface TimeMachineRestoreResult {
 
 export type BookExportFormat = "txt" | "epub" | "docx";
 
+export type BookExportTitleMode = "smart_dedupe" | "filename_strip_h1" | "body_only";
+
 export interface BookVolumeChoice {
   name: string;
   relPath: string;
@@ -117,6 +119,23 @@ export interface BookExportRequest {
   format: BookExportFormat;
   volumeNames?: string[];
   outputPath?: string;
+  titleMode?: BookExportTitleMode;
+}
+
+export interface BookExportPreviewChapter {
+  relPath: string;
+  bookRelPath: string;
+  volumeTitle: string;
+  title: string;
+  wordCount: number;
+  hasLeadingH1: boolean;
+}
+
+export interface BookExportPreviewResult {
+  volumeCount: number;
+  chapterCount: number;
+  wordCount: number;
+  chapters: BookExportPreviewChapter[];
 }
 
 export interface BookExportResult {

@@ -68,6 +68,7 @@ export function EntityHoverCard({
     if (!card || !onClose) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (document.querySelector("dialog[open]")) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();

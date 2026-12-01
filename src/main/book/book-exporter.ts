@@ -13,10 +13,17 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
-import { cleanMarkdownForPureCopy, countNovelNetWords } from "../../shared/markdown-clean";
+import {
+  cleanMarkdownForPureCopy,
+  countNovelNetWords,
+  parseSimpleFrontmatter
+} from "../../shared/markdown-clean";
 import type {
+  BookExportPreviewChapter,
+  BookExportPreviewResult,
   BookExportRequest,
   BookExportResult,
+  BookExportTitleMode,
   BookOrderConfig,
   BookVolumeChoice
 } from "../../shared/types";
@@ -31,8 +38,84 @@ import {
 import { type DirEntrySortable, readBookOrderSafe, sortEntriesWithOrder } from "./workspace-order";
 
 function formatChapterDisplayTitle(filename: string): string {
-  const stem = basename(filename, ".md").trim();
+  const stem = filename.replace(/\.md$/i, "").trim();
   return stem.replace(/^(第\d+章)_+/u, "$1 ");
+}
+
+function stripLeadingComments(text: string): string {
+  let s = text;
+  let prev = "";
+  while (s !== prev) {
+    prev = s;
+    s = s
+      .replace(/^\s*<!--[\s\S]*?-->\s*/g, "")
+      .replace(/^\s*%%[\s\S]*?%%\s*/g, "");
+  }
+  return s;
+}
+
+function parseLeadingH1Chapter(
+  raw: string,
+  filename: string,
+  titleMode: BookExportTitleMode
+): {
+  title: string;
+  paragraphs: string[];
+  wordCount: number;
+  hasLeadingH1: boolean;
+  emitHeading: boolean;
+} {
+  const normalized = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const { body: bodyAfterFm } = parseSimpleFrontmatter(normalized);
+  const bodyAfterComments = stripLeadingComments(bodyAfterFm);
+  const lines = bodyAfterComments.split("\n");
+
+  let firstNonEmptyIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() !== "") {
+      firstNonEmptyIdx = i;
+      break;
+    }
+  }
+
+  let hasLeadingH1 = false;
+  let leadingH1Title = "";
+  let bodyWithoutH1 = bodyAfterComments;
+
+  if (firstNonEmptyIdx >= 0) {
+    // CommonMark ATX heading allows at most 3 leading spaces (4+ spaces is an indented code block).
+    const h1Match = /^ {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(lines[firstNonEmptyIdx]);
+    if (h1Match) {
+      hasLeadingH1 = true;
+      leadingH1Title = cleanMarkdownForPureCopy(h1Match[1]).trim();
+      const remaining = [...lines.slice(0, firstNonEmptyIdx), ...lines.slice(firstNonEmptyIdx + 1)];
+      bodyWithoutH1 = remaining.join("\n");
+    }
+  }
+
+  const filenameTitle = formatChapterDisplayTitle(filename);
+  const title =
+    titleMode === "filename_strip_h1"
+      ? filenameTitle
+      : leadingH1Title || filenameTitle;
+
+  // In body_only mode: emit a real structured heading when the body has a leading H1 (stripping it from body
+  // so TXT doesn't indent it and DOCX/EPUB emit proper Heading2/<h2>), and suppress extra filename heading when absent.
+  const emitHeading = titleMode === "body_only" ? hasLeadingH1 : true;
+  const proseSource = hasLeadingH1 ? bodyWithoutH1 : bodyAfterComments;
+  const cleaned = cleanMarkdownForPureCopy(proseSource);
+  const paragraphs = cleaned
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return {
+    title,
+    paragraphs,
+    wordCount: countNovelNetWords(proseSource),
+    hasLeadingH1,
+    emitHeading
+  };
 }
 
 function resolveRealBookAndManuscript(bookRoot: string): {
@@ -132,7 +215,8 @@ function collectChaptersInDir(
   dirKey: string,
   orderConfig: BookOrderConfig,
   recursive: boolean,
-  visitedDirs: Set<string>
+  visitedDirs: Set<string>,
+  titleMode: BookExportTitleMode
 ): CollectedChapter[] {
   const sorted = readSortedDirEntries(manuscriptDir, dirAbs, dirKey, orderConfig, visitedDirs);
   const chapters: CollectedChapter[] = [];
@@ -141,22 +225,28 @@ function collectChaptersInDir(
     if (item.isDir) {
       if (recursive) {
         chapters.push(
-          ...collectChaptersInDir(manuscriptDir, item.realPath, itemKey, orderConfig, true, visitedDirs)
+          ...collectChaptersInDir(
+            manuscriptDir,
+            item.realPath,
+            itemKey,
+            orderConfig,
+            true,
+            visitedDirs,
+            titleMode
+          )
         );
       }
       continue;
     }
     const raw = readFileSync(item.realPath, "utf8");
-    const cleaned = cleanMarkdownForPureCopy(raw);
-    const paragraphs = cleaned
-      .split(/\n+/)
-      .map((line) => line.trim())
-      .filter(Boolean);
+    const parsed = parseLeadingH1Chapter(raw, item.name, titleMode);
     chapters.push({
       relPath: itemKey,
-      title: formatChapterDisplayTitle(item.name),
-      paragraphs,
-      wordCount: countNovelNetWords(raw)
+      title: parsed.title,
+      paragraphs: parsed.paragraphs,
+      wordCount: parsed.wordCount,
+      hasLeadingH1: parsed.hasLeadingH1,
+      emitHeading: parsed.emitHeading
     });
   }
   return chapters;
@@ -199,9 +289,10 @@ export function listExportVolumes(bookRoot: string): BookVolumeChoice[] {
   return choices;
 }
 
-function collectOrderedVolumes(
+export function collectExportVolumes(
   bookRoot: string,
-  selectedVolumeNames?: string[]
+  selectedVolumeNames?: string[],
+  titleMode: BookExportTitleMode = "smart_dedupe"
 ): CollectedVolume[] {
   const { manuscriptDir, orderConfig } = resolveRealBookAndManuscript(bookRoot);
   const visitedDirs = new Set<string>([manuscriptDir]);
@@ -233,15 +324,14 @@ function collectOrderedVolumes(
   for (const item of topItems) {
     if (!item.isDir) {
       const raw = readFileSync(item.realPath, "utf8");
-      const cleaned = cleanMarkdownForPureCopy(raw);
+      const parsed = parseLeadingH1Chapter(raw, item.name, titleMode);
       pendingRootChapters.push({
         relPath: `${MANUSCRIPT_DIR_NAME}/${item.name}`,
-        title: formatChapterDisplayTitle(item.name),
-        paragraphs: cleaned
-          .split(/\n+/)
-          .map((l) => l.trim())
-          .filter(Boolean),
-        wordCount: countNovelNetWords(raw)
+        title: parsed.title,
+        paragraphs: parsed.paragraphs,
+        wordCount: parsed.wordCount,
+        hasLeadingH1: parsed.hasLeadingH1,
+        emitHeading: parsed.emitHeading
       });
       continue;
     }
@@ -257,7 +347,8 @@ function collectOrderedVolumes(
       volRel,
       orderConfig,
       true,
-      visitedDirs
+      visitedDirs,
+      titleMode
     );
     if (chapters.length > 0) {
       volumes.push({ name: item.name, relPath: volRel, chapters });
@@ -265,6 +356,39 @@ function collectOrderedVolumes(
   }
   flushRootChapters();
   return volumes;
+}
+
+export function previewBookExport(request: {
+  bookRoot: string;
+  volumeNames?: string[];
+  titleMode?: BookExportTitleMode;
+}): BookExportPreviewResult {
+  const titleMode = request.titleMode ?? "smart_dedupe";
+  const volumes = collectExportVolumes(request.bookRoot, request.volumeNames, titleMode);
+  const chapters: BookExportPreviewChapter[] = [];
+  let wordCount = 0;
+
+  for (const vol of volumes) {
+    const volumeTitle = vol.name || MANUSCRIPT_DIR_NAME;
+    for (const chap of vol.chapters) {
+      wordCount += chap.wordCount;
+      chapters.push({
+        relPath: chap.relPath,
+        bookRelPath: chap.relPath,
+        volumeTitle,
+        title: chap.title,
+        wordCount: chap.wordCount,
+        hasLeadingH1: Boolean(chap.hasLeadingH1)
+      });
+    }
+  }
+
+  return {
+    volumeCount: volumes.length,
+    chapterCount: chapters.length,
+    wordCount,
+    chapters
+  };
 }
 
 function writeAtomicBuffer(targetPath: string, data: Buffer | string): void {
@@ -293,7 +417,8 @@ export async function exportBook(request: BookExportRequest): Promise<BookExport
   }
   const bookTitle = request.bookTitle.trim() || basename(request.bookRoot) || "未命名作品";
   const author = request.author?.trim() ?? "";
-  const volumes = collectOrderedVolumes(request.bookRoot, request.volumeNames);
+  const titleMode = request.titleMode ?? "smart_dedupe";
+  const volumes = collectExportVolumes(request.bookRoot, request.volumeNames, titleMode);
 
   const chapterCount = volumes.reduce((acc, v) => acc + v.chapters.length, 0);
   if (chapterCount === 0) {

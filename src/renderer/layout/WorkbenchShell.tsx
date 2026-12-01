@@ -10,14 +10,18 @@ import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
 import { getActiveFileNetWords, useWorkspaceStore } from "../stores/workspace-store";
+import { buildUnsavedFilesList } from "../stores/workspace-session-ops";
 import { BottomBoardDrawer } from "./BottomBoardDrawer";
 import { CommandPalette } from "./CommandPalette";
+import { CreateDocumentModal } from "./CreateDocumentModal";
 import { openWorkspaceTab } from "./dockview-bridge";
 import { DockviewWorkspace } from "./DockviewWorkspace";
+import { DraftRecoveryModal } from "./DraftRecoveryModal";
 import { RightAssistantShell } from "./RightAssistantShell";
 import { SidebarFilesTree } from "./SidebarFilesTree";
 import { SidebarSearchPanel } from "./SidebarSearchPanel";
 import { TopHeaderBar } from "./TopHeaderBar";
+import { UnsavedChangesModal } from "./UnsavedChangesModal";
 import { useLayoutBudget } from "./useLayoutBudget";
 import { WorkspacePromptModal } from "./WorkspacePromptModal";
 
@@ -35,6 +39,12 @@ export function WorkbenchShell() {
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const openFiles = useWorkspaceStore((s) => s.openFiles);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
+  const viewStates = useWorkspaceStore((s) => s.viewStates);
+  const restoringSession = useWorkspaceStore((s) => s.restoringSession);
+  const quittingLocked = useWorkspaceStore((s) => s.quittingLocked);
+  const saveWorkspaceSessionNow = useWorkspaceStore((s) => s.saveWorkspaceSessionNow);
+  const setUnsavedModal = useWorkspaceStore((s) => s.setUnsavedModal);
+  const setQuittingLocked = useWorkspaceStore((s) => s.setQuittingLocked);
 
   const loadBookContextData = useEditorPrefsStore((s) => s.loadBookContextData);
   const syncFromAppSettings = useEditorPrefsStore((s) => s.syncFromAppSettings);
@@ -134,6 +144,46 @@ export function WorkbenchShell() {
     const unsubOpenInMain = api.onOpenFileInMain((relPath) => {
       void openWorkspaceTab(relPath);
     });
+    const unsubCloseCheck = api.onWindowCloseCheck((payload) => {
+      void api.window.ackCloseCheck({ requestId: payload.requestId });
+      const ws = useWorkspaceStore.getState();
+      if (ws.unsavedModal) {
+        void api.window.confirmClose({
+          requestId: payload.requestId,
+          allow: false
+        });
+        return;
+      }
+      const dirtyFiles = buildUnsavedFilesList(ws);
+      if (dirtyFiles.length === 0) {
+        if (payload.reason === "quit") {
+          setQuittingLocked(true);
+        }
+        void ws.saveWorkspaceSessionNow().finally(() => {
+          void api.window.confirmClose({
+            requestId: payload.requestId,
+            allow: true
+          });
+        });
+        return;
+      }
+      const isQuit = payload.reason === "quit";
+      setUnsavedModal({
+        title: isQuit ? "退出前保存未保存修改" : "关闭窗口前保存未保存修改",
+        message:
+          dirtyFiles.length === 1
+            ? `「${dirtyFiles[0].name}」尚有未保存的修改。`
+            : `以下 ${dirtyFiles.length} 个文档尚有未保存的修改：`,
+        saveLabel: isQuit ? "保存全部并退出" : "保存全部并关闭",
+        discardLabel: isQuit ? "放弃修改并退出" : "放弃修改并关闭",
+        files: dirtyFiles,
+        action: { kind: "close-window", reason: payload.reason, requestId: payload.requestId },
+        error: null
+      });
+    });
+    const unsubQuitCancelled = api.onQuitCancelled(() => {
+      setQuittingLocked(false);
+    });
 
     return () => {
       unsubAsst();
@@ -142,6 +192,8 @@ export function WorkbenchShell() {
       unsubWs();
       unsubTheme();
       unsubOpenInMain();
+      unsubCloseCheck();
+      unsubQuitCancelled();
     };
   }, [
     init,
@@ -150,7 +202,26 @@ export function WorkbenchShell() {
     initUpdaterSubscription,
     handleWorkspaceChanged,
     applyThemeLocal,
-    loadAutoOutline
+    loadAutoOutline,
+    setUnsavedModal,
+    setQuittingLocked
+  ]);
+
+  const openFilesKey = Object.keys(openFiles).join("\0");
+  useEffect(() => {
+    if (!snapshot?.workspaceRoot || restoringSession) return;
+    const timer = setTimeout(() => {
+      void saveWorkspaceSessionNow();
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [
+    snapshot?.workspaceRoot,
+    activeBookId,
+    activeRelPath,
+    openFilesKey,
+    viewStates,
+    restoringSession,
+    saveWorkspaceSessionNow
   ]);
 
   useEffect(() => {
@@ -336,9 +407,18 @@ export function WorkbenchShell() {
 
       <CommandPalette />
       <WorkspacePromptModal />
+      <CreateDocumentModal />
+      <UnsavedChangesModal />
+      <DraftRecoveryModal />
       <SettingsModal />
       <EvidenceReaderModal />
       <ExportBookModal />
+
+      {quittingLocked && (
+        <div className="ns-quit-lock-overlay" role="status" aria-live="polite">
+          <span>正在等待其他窗口确认退出…</span>
+        </div>
+      )}
     </div>
   );
 }

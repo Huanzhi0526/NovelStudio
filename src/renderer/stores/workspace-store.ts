@@ -1,15 +1,18 @@
 import { create } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
 import { bumpBufferGen, bumpWorkspaceEpoch, createFileStoreActions } from "./workspace-file-ops";
+import { buildUnsavedFilesList, createSessionStoreActions } from "./workspace-session-ops";
 import {
   flattenWorkspaceFiles,
   getActiveFileNetWords,
   pickInitialBookId,
   resolveBookIdForRelPath,
   type BottomBoardTab,
+  type CreateDocModalState,
   type OpenFileBuffer,
   type PromptDialogState,
   type SidebarTab,
+  type UnsavedChangesRequest,
   type WorkspaceState
 } from "./workspace-state-types";
 
@@ -17,9 +20,11 @@ export {
   flattenWorkspaceFiles,
   getActiveFileNetWords,
   type BottomBoardTab,
+  type CreateDocModalState,
   type OpenFileBuffer,
   type PromptDialogState,
   type SidebarTab,
+  type UnsavedChangesRequest,
   type WorkspaceState
 };
 
@@ -32,88 +37,11 @@ function getApi(): NovelBridgeApi | undefined {
 
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
 
-export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
-  initialized: false,
-  theme: "light",
-  settings: null,
-  snapshot: null,
-  activeBookId: null,
-  bookLocked: false,
-  openFiles: {},
-  activeRelPath: null,
-  sidebarTab: "files",
-  leftSidebarOpen: true,
-  leftSidebarWidth: 268,
-  rightSidebarOpen: true,
-  rightSidebarWidth: 336,
-  bottomDrawerOpen: false,
-  bottomDrawerHeight: 320,
-  bottomDrawerMaximized: false,
-  bottomBoardTab: "storyline",
-  focusMode: false,
-  commandPaletteOpen: false,
-  exportModalOpen: false,
-  evidenceReaderTarget: null,
-  searchQuery: "",
-  searchResults: [],
-  searchLoading: false,
-  searchOnlyActiveBook: false,
-  statusMessage: null,
-  errorMessage: null,
-  promptDialog: null,
-
-  init: async () => {
-    const api = getApi();
-    if (!api) {
-      set({ initialized: true });
-      return;
-    }
-    const settingsRes = await api.workspace.getSettings();
-    if (settingsRes.ok) {
-      set({ settings: settingsRes.data, theme: settingsRes.data.theme });
-    }
-    const openRes = await api.workspace.open();
-    if (openRes.ok && openRes.data) {
-      bumpWorkspaceEpoch();
-      const refreshedSettings = await api.workspace.getSettings();
-      set({
-        snapshot: openRes.data,
-        activeBookId: pickInitialBookId(openRes.data, null),
-        settings: refreshedSettings.ok ? refreshedSettings.data : get().settings,
-        initialized: true
-      });
-    } else {
-      set({ initialized: true });
-    }
-  },
-
-  setTheme: async (theme) => {
-    set({ theme });
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
+  const performOpenWorkspace = async (targetPath?: string) => {
     const api = getApi();
     if (!api) return;
-    const res = await api.workspace.setTheme(theme);
-    if (res.ok) {
-      set({ settings: res.data, theme: res.data.theme });
-    }
-  },
-
-  applyThemeLocal: (theme) => set({ theme }),
-
-  pickAndOpenFolder: async () => {
-    const api = getApi();
-    if (!api) return;
-    const pick = await api.workspace.pickFolder();
-    if (!pick.ok) {
-      set({ errorMessage: pick.error });
-      return;
-    }
-    if (pick.data.canceled || !pick.data.path) return;
-    await get().openWorkspace(pick.data.path);
-  },
-
-  openWorkspace: async (targetPath) => {
-    const api = getApi();
-    if (!api) return;
+    await get().saveWorkspaceSessionNow();
     const res = await api.workspace.open(targetPath);
     if (!res.ok) {
       set({ errorMessage: res.error });
@@ -128,17 +56,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       openFiles: {},
       activeRelPath: null,
       searchResults: [],
+      recoverableDrafts: [],
+      viewStates: {},
       settings: settingsRes.ok ? settingsRes.data : get().settings,
       errorMessage: null
     });
     if (res.data) {
       get().flashStatus(`已打开工作区：${res.data.workspaceName}`);
+      await sessionOps.restoreSessionAndDrafts(res.data);
     }
-  },
+  };
 
-  createDemoVault: async () => {
+  const performCreateDemoVault = async () => {
     const api = getApi();
     if (!api) return;
+    await get().saveWorkspaceSessionNow();
     const res = await api.workspace.createDemoVault();
     if (!res.ok) {
       set({ errorMessage: res.error });
@@ -153,28 +85,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       bookLocked: false,
       openFiles: {},
       activeRelPath: null,
+      recoverableDrafts: [],
+      viewStates: {},
       settings: settingsRes.ok ? settingsRes.data : get().settings,
       errorMessage: null
     });
     get().flashStatus(`已创建示例书库：${res.data.workspaceName}`);
-  },
+    await sessionOps.restoreSessionAndDrafts(res.data);
+  };
 
-  refreshWorkspace: async () => {
+  const performCloseWorkspace = async () => {
     const api = getApi();
     if (!api) return;
-    const res = await api.workspace.refresh();
-    if (res.ok) {
-      set((state) => ({
-        snapshot: res.data,
-        activeBookId: pickInitialBookId(res.data, state.activeBookId)
-      }));
+    await get().saveWorkspaceSessionNow();
+    const res = await api.workspace.close();
+    if (!res.ok) {
+      set({ errorMessage: res.error });
+      return;
     }
-  },
-
-  closeWorkspace: async () => {
-    const api = getApi();
-    if (!api) return;
-    await api.workspace.close();
     bumpWorkspaceEpoch();
     set({
       snapshot: null,
@@ -182,9 +110,154 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       bookLocked: false,
       openFiles: {},
       activeRelPath: null,
+      recoverableDrafts: [],
+      viewStates: {},
       searchResults: []
     });
-  },
+  };
+
+  const sessionOps = createSessionStoreActions(set, get, {
+    performOpenWorkspace,
+    performCreateDemoVault,
+    performCloseWorkspace
+  });
+
+  return {
+    initialized: false,
+    theme: "light",
+    settings: null,
+    snapshot: null,
+    activeBookId: null,
+    bookLocked: false,
+    openFiles: {},
+    activeRelPath: null,
+    sidebarTab: "files",
+    leftSidebarOpen: true,
+    leftSidebarWidth: 268,
+    rightSidebarOpen: true,
+    rightSidebarWidth: 336,
+    bottomDrawerOpen: false,
+    bottomDrawerHeight: 320,
+    bottomDrawerMaximized: false,
+    bottomBoardTab: "storyline",
+    focusMode: false,
+    commandPaletteOpen: false,
+    exportModalOpen: false,
+    evidenceReaderTarget: null,
+    searchQuery: "",
+    searchResults: [],
+    searchLoading: false,
+    searchOnlyActiveBook: false,
+    statusMessage: null,
+    errorMessage: null,
+    promptDialog: null,
+    unsavedModal: null,
+    recoverableDrafts: [],
+    viewStates: {},
+    restoringSession: false,
+    quittingLocked: false,
+    createDocModal: null,
+    lastCreatedBookId: null,
+
+    init: async (options) => {
+      const api = getApi();
+      if (!api) {
+        set({ initialized: true });
+        return;
+      }
+      const settingsRes = await api.workspace.getSettings();
+      if (settingsRes.ok) {
+        set({ settings: settingsRes.data, theme: settingsRes.data.theme });
+      }
+      const openRes = await api.workspace.open();
+      if (openRes.ok && openRes.data) {
+        bumpWorkspaceEpoch();
+        const refreshedSettings = await api.workspace.getSettings();
+        set({
+          snapshot: openRes.data,
+          activeBookId: pickInitialBookId(openRes.data, null),
+          settings: refreshedSettings.ok ? refreshedSettings.data : get().settings,
+          initialized: true
+        });
+        if (options?.restoreSession !== false) {
+          await sessionOps.restoreSessionAndDrafts(openRes.data);
+        }
+      } else {
+        set({ initialized: true });
+      }
+    },
+
+    setTheme: async (theme) => {
+      set({ theme });
+      const api = getApi();
+      if (!api) return;
+      const res = await api.workspace.setTheme(theme);
+      if (res.ok) {
+        set({ settings: res.data, theme: res.data.theme });
+      }
+    },
+
+    applyThemeLocal: (theme) => set({ theme }),
+
+    pickAndOpenFolder: async () => {
+      const api = getApi();
+      if (!api) return;
+      const pick = await api.workspace.pickFolder();
+      if (!pick.ok) {
+        set({ errorMessage: pick.error });
+        return;
+      }
+      if (pick.data.canceled || !pick.data.path) return;
+      await get().openWorkspace(pick.data.path, { confirmUnsaved: true });
+    },
+
+    openWorkspace: async (targetPath, options) => {
+      if (options?.confirmUnsaved) {
+        const dirtyFiles = buildUnsavedFilesList(get());
+        if (dirtyFiles.length > 0) {
+          sessionOps.openUnsavedPromptForAction(
+            { kind: "open-workspace", targetPath },
+            dirtyFiles
+          );
+          return;
+        }
+      }
+      await performOpenWorkspace(targetPath);
+    },
+
+    createDemoVault: async (options) => {
+      if (options?.confirmUnsaved) {
+        const dirtyFiles = buildUnsavedFilesList(get());
+        if (dirtyFiles.length > 0) {
+          sessionOps.openUnsavedPromptForAction({ kind: "create-demo" }, dirtyFiles);
+          return;
+        }
+      }
+      await performCreateDemoVault();
+    },
+
+    refreshWorkspace: async () => {
+      const api = getApi();
+      if (!api) return;
+      const res = await api.workspace.refresh();
+      if (res.ok) {
+        set((state) => ({
+          snapshot: res.data,
+          activeBookId: pickInitialBookId(res.data, state.activeBookId)
+        }));
+      }
+    },
+
+    closeWorkspace: async (options) => {
+      if (options?.confirmUnsaved) {
+        const dirtyFiles = buildUnsavedFilesList(get());
+        if (dirtyFiles.length > 0) {
+          sessionOps.openUnsavedPromptForAction({ kind: "close-workspace" }, dirtyFiles);
+          return;
+        }
+      }
+      await performCloseWorkspace();
+    },
 
   removeRecentWorkspace: async (targetPath) => {
     const api = getApi();
@@ -322,6 +395,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   openEvidenceReader: (evidenceReaderTarget) => set({ evidenceReaderTarget }),
   closeEvidenceReader: () => set({ evidenceReaderTarget: null }),
   setPromptDialog: (promptDialog) => set({ promptDialog }),
+  setUnsavedModal: sessionOps.setUnsavedModal,
+  resolveUnsavedModal: sessionOps.resolveUnsavedModal,
+  registerTabCloseHandler: sessionOps.registerTabCloseHandler,
+  requestCloseTab: sessionOps.requestCloseTab,
+  openCreateDocModal: (opts) =>
+    set({
+      createDocModal: {
+        open: true,
+        category: opts?.category ?? "chapter",
+        targetDirRelPath: opts?.targetDirRelPath,
+        targetBookId: opts?.targetBookId,
+        targetBookRoot: opts?.targetBookRoot
+      }
+    }),
+  closeCreateDocModal: () => set({ createDocModal: null }),
+  clearLastCreatedBookId: () => set({ lastCreatedBookId: null }),
+  setQuittingLocked: (quittingLocked) => set({ quittingLocked }),
+  setViewState: sessionOps.setViewState,
+  saveWorkspaceSessionNow: sessionOps.saveWorkspaceSessionNow,
+  restoreAllRecoverableDrafts: sessionOps.restoreAllRecoverableDrafts,
+  discardAllRecoverableDrafts: sessionOps.discardAllRecoverableDrafts,
   clearError: () => set({ errorMessage: null }),
 
   flashStatus: (msg) => {
@@ -329,4 +423,5 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (statusTimer) clearTimeout(statusTimer);
     statusTimer = setTimeout(() => set({ statusMessage: null }), 3200);
   }
-}));
+  };
+});

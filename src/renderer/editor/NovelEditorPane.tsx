@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { AlertCircle } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { cleanMarkdownForPureCopy, countNovelNetWords } from "../../shared/markdown-clean";
+import { formatShortcut } from "../../shared/shortcut-label";
 import type { BookNoteIndexItem, EntityDictionaryItem } from "../../shared/types";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
 import { useIsNarrowElement } from "../layout/useLayoutBudget";
@@ -36,6 +37,7 @@ import { InlineReviewBar } from "./InlineReviewBar";
 import { TimeMachineDrawer, useChapterTimeMachine } from "./TimeMachineDrawer";
 import type { NovelEditorPaneProps, StandaloneEditorBuffer } from "./editor-pane-types";
 import { useEditorHoverCard } from "./useEditorHoverCard";
+import { attachViewStateTracking, useEditorDraftAndAutoSave } from "./useEditorPersistence";
 import { useInlineExpansion } from "./useInlineExpansion";
 
 export type { NovelEditorPaneProps, StandaloneEditorBuffer };
@@ -48,14 +50,18 @@ function isManuscriptRelPath(relPath: string): boolean {
 export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPaneProps) {
   const storeBuffer = useWorkspaceStore((s) => s.openFiles[relPath]);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const settings = useWorkspaceStore((s) => s.settings);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
+  const savedViewState = useWorkspaceStore((s) => s.viewStates[relPath]);
   const updateFileContent = useWorkspaceStore((s) => s.updateFileContent);
   const syncRestoredFileContent = useWorkspaceStore((s) => s.syncRestoredFileContent);
   const saveFile = useWorkspaceStore((s) => s.saveFile);
+  const setViewState = useWorkspaceStore((s) => s.setViewState);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
+  const autoSaveEnabled = Boolean(settings?.autoSaveEnabled);
 
   const {
     livePreview,
@@ -78,6 +84,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   const [backlinksOpen, setBacklinksOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [localToast, setLocalToast] = useState<string | null>(null);
+  const [hintDismissed, setHintDismissed] = useState(false);
   const mainRowRef = useRef<HTMLDivElement | null>(null);
 
   const buffer = standaloneBuffer ?? storeBuffer;
@@ -142,17 +149,19 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     }
   });
 
-  const onSaveRef = useRef<() => void>(() => {});
-  onSaveRef.current = () => {
-    void (async () => {
-      if (standaloneBuffer) {
-        await standaloneBuffer.onSave();
+  const onSaveRef = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
+  onSaveRef.current = async (): Promise<boolean> => {
+    if (standaloneBuffer) {
+      const ok = await standaloneBuffer.onSave();
+      if (ok !== false) {
         await recordSnapshot("save");
-      } else {
-        const ok = await saveFile(relPath);
-        if (ok) await recordSnapshot("save");
+        return true;
       }
-    })();
+      return false;
+    }
+    const ok = await saveFile(relPath);
+    if (ok) await recordSnapshot("save");
+    return ok;
   };
 
   const expansion = useInlineExpansion({
@@ -183,13 +192,27 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
 
   const isReady = Boolean(buffer && !buffer.loading && !buffer.error);
   const initialContent = buffer?.content ?? "";
+  const latestSelectionRef = useRef<{ anchor: number; head: number }>({
+    anchor: savedViewState?.anchor ?? 0,
+    head: savedViewState?.head ?? 0
+  });
+  const savedViewStateRef = useRef(savedViewState);
+  savedViewStateRef.current = savedViewState;
+
+  useEffect(() => {
+    setHintDismissed(false);
+  }, [relPath]);
 
   useEffect(() => {
     if (!isReady || !hostRef.current) return;
     lastSyncedContentRef.current = initialContent;
+    const restoredView = savedViewStateRef.current;
 
     const state = createNovelEditorState({
       initialContent,
+      initialSelection: restoredView
+        ? { anchor: restoredView.anchor, head: restoredView.head }
+        : undefined,
       compartments: compartmentsRef.current,
       livePreview,
       firstLineIndent,
@@ -201,15 +224,28 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       getNotes: () => notesRef.current,
       getEntities: () => entitiesRef.current,
       onOpenLink: (target, opts) => handleOpenLinkRef.current(target, opts.splitRight),
-      onDocChanged: (next) => onContentChangeRef.current(next)
+      onDocChanged: (next) => onContentChangeRef.current(next),
+      onSelectionChanged: (anchor, head) => {
+        latestSelectionRef.current = { anchor, head };
+      }
     });
 
     const view = new EditorView({ state, parent: hostRef.current });
     viewRef.current = view;
     expansion.attachViewCallbacks(view);
     const detachHover = hover.attachHoverListeners(view.dom);
+    const detachViewState = attachViewStateTracking({
+      view,
+      viewRef,
+      standalone: Boolean(standaloneBuffer),
+      relPath,
+      restoredView,
+      latestSelectionRef,
+      setViewState
+    });
 
     return () => {
+      detachViewState();
       detachHover();
       view.destroy();
       if (viewRef.current === view) viewRef.current = null;
@@ -330,6 +366,16 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   const hasExpSession = Boolean(expSnap);
   const isNarrowEditor = useIsNarrowElement(mainRowRef, 720, isReady ? relPath : "");
 
+  useEditorDraftAndAutoSave({
+    standaloneBuffer,
+    storeBuffer,
+    workspaceRoot: snapshot?.workspaceRoot,
+    relPath,
+    autoSaveEnabled,
+    hasExpSession,
+    onSaveRef
+  });
+
   useEffect(() => {
     if (!viewRef.current) return;
     reconfigureExpansionScrollMargins(viewRef.current, compartmentsRef.current, hasExpSession);
@@ -368,6 +414,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         netWords={netWords}
         dirty={buffer.dirty}
         saving={buffer.saving}
+        lastSavedAt={buffer.lastSavedAt}
         onToggleLivePreview={toggleLivePreview}
         onToggleFirstLineIndent={() => void toggleFirstLineIndent(ownerBook?.id, ownerBook?.bookRoot)}
         onToggleEntityHighlight={() => void toggleEntityHighlight(ownerBook?.id, ownerBook?.bookRoot)}
@@ -378,6 +425,21 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         onToggleTimeMachine={() => setTimeMachineOpen((v) => !v)}
         onSave={() => onSaveRef.current()}
       />
+
+      {isManuscript && buffer.dirty && buffer.savedContent.length === 0 && !hintDismissed && (
+        <div className="ns-first-edit-hint" role="status">
+          <span>
+            当前空白章节有未保存内容，请按 <kbd>{formatShortcut("Mod+S")}</kbd> 保存原稿（可在「设置 → 编辑与扩写」开启停笔自动保存）。
+          </span>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            onClick={() => setHintDismissed(true)}
+          >
+            知道了
+          </button>
+        </div>
+      )}
 
       <div ref={mainRowRef} className="ns-editor-main-row">
         <div className="ns-cm-wrapper">

@@ -8,7 +8,12 @@ import type {
   StorylineLane,
   WorkspaceMode
 } from "../../shared/types";
-import { BOARD_PALETTE_COLORS, isBoardLinkActiveFile, type BookMdChoice } from "./board-utils";
+import {
+  BOARD_PALETTE_COLORS,
+  isBoardLinkActiveFile,
+  isBrokenBoardLink,
+  type BookMdChoice
+} from "./board-utils";
 import { CommitInput } from "./CommitInput";
 import type { StorylineFlowNode } from "./StorylineCardNode";
 
@@ -17,10 +22,12 @@ export function buildStorylineFlowNodes(
   book: BookContextInfo,
   mode: WorkspaceMode,
   activeRelPath: string | null,
+  mdChoices: ReadonlyArray<BookMdChoice>,
   handlers: {
     onOpenFile: (bookRelPath: string) => void;
     onEditCard: (cardId: string) => void;
     onDeleteCard: (cardId: string) => void;
+    onRebindLink?: (cardId: string, nextBookRelPath?: string) => void;
   }
 ): StorylineFlowNode[] {
   const laneMap = new Map(board.storylineBoard.lanes.map((l) => [l.id, l]));
@@ -38,6 +45,8 @@ export function buildStorylineFlowNodes(
         laneName: lane?.name,
         laneColor: lane?.color,
         linkedRelPath: card.linkedRelPath,
+        isBrokenLink: isBrokenBoardLink(card.linkedRelPath, mdChoices),
+        mdChoices,
         isActiveFile: isBoardLinkActiveFile(activeRelPath, book, mode, card.linkedRelPath),
         ...handlers
       }
@@ -210,6 +219,9 @@ export function StorylineCardInspector({
           onChange={(e) => onUpdateCard({ ...card, linkedRelPath: e.target.value || undefined })}
         >
           <option value="">（不绑定文件）</option>
+          {card.linkedRelPath && isBrokenBoardLink(card.linkedRelPath, mdChoices) && (
+            <option value={card.linkedRelPath}>[链接已失效] {card.linkedRelPath}</option>
+          )}
           {mdChoices.map((ch) => (
             <option key={ch.bookRelPath} value={ch.bookRelPath}>
               {ch.label}

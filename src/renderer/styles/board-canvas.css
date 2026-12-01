@@ -354,6 +354,27 @@
   border-color: var(--accent-primary);
 }
 
+.ns-story-file-pill.is-broken {
+  background-color: var(--color-danger-soft);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.ns-story-file-pill.is-broken:hover {
+  background-color: var(--color-warning-soft);
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.ns-broken-link-wrap {
+  max-width: 100%;
+}
+
+.ns-broken-rebind-select {
+  max-width: 210px;
+  font-size: 11px;
+}
+
 /* Inspector Bar */
 .ns-inspector-bar {
   display: flex;

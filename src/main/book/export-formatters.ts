@@ -7,6 +7,8 @@ export interface CollectedChapter {
   title: string;
   paragraphs: string[];
   wordCount: number;
+  hasLeadingH1?: boolean;
+  emitHeading?: boolean;
 }
 
 export interface CollectedVolume {
@@ -38,7 +40,9 @@ export function buildTxtExport(
       lines.push(`=== ${vol.name} ===`, "");
     }
     for (const chap of vol.chapters) {
-      lines.push(chap.title, "");
+      if (chap.emitHeading !== false) {
+        lines.push(chap.title, "");
+      }
       for (const p of chap.paragraphs) {
         lines.push(`　　${p}`);
       }
@@ -86,6 +90,8 @@ p { text-indent: 2em; margin: 0 0 0.75em; }
       const href = `chapter-${String(seq).padStart(4, "0")}.xhtml`;
       const bodyParas = chap.paragraphs.map((p) => `  <p>${escapeXml(p)}</p>`).join("\n");
       const volLine = vol.name ? `  <p class="volume-label">${escapeXml(vol.name)}</p>\n` : "";
+      const headingLine =
+        chap.emitHeading !== false ? `  <h2>${escapeXml(chap.title)}</h2>\n` : "";
 
       zip.file(
         `OEBPS/${href}`,
@@ -98,8 +104,7 @@ p { text-indent: 2em; margin: 0 0 0.75em; }
   <link rel="stylesheet" type="text/css" href="styles.css"/>
 </head>
 <body>
-${volLine}  <h2>${escapeXml(chap.title)}</h2>
-${bodyParas}
+${volLine}${headingLine}${bodyParas}
 </body>
 </html>
 `
@@ -229,13 +234,15 @@ export async function buildDocxExport(
       );
     }
     for (const chap of vol.chapters) {
-      children.push(
-        new Paragraph({
-          heading: HeadingLevel.HEADING_2,
-          spacing: { before: 280, after: 140 },
-          children: [new TextRun({ text: chap.title, bold: true, size: 26 })]
-        })
-      );
+      if (chap.emitHeading !== false) {
+        children.push(
+          new Paragraph({
+            heading: HeadingLevel.HEADING_2,
+            spacing: { before: 280, after: 140 },
+            children: [new TextRun({ text: chap.title, bold: true, size: 26 })]
+          })
+        );
+      }
       for (const p of chap.paragraphs) {
         children.push(
           new Paragraph({

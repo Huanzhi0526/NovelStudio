@@ -11,13 +11,16 @@ import type {
   BoardChangedEvent,
   BoardPatchOp,
   BookContextInfo,
+  BookExportPreviewResult,
   BookExportRequest,
   BookExportResult,
+  BookExportTitleMode,
   BookIndexData,
   BookPreferences,
   BookVisualBoard,
   BookVolumeChoice,
   BookWritingStats,
+  DraftRecoveryEntry,
   EntityGraphData,
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
@@ -47,11 +50,15 @@ import type {
   TimeMachineSnapshotMeta,
   TimeMachineTrigger,
   UpdateStateSnapshot,
+  WindowCloseCheckPayload,
   WorkspaceChangeEvent,
   WorkspaceEntriesRenamedEvent,
   WorkspaceRenamedPair,
   WorkspaceSearchMatch,
+  WorkspaceSessionState,
   WorkspaceSnapshot,
+  WorkspaceTemplateItem,
+  WorkspaceViewState,
   WriteWorkspaceFileResult
 } from "../shared/types";
 
@@ -85,6 +92,33 @@ export interface NovelBridgeApi {
         renamedRelPaths: WorkspaceRenamedPair[];
       }>
     >;
+    listTemplates(payload?: {
+      bookRoot?: string;
+      bookId?: string;
+    }): Promise<IpcResult<WorkspaceTemplateItem[]>>;
+  };
+  drafts: {
+    save(payload: {
+      workspaceRoot?: string;
+      relPath: string;
+      baseContentHash?: string;
+      content: string;
+    }): Promise<IpcResult<DraftRecoveryEntry>>;
+    clear(payload: {
+      workspaceRoot?: string;
+      relPath: string;
+    }): Promise<IpcResult<{ cleared: boolean }>>;
+    listForWorkspace(workspaceRoot?: string): Promise<IpcResult<DraftRecoveryEntry[]>>;
+  };
+  session: {
+    load(workspaceRoot?: string): Promise<IpcResult<WorkspaceSessionState | null>>;
+    save(payload: {
+      workspaceRoot?: string;
+      activeBookId: string | null;
+      openRelPaths: string[];
+      activeRelPath: string | null;
+      viewStates: Record<string, WorkspaceViewState>;
+    }): Promise<IpcResult<WorkspaceSessionState>>;
   };
   file: {
     read(relPath: string, workspaceRoot?: string): Promise<IpcResult<ReadWorkspaceFileResult>>;
@@ -280,6 +314,12 @@ export interface NovelBridgeApi {
       bookRoot?: string;
       bookId?: string;
     }): Promise<IpcResult<BookVolumeChoice[]>>;
+    preview(payload: {
+      bookRoot?: string;
+      bookId?: string;
+      volumeNames?: string[];
+      titleMode?: BookExportTitleMode;
+    }): Promise<IpcResult<BookExportPreviewResult>>;
     run(payload: BookExportRequest): Promise<IpcResult<BookExportResult>>;
   };
   window: {
@@ -291,6 +331,10 @@ export interface NovelBridgeApi {
       title?: string;
     }): Promise<IpcResult<{ windowId: number }>>;
     focusMainAndOpenFile(relPath: string, workspaceRoot?: string): Promise<IpcResult<{ ok: boolean }>>;
+    ackCloseCheck(payload: { requestId: string }): Promise<IpcResult<{ ok: boolean }>>;
+    confirmClose(payload: { requestId: string; allow: boolean }): Promise<IpcResult<{ ok: boolean }>>;
+    reportDirtyState(payload: { relPath?: string; dirty: boolean }): Promise<IpcResult<{ ok: boolean }>>;
+    getDirtyPopoutPaths(): Promise<IpcResult<string[]>>;
   };
   updater: {
     getState(): Promise<IpcResult<UpdateStateSnapshot>>;
@@ -299,6 +343,8 @@ export interface NovelBridgeApi {
     install(): Promise<IpcResult<{ started: boolean }>>;
     openReleasePage(): Promise<IpcResult<{ url: string }>>;
   };
+  onWindowCloseCheck(listener: (payload: WindowCloseCheckPayload) => void): () => void;
+  onQuitCancelled(listener: () => void): () => void;
   onWorkspaceChanged(listener: (events: WorkspaceChangeEvent[]) => void): () => void;
   onEntriesRenamed(listener: (event: WorkspaceEntriesRenamedEvent) => void): () => void;
   onThemeChanged(listener: (theme: ThemeMode) => void): () => void;
@@ -331,7 +377,17 @@ const novelApi: NovelBridgeApi = {
     createBook: (title) => ipcRenderer.invoke("workspace:createBook", title),
     search: (payload) => ipcRenderer.invoke("workspace:search", payload),
     reorderDirectory: (payload) => ipcRenderer.invoke("workspace:reorderDirectory", payload),
-    normalizeChapters: (payload) => ipcRenderer.invoke("workspace:normalizeChapters", payload)
+    normalizeChapters: (payload) => ipcRenderer.invoke("workspace:normalizeChapters", payload),
+    listTemplates: (payload) => ipcRenderer.invoke("workspace:listTemplates", payload)
+  },
+  drafts: {
+    save: (payload) => ipcRenderer.invoke("drafts:save", payload),
+    clear: (payload) => ipcRenderer.invoke("drafts:clear", payload),
+    listForWorkspace: (workspaceRoot) => ipcRenderer.invoke("drafts:listForWorkspace", workspaceRoot)
+  },
+  session: {
+    load: (workspaceRoot) => ipcRenderer.invoke("session:load", workspaceRoot),
+    save: (payload) => ipcRenderer.invoke("session:save", payload)
   },
   file: {
     read: (relPath, workspaceRoot) =>
@@ -415,6 +471,7 @@ const novelApi: NovelBridgeApi = {
   },
   export: {
     listVolumes: (payload) => ipcRenderer.invoke("export:listVolumes", payload),
+    preview: (payload) => ipcRenderer.invoke("export:preview", payload),
     run: (payload) => ipcRenderer.invoke("export:run", payload)
   },
   window: {
@@ -424,7 +481,11 @@ const novelApi: NovelBridgeApi = {
       ipcRenderer.invoke(
         "window:focusMainAndOpenFile",
         workspaceRoot ? { relPath, workspaceRoot } : relPath
-      )
+      ),
+    ackCloseCheck: (payload) => ipcRenderer.invoke("window:ackCloseCheck", payload),
+    confirmClose: (payload) => ipcRenderer.invoke("window:confirmClose", payload),
+    reportDirtyState: (payload) => ipcRenderer.invoke("window:reportDirtyState", payload),
+    getDirtyPopoutPaths: () => ipcRenderer.invoke("window:getDirtyPopoutPaths")
   },
   updater: {
     getState: () => ipcRenderer.invoke("updater:getState"),
@@ -432,6 +493,24 @@ const novelApi: NovelBridgeApi = {
     download: () => ipcRenderer.invoke("updater:download"),
     install: () => ipcRenderer.invoke("updater:install"),
     openReleasePage: () => ipcRenderer.invoke("updater:openReleasePage")
+  },
+  onWindowCloseCheck: (listener) => {
+    const handler = (_event: IpcRendererEvent, payload: WindowCloseCheckPayload) => {
+      listener(payload);
+    };
+    ipcRenderer.on("window:requestCloseCheck", handler);
+    return () => {
+      ipcRenderer.removeListener("window:requestCloseCheck", handler);
+    };
+  },
+  onQuitCancelled: (listener) => {
+    const handler = () => {
+      listener();
+    };
+    ipcRenderer.on("window:quitCancelled", handler);
+    return () => {
+      ipcRenderer.removeListener("window:quitCancelled", handler);
+    };
   },
   onWorkspaceChanged: (listener) => {
     const handler = (_event: IpcRendererEvent, events: WorkspaceChangeEvent[]) => {

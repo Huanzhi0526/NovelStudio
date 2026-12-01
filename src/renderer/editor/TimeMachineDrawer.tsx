@@ -161,6 +161,10 @@ export function TimeMachineDrawer({
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // Yield to any Top Layer <dialog open> (e.g. CommandPalette / ModalShell)
+        if (e.defaultPrevented || document.querySelector("dialog[open]")) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -269,16 +273,19 @@ export function TimeMachineDrawer({
   if (!open) return null;
 
   return (
-    <aside className={`ns-tm-drawer ${overlay ? "is-overlay" : ""}`} aria-label="本章时光机">
+    <aside className={`ns-tm-drawer ${overlay ? "is-overlay" : ""}`} aria-label="本章历史快照">
       <div className="ns-tm-header">
-        <div className="ns-modal-title-row">
+        <div className="ns-modal-title-row" title="查看/回退过往版本，不等同于保存当前原稿">
           <History size={14} style={{ color: "var(--accent-primary)" }} />
-          <span>本章时光机</span>
+          <span>历史快照</span>
           <span className="ns-badge">{snapshots.length}</span>
         </div>
-        <button type="button" className="ns-icon-btn" onClick={onClose} title="关闭时光机 (Esc)">
+        <button type="button" className="ns-icon-btn" onClick={onClose} title="关闭历史快照 (Esc)">
           <X size={14} />
         </button>
+      </div>
+      <div className="ns-tm-backup-note" style={{ padding: "6px 12px", borderBottom: "1px solid var(--border-subtle)" }}>
+        查看/回退过往版本，不等同于保存当前原稿
       </div>
 
       <div className="ns-tm-list">

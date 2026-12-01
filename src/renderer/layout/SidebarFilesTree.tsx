@@ -17,7 +17,6 @@ import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import type { BookContextInfo, FileTreeNode } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import {
-  openWorkspaceTab,
   syncDeletedWorkspaceTabs,
   syncRenamedWorkspaceTabs
 } from "./dockview-bridge";
@@ -63,8 +62,8 @@ function toBookRelativeDirPath(
 export function SidebarFilesTree() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const lastCreatedBookId = useWorkspaceStore((s) => s.lastCreatedBookId);
   const refreshWorkspace = useWorkspaceStore((s) => s.refreshWorkspace);
-  const createFile = useWorkspaceStore((s) => s.createFile);
   const createFolder = useWorkspaceStore((s) => s.createFolder);
   const createBook = useWorkspaceStore((s) => s.createBook);
   const renameEntry = useWorkspaceStore((s) => s.renameEntry);
@@ -72,6 +71,8 @@ export function SidebarFilesTree() {
   const reorderDirectory = useWorkspaceStore((s) => s.reorderDirectory);
   const normalizeChapters = useWorkspaceStore((s) => s.normalizeChapters);
   const setPromptDialog = useWorkspaceStore((s) => s.setPromptDialog);
+  const openCreateDocModal = useWorkspaceStore((s) => s.openCreateDocModal);
+  const clearLastCreatedBookId = useWorkspaceStore((s) => s.clearLastCreatedBookId);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
 
   const treeRef = useRef<TreeApi<FileTreeNode> | undefined>(undefined);
@@ -110,30 +111,19 @@ export function SidebarFilesTree() {
     return snapshot.books.find((b) => b.id === activeBookId) ?? snapshot.books[0];
   }, [snapshot, activeBookId]);
 
-  const buildScopedPath = (book: BookContextInfo | null, subPath: string): string => {
-    if (!snapshot) return subPath;
-    if (snapshot.mode === "single-book" || !book || book.id === ".") return subPath;
-    return `${book.id}/${subPath}`;
-  };
-
-  const promptCreateFile = (baseDirRelPath: string, defaultExt: ".md" | ".canvas", label: string) => {
-    setPromptDialog({
-      kind: "input",
-      title: `新建${label}`,
-      placeholder: `输入文件名（自动补全 ${defaultExt}）`,
-      defaultValue: defaultExt === ".canvas" ? `白板${defaultExt}` : `新${label}${defaultExt}`,
-      confirmLabel: "创建",
-      onSubmit: async (rawName) => {
-        const clean =
-          rawName.endsWith(".md") || rawName.endsWith(".canvas") ? rawName : `${rawName}${defaultExt}`;
-        const relPath = baseDirRelPath ? `${baseDirRelPath}/${clean}` : clean;
-        const ok = await createFile(relPath);
-        if (ok) {
-          await openWorkspaceTab(relPath);
-        }
+  useEffect(() => {
+    if (!lastCreatedBookId || !snapshot) return;
+    if (!snapshot.books.some((b) => b.id === lastCreatedBookId)) return;
+    const rafId = requestAnimationFrame(() => {
+      const tree = treeRef.current;
+      if (tree) {
+        tree.open(lastCreatedBookId);
+        tree.open(`${lastCreatedBookId}/${MANUSCRIPT_DIR_NAME}`);
       }
+      clearLastCreatedBookId();
     });
-  };
+    return () => cancelAnimationFrame(rafId);
+  }, [lastCreatedBookId, snapshot, clearLastCreatedBookId]);
 
   const promptCreateFolder = (baseDirRelPath: string) => {
     setPromptDialog({
@@ -205,18 +195,18 @@ export function SidebarFilesTree() {
         <button
           type="button"
           className="ns-icon-btn"
-          title="新建章节"
-          onClick={() =>
-            promptCreateFile(buildScopedPath(activeBook, MANUSCRIPT_DIR_NAME), ".md", "章节")
-          }
+          title="新建章节 / 分类文档（含模板）"
+          disabled={snapshot.books.length === 0}
+          onClick={() => openCreateDocModal({ category: "chapter" })}
         >
           <FilePlus2 size={14} />
         </button>
         <button
           type="button"
           className="ns-icon-btn"
-          title="新建设定卡"
-          onClick={() => promptCreateFile(buildScopedPath(activeBook, "设定"), ".md", "设定")}
+          title="新建设定 / 人物 / 大纲卡"
+          disabled={snapshot.books.length === 0}
+          onClick={() => openCreateDocModal({ category: "setting" })}
         >
           <FolderPlus size={14} />
         </button>
@@ -224,7 +214,8 @@ export function SidebarFilesTree() {
           type="button"
           className="ns-icon-btn"
           title="新建自由白板 (.canvas)"
-          onClick={() => promptCreateFile(buildScopedPath(activeBook, "白板"), ".canvas", "白板")}
+          disabled={snapshot.books.length === 0}
+          onClick={() => openCreateDocModal({ category: "canvas" })}
         >
           <LayoutGrid size={14} />
         </button>
@@ -250,6 +241,19 @@ export function SidebarFilesTree() {
       </div>
 
       <div ref={containerRef} className="ns-arborist-host" onContextMenu={handleContextMenu}>
+        {snapshot.books.length === 0 && (
+          <div className="ns-sidebar-empty-guide">
+            <p>当前书库暂无小说作品</p>
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact ns-btn-primary"
+              onClick={promptCreateBook}
+            >
+              <BookPlus size={13} />
+              <span>新建第一部作品</span>
+            </button>
+          </div>
+        )}
         <Tree<FileTreeNode>
           ref={treeRef}
           data={snapshot.tree}
@@ -340,7 +344,14 @@ export function SidebarFilesTree() {
           contextBook={contextBook}
           onClose={() => setCtxMenu(null)}
           onCreateBook={promptCreateBook}
-          onCreateFile={promptCreateFile}
+          onOpenCreateDoc={(category, targetDirRelPath, targetBook) =>
+            openCreateDocModal({
+              category,
+              targetDirRelPath,
+              targetBookId: targetBook?.id,
+              targetBookRoot: targetBook?.bookRoot
+            })
+          }
           onCreateFolder={promptCreateFolder}
           onNormalizeChapters={(book, folderRel) => {
             const dirRel = toBookRelativeDirPath(folderRel, book, snapshot.mode);

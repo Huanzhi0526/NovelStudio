@@ -113,14 +113,44 @@ function StorylineFlowInner({
     [editingCardId, patchBoard]
   );
 
+  const handleRebindCardLink = useCallback(
+    (cardId: string, nextBookRelPath?: string) => {
+      const existing = board.storylineBoard.cards.find((c) => c.id === cardId);
+      if (!existing) return;
+      const updated: StorylineCard = {
+        ...existing,
+        linkedRelPath: nextBookRelPath || undefined
+      };
+      void patchBoard([{ op: "upsertCard", card: updated }], (prev) => ({
+        ...prev,
+        storylineBoard: {
+          ...prev.storylineBoard,
+          cards: prev.storylineBoard.cards.map((c) => (c.id === cardId ? updated : c))
+        }
+      }));
+    },
+    [board.storylineBoard.cards, patchBoard]
+  );
+
   const initialNodes = useMemo(
     () =>
-      buildStorylineFlowNodes(board, activeBook, snapshot.mode, activeRelPath, {
+      buildStorylineFlowNodes(board, activeBook, snapshot.mode, activeRelPath, mdChoices, {
         onOpenFile: handleOpenFile,
         onEditCard: handleEditCard,
-        onDeleteCard: handleDeleteCard
+        onDeleteCard: handleDeleteCard,
+        onRebindLink: handleRebindCardLink
       }),
-    [board, activeBook, snapshot.mode, activeRelPath, handleOpenFile, handleEditCard, handleDeleteCard]
+    [
+      board,
+      activeBook,
+      snapshot.mode,
+      activeRelPath,
+      mdChoices,
+      handleOpenFile,
+      handleEditCard,
+      handleDeleteCard,
+      handleRebindCardLink
+    ]
   );
   const initialEdges = useMemo(() => buildStorylineFlowEdges(board), [board]);
 

@@ -28,6 +28,7 @@ export interface EditorSubbarProps {
   netWords: number;
   dirty: boolean;
   saving: boolean;
+  lastSavedAt?: string;
   onToggleLivePreview: () => void;
   onToggleFirstLineIndent: () => void;
   onToggleEntityHighlight: () => void;
@@ -46,6 +47,17 @@ function formatBreadcrumbPath(relPath: string): string {
   return tail.join(" › ");
 }
 
+function formatSavedClock(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+}
+
 export function EditorSubbar({
   relPath,
   isManuscript,
@@ -60,6 +72,7 @@ export function EditorSubbar({
   netWords,
   dirty,
   saving,
+  lastSavedAt,
   onToggleLivePreview,
   onToggleFirstLineIndent,
   onToggleEntityHighlight,
@@ -172,10 +185,10 @@ export function EditorSubbar({
               type="button"
               className={`ns-btn ns-btn-compact ${timeMachineOpen ? "is-active" : ""}`}
               onClick={onToggleTimeMachine}
-              title="打开本章时光机（历史快照与字符级 Diff 恢复）"
+              title="历史快照（查看/回退过往版本，不等同于保存当前原稿）"
             >
               <History size={12} />
-              <span className="ns-subbar-label">时光机</span>
+              <span className="ns-subbar-label">历史快照</span>
             </button>
           )}
         </div>
@@ -185,20 +198,34 @@ export function EditorSubbar({
         {/* Group 4: Status */}
         <span className="ns-word-stat">{netWords.toLocaleString("zh-CN")} 字</span>
         {dirty || saving ? (
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact ns-btn-primary"
-            disabled={saving}
-            onClick={onSave}
-            title={`保存当前文件 (${formatShortcut("Mod+S")})`}
-          >
-            <Save size={12} />
-            <span>{saving ? "保存中…" : "保存"}</span>
-          </button>
+          <>
+            {!saving && (
+              <span className="ns-unsaved-badge" title="当前文档尚有未写入磁盘的修改">
+                ● 未保存
+              </span>
+            )}
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact ns-btn-primary"
+              disabled={saving}
+              onClick={onSave}
+              title={`保存当前原稿 (${formatShortcut("Mod+S")})`}
+            >
+              <Save size={12} />
+              <span>{saving ? "保存中…" : "保存原稿"}</span>
+            </button>
+          </>
         ) : (
-          <span className="ns-save-status-pill" title={`已保存 (${formatShortcut("Mod+S")})`}>
+          <span
+            className="ns-save-status-pill"
+            title={`当前原稿已同步至磁盘 (${formatShortcut("Mod+S")})`}
+          >
             <span className="ns-save-dot" />
-            <span className="ns-subbar-label">已保存</span>
+            <span className="ns-subbar-label">
+              {formatSavedClock(lastSavedAt)
+                ? `已保存 ${formatSavedClock(lastSavedAt)}`
+                : "已保存"}
+            </span>
           </span>
         )}
       </div>

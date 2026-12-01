@@ -72,6 +72,16 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
           if (typeof patch.autoCheckUpdates === "boolean") {
             safePatch.autoCheckUpdates = patch.autoCheckUpdates;
           }
+          if (typeof patch.autoSaveEnabled === "boolean") {
+            safePatch.autoSaveEnabled = patch.autoSaveEnabled;
+          }
+          if (
+            patch.exportTitleMode === "smart_dedupe" ||
+            patch.exportTitleMode === "filename_strip_h1" ||
+            patch.exportTitleMode === "body_only"
+          ) {
+            safePatch.exportTitleMode = patch.exportTitleMode;
+          }
           if (patch.expansionPrefs !== undefined) safePatch.expansionPrefs = patch.expansionPrefs;
         }
         return deps.settingsStore.update(safePatch);

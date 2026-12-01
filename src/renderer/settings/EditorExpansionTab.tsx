@@ -1,9 +1,6 @@
 import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
-import {
-  EDITOR_COMFORT_PRESETS,
-  useEditorPrefsStore,
-  type EditorComfortPreset
-} from "../stores/editor-prefs-store";
+import { useEditorPrefsStore, EDITOR_COMFORT_PRESETS, type EditorComfortPreset } from "../stores/editor-prefs-store";
+import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 const COMFORT_ORDER: readonly EditorComfortPreset[] = ["compact", "standard", "relaxed"];
@@ -11,7 +8,12 @@ const COMFORT_ORDER: readonly EditorComfortPreset[] = ["compact", "standard", "r
 export function EditorExpansionTab() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const wsSettings = useWorkspaceStore((s) => s.settings);
   const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+
+  const appSettings = useSettingsStore((s) => s.appSettings);
+  const setAutoSaveEnabled = useSettingsStore((s) => s.setAutoSaveEnabled);
+  const autoSaveEnabled = Boolean(appSettings?.autoSaveEnabled ?? wsSettings?.autoSaveEnabled);
 
   const editorComfort = useEditorPrefsStore((s) => s.editorComfort);
   const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
@@ -158,6 +160,20 @@ export function EditorExpansionTab() {
             type="checkbox"
             checked={autoIncludeMaterials}
             onChange={(e) => setAutoIncludeMaterials(e.target.checked)}
+          />
+        </label>
+
+        <label className="ns-toggle-row">
+          <div className="ns-toggle-text">
+            <span className="ns-toggle-title">停笔自动保存原稿（1.5 秒防抖）</span>
+            <span className="ns-toggle-sub">
+              默认需按 Ctrl+S 显式保存；开启后在无文件冲突且非扩写审阅态时停笔 1.5 秒自动写入原稿。
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={autoSaveEnabled}
+            onChange={(e) => void setAutoSaveEnabled(e.target.checked)}
           />
         </label>
       </div>

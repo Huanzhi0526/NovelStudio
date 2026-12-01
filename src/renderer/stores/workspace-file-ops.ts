@@ -2,6 +2,7 @@ import type { StoreApi } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
 import type { WorkspaceRenamedPair } from "../../shared/types";
 import { syncRenamedWorkspaceTabsBatch } from "../layout/dockview-bridge";
+import { useBoardStore } from "./board-store";
 import { useEditorPrefsStore } from "./editor-prefs-store";
 import {
   pickInitialBookId,
@@ -24,11 +25,17 @@ function getApi(): NovelBridgeApi | undefined {
 const openReqSeqByPath = new Map<string, number>();
 let workspaceEpoch = 0;
 const bufferGenByPath = new Map<string, number>();
+const inFlightSaves = new Map<string, Promise<boolean>>();
+
+export function getWorkspaceEpoch(): number {
+  return workspaceEpoch;
+}
 
 export function bumpWorkspaceEpoch(): number {
   workspaceEpoch += 1;
   bufferGenByPath.clear();
   openReqSeqByPath.clear();
+  inFlightSaves.clear();
   return workspaceEpoch;
 }
 
@@ -214,77 +221,103 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       const api = getApi();
       const reqEpoch = workspaceEpoch;
       const reqRoot = get().snapshot?.workspaceRoot ?? null;
-      const reqBufGen = getBufferGen(relPath);
-      const buf = get().openFiles[relPath];
-      if (!api || !buf || buf.loading) return false;
-
-      set((state) => {
-        if (!state.openFiles[relPath]) return state;
-        return {
-          openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: true } }
-        };
-      });
-
-      const contentToSave = buf.content;
-      const res = await api.file.write({
-        relPath,
-        content: contentToSave,
-        expectedHash: buf.contentHash,
-        workspaceRoot: reqRoot ?? undefined
-      });
-
-      const isStale = (s: WorkspaceState): boolean =>
-        workspaceEpoch !== reqEpoch ||
-        (s.snapshot?.workspaceRoot ?? null) !== reqRoot ||
-        getBufferGen(relPath) !== reqBufGen ||
-        !s.openFiles[relPath];
-
-      if (isStale(get())) {
-        return false;
+      const saveKey = `${reqEpoch}:${reqRoot ?? ""}:${relPath}`;
+      const existingPromise = inFlightSaves.get(saveKey);
+      if (existingPromise) {
+        return existingPromise;
       }
 
-      if (!res.ok) {
+      const runSave = async (): Promise<boolean> => {
+        const reqBufGen = getBufferGen(relPath);
+        const buf = get().openFiles[relPath];
+        if (!api || !buf || buf.loading) return false;
+
         set((state) => {
-          if (isStale(state)) return state;
+          if (!state.openFiles[relPath]) return state;
           return {
-            errorMessage: res.error,
-            openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: false } }
+            openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: true } }
           };
         });
-        return false;
-      }
 
-      set((state) => {
-        if (isStale(state)) return state;
-        const latest = state.openFiles[relPath];
-        return {
-          openFiles: {
-            ...state.openFiles,
-            [relPath]: {
-              ...latest,
-              savedContent: contentToSave,
-              contentHash: res.data.contentHash,
-              dirty: latest.content !== contentToSave,
-              saving: false
+        const contentToSave = buf.content;
+        const res = await api.file.write({
+          relPath,
+          content: contentToSave,
+          expectedHash: buf.contentHash,
+          workspaceRoot: reqRoot ?? undefined
+        });
+
+        const isStale = (s: WorkspaceState): boolean =>
+          workspaceEpoch !== reqEpoch ||
+          (s.snapshot?.workspaceRoot ?? null) !== reqRoot ||
+          getBufferGen(relPath) !== reqBufGen ||
+          !s.openFiles[relPath];
+
+        if (isStale(get())) {
+          return false;
+        }
+
+        if (!res.ok) {
+          set((state) => {
+            if (isStale(state)) return state;
+            return {
+              errorMessage: res.error,
+              openFiles: { ...state.openFiles, [relPath]: { ...state.openFiles[relPath], saving: false } }
+            };
+          });
+          return false;
+        }
+
+        let stillDirty = false;
+        set((state) => {
+          if (isStale(state)) return state;
+          const latest = state.openFiles[relPath];
+          stillDirty = latest.content !== contentToSave;
+          return {
+            errorMessage: null,
+            openFiles: {
+              ...state.openFiles,
+              [relPath]: {
+                ...latest,
+                savedContent: contentToSave,
+                contentHash: res.data.contentHash,
+                lastSavedAt: new Date().toISOString(),
+                dirty: stillDirty,
+                recoveredFromDraft: false,
+                saving: false
+              }
             }
-          }
-        };
+          };
+        });
+
+        if (isStale(get())) {
+          return false;
+        }
+
+        if (reqRoot && api.drafts && !stillDirty) {
+          void api.drafts.clear({ workspaceRoot: reqRoot, relPath });
+        }
+
+        get().flashStatus(`已保存 ${buf.name}`);
+        const snap = get().snapshot;
+        const curBookId = get().activeBookId;
+        const book = snap?.books.find((b) => b.id === curBookId) ?? snap?.books[0];
+        if (book) {
+          const editorPrefs = useEditorPrefsStore.getState();
+          void editorPrefs.refreshBookIndex(book.id, book.bookRoot);
+          void editorPrefs.refreshWritingStats(book.id, book.bookRoot);
+          void useBoardStore.getState().loadAutoOutline(book.id, book.bookRoot);
+        }
+        return true;
+      };
+
+      const promise = runSave().finally(() => {
+        if (inFlightSaves.get(saveKey) === promise) {
+          inFlightSaves.delete(saveKey);
+        }
       });
-
-      if (isStale(get())) {
-        return false;
-      }
-
-      get().flashStatus(`已保存 ${buf.name}`);
-      const snap = get().snapshot;
-      const curBookId = get().activeBookId;
-      const book = snap?.books.find((b) => b.id === curBookId) ?? snap?.books[0];
-      if (book) {
-        const editorPrefs = useEditorPrefsStore.getState();
-        void editorPrefs.refreshBookIndex(book.id, book.bookRoot);
-        void editorPrefs.refreshWritingStats(book.id, book.bookRoot);
-      }
-      return true;
+      inFlightSaves.set(saveKey, promise);
+      return promise;
     },
 
     createFile: async (relPath: string, content?: string): Promise<boolean> => {
@@ -296,6 +329,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         return false;
       }
       set((state) => ({
+        errorMessage: null,
         snapshot: res.data.snapshot,
         activeBookId: pickInitialBookId(res.data.snapshot, state.activeBookId)
       }));
@@ -311,6 +345,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         return false;
       }
       set((state) => ({
+        errorMessage: null,
         snapshot: res.data.snapshot,
         activeBookId: pickInitialBookId(res.data.snapshot, state.activeBookId)
       }));
@@ -328,7 +363,12 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         set({ errorMessage: res.error });
         return null;
       }
-      set({ snapshot: res.data.snapshot, activeBookId: res.data.book.id });
+      set({
+        errorMessage: null,
+        snapshot: res.data.snapshot,
+        activeBookId: res.data.book.id,
+        lastCreatedBookId: res.data.book.id
+      });
       get().flashStatus(`已新建作品《${res.data.book.title}》`);
       return res.data.book;
     },
@@ -359,11 +399,25 @@ export function createFileStoreActions(set: SetState, get: GetState) {
           newRelPath
         );
         preservedCount = shifted.preservedDraftPaths.length;
+        const nextViewStates: typeof state.viewStates = {};
+        for (const [k, vs] of Object.entries(state.viewStates)) {
+          if (k === oldRelPath) {
+            nextViewStates[newRelPath] = vs;
+          } else if (k.startsWith(`${oldRelPath}/`)) {
+            nextViewStates[`${newRelPath}${k.slice(oldRelPath.length)}`] = vs;
+          } else {
+            nextViewStates[k] = vs;
+          }
+        }
+        const preferredBookId =
+          state.activeBookId === oldRelPath ? newRelPath : state.activeBookId;
         return {
+          errorMessage: null,
           snapshot,
           openFiles: shifted.openFiles,
           activeRelPath: shifted.activeRelPath,
-          activeBookId: pickInitialBookId(snapshot, state.activeBookId)
+          viewStates: nextViewStates,
+          activeBookId: pickInitialBookId(snapshot, preferredBookId)
         };
       });
       if (preservedCount > 0) {
@@ -395,12 +449,17 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         const deletedActive =
           state.activeRelPath === relPath || state.activeRelPath?.startsWith(`${relPath}/`);
         return {
+          errorMessage: null,
           snapshot: res.data.snapshot,
           openFiles: nextOpen,
           activeRelPath: deletedActive ? null : state.activeRelPath,
           activeBookId: pickInitialBookId(res.data.snapshot, state.activeBookId)
         };
       });
+      const wsRoot = get().snapshot?.workspaceRoot;
+      if (wsRoot && api.drafts) {
+        void api.drafts.clear({ workspaceRoot: wsRoot, relPath });
+      }
       get().flashStatus(`已删除 ${relPath}`);
       return true;
     },
@@ -417,7 +476,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         set({ errorMessage: res.error });
         return;
       }
-      set({ snapshot: res.data });
+      set({ errorMessage: null, snapshot: res.data });
       get().flashStatus("章节排序已保存至 .novel-studio/order.json");
     },
 
@@ -440,15 +499,22 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         set((state) => {
           const shifted = shiftOpenBuffersBatch(state.openFiles, state.activeRelPath, pairs);
           preservedCount = shifted.preservedDraftPaths.length;
+          const pairMap = new Map(pairs.map((p) => [p.from, p.to]));
+          const nextViewStates: typeof state.viewStates = {};
+          for (const [k, vs] of Object.entries(state.viewStates)) {
+            nextViewStates[pairMap.get(k) ?? k] = vs;
+          }
           return {
+            errorMessage: null,
             snapshot: res.data.snapshot,
             openFiles: shifted.openFiles,
-            activeRelPath: shifted.activeRelPath
+            activeRelPath: shifted.activeRelPath,
+            viewStates: nextViewStates
           };
         });
         syncRenamedWorkspaceTabsBatch(pairs);
       } else {
-        set({ snapshot: res.data.snapshot });
+        set({ errorMessage: null, snapshot: res.data.snapshot });
       }
       const count = res.data.result.renamed.length;
       if (preservedCount > 0) {

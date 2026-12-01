@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electron";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -8,6 +8,7 @@ import type { AppInfo, IpcResult, WorkspaceRenamedPair } from "../shared/types";
 import { AssistantService } from "./agent/assistant-service";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
+import { syncBookBoardLinks } from "./book/board-link-sync";
 import { BookTimeMachineService } from "./book/time-machine";
 import { detectWorkspaceMode } from "./book/workspace-scope";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
@@ -15,6 +16,7 @@ import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
 import { assertTrustedIpcSender } from "./ipc/ipc-guard";
 import { registerM5IpcHandlers } from "./ipc/m5-ipc";
+import { registerSessionIpcHandlers } from "./ipc/session-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { registerUpdaterIpcHandlers } from "./ipc/updater-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
@@ -24,7 +26,10 @@ import { ProviderManager } from "./llm/provider-presets";
 import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
 import { AppUpdaterService } from "./updater/app-updater";
+import { WindowCloseCoordinator } from "./window/close-coordinator";
 import { AppSettingsStore } from "./workspace/app-settings-store";
+import { DraftRecoveryStore } from "./workspace/draft-recovery-store";
+import { WorkspaceSessionStore } from "./workspace/workspace-session-store";
 
 let mainWindow: BrowserWindow | null = null;
 const popoutWindows = new Map<string, BrowserWindow>();
@@ -35,8 +40,37 @@ let assistantService: AssistantService | null = null;
 let shelfStore: ReferenceShelfStore | null = null;
 let timeMachineService: BookTimeMachineService | null = null;
 let updaterService: AppUpdaterService | null = null;
+let draftStore: DraftRecoveryStore | null = null;
+let sessionStore: WorkspaceSessionStore | null = null;
 let cleanupPromise: Promise<void> | null = null;
-let quitReady = false;
+
+const closeCoordinator = new WindowCloseCoordinator({
+  getMainWindow: () => mainWindow,
+  getTrackedPopoutWindows: () => Array.from(popoutWindows.values()),
+  isPopoutFileWindow: (wcId) => popoutFileBindings.has(wcId),
+  promptUnresponsiveForceClose: async (win) => {
+    const bw = BrowserWindow.fromWebContents(
+      (win as unknown as BrowserWindow).webContents
+    );
+    const msgOpts = {
+      type: "warning" as const,
+      title: "窗口无响应",
+      message: "当前窗口长时间未响应关闭检查，是否强制关闭？（未保存的改动将由草稿恢复机制尽力保留）",
+      buttons: ["继续等待", "强制关闭"],
+      defaultId: 0,
+      cancelId: 0
+    };
+    const res = bw
+      ? await dialog.showMessageBox(bw, msgOpts)
+      : await dialog.showMessageBox(msgOpts);
+    return res.response === 1;
+  },
+  onAllApprovedForQuit: () => {
+    void runAppCleanupOnce().finally(() => {
+      app.quit();
+    });
+  }
+});
 
 function runAppCleanupOnce(): Promise<void> {
   if (!cleanupPromise) {
@@ -162,6 +196,29 @@ function loadRendererTarget(win: BrowserWindow, hash?: string): void {
   }
 }
 
+function attachCloseHandshake(win: BrowserWindow): void {
+  const wcId = win.webContents.id;
+  win.on("close", (e) => {
+    if (closeCoordinator.shouldAllowImmediateClose(win)) {
+      return;
+    }
+    e.preventDefault();
+    closeCoordinator.handleWindowCloseIntercepted(win);
+  });
+  win.on("unresponsive", () => {
+    closeCoordinator.handleWindowUnresponsive(win);
+  });
+  win.webContents.on("render-process-gone", () => {
+    closeCoordinator.handleWindowGone(wcId);
+  });
+  win.webContents.on("did-fail-load", () => {
+    closeCoordinator.handleWindowGone(wcId);
+  });
+  win.on("closed", () => {
+    closeCoordinator.handleWindowGone(wcId);
+  });
+}
+
 function registerAppIpc(): void {
   ipcMain.handle("app:getInfo", (event): IpcResult<AppInfo> => {
     assertTrustedIpcSender(event);
@@ -178,6 +235,57 @@ function registerAppIpc(): void {
       }
     };
   });
+
+  ipcMain.handle(
+    "window:ackCloseCheck",
+    (event, payload: { requestId: string }): IpcResult<{ ok: boolean }> => {
+      assertTrustedIpcSender(event);
+      const ok =
+        typeof payload?.requestId === "string" &&
+        closeCoordinator.handleAck(event.sender.id, payload.requestId);
+      return { ok: true, data: { ok } };
+    }
+  );
+
+  ipcMain.handle(
+    "window:confirmClose",
+    (event, payload: { requestId: string; allow: boolean }): IpcResult<{ ok: boolean }> => {
+      assertTrustedIpcSender(event);
+      const ok =
+        typeof payload?.requestId === "string" &&
+        closeCoordinator.handleConfirmClose(event.sender.id, payload.requestId, Boolean(payload.allow));
+      return { ok: true, data: { ok } };
+    }
+  );
+
+  ipcMain.handle(
+    "window:reportDirtyState",
+    (event, payload: { relPath?: string; dirty: boolean }): IpcResult<{ ok: boolean }> => {
+      assertTrustedIpcSender(event);
+      const binding = popoutFileBindings.get(event.sender.id);
+      if (binding) {
+        closeCoordinator.reportPopoutDirtyState(event.sender.id, {
+          workspaceRoot: binding.workspaceRoot,
+          relPath: binding.relPath,
+          dirty: Boolean(payload?.dirty)
+        });
+      }
+      return { ok: true, data: { ok: true } };
+    }
+  );
+
+  ipcMain.handle(
+    "window:getDirtyPopoutPaths",
+    (event): IpcResult<string[]> => {
+      assertTrustedIpcSender(event, {
+        requireMainWindow: true,
+        mainWindow
+      });
+      const root = runtimeController?.getActiveRoot();
+      if (!root) return { ok: true, data: [] };
+      return { ok: true, data: closeCoordinator.getDirtyPopoutPaths(canonicalizePath(root)) };
+    }
+  );
 }
 
 function createMainWindow(): BrowserWindow {
@@ -192,6 +300,7 @@ function createMainWindow(): BrowserWindow {
   });
 
   attachExternalLinkHandler(win);
+  attachCloseHandshake(win);
   win.once("ready-to-show", () => {
     win.show();
   });
@@ -231,6 +340,7 @@ function openPopoutWindow(workspaceRoot: string, relPath: string, title?: string
   popoutWindows.set(key, win);
   popoutFileBindings.set(wcId, { workspaceRoot: canonicalRoot, relPath });
   attachExternalLinkHandler(win);
+  attachCloseHandshake(win);
   win.once("ready-to-show", () => {
     win.show();
   });
@@ -331,6 +441,12 @@ app.whenReady().then(() => {
   timeMachineService = new BookTimeMachineService({
     storageDir: join(userDataDir, "time-machine")
   });
+  draftStore = new DraftRecoveryStore({
+    storageDir: join(userDataDir, "draft-recovery")
+  });
+  sessionStore = new WorkspaceSessionStore({
+    sessionPath: join(userDataDir, "workspace-sessions.json")
+  });
 
   assistantService = new AssistantService({
     userDataDir,
@@ -379,27 +495,65 @@ app.whenReady().then(() => {
     getPopoutFileBinding: (senderId) => popoutFileBindings.get(senderId) ?? null,
     getBoundPopoutRoot,
     onEntryRenamed: ({ workspaceRoot, oldRelPath, newRelPath }) => {
-      if (!timeMachineService) return;
       try {
         const mode = detectWorkspaceMode(workspaceRoot);
         const oldParts = oldRelPath.split("/").filter(Boolean);
+        const newParts = newRelPath.split("/").filter(Boolean);
+
         if (mode === "single-book") {
-          if (oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
+          const synced = syncBookBoardLinks(workspaceRoot, [{ from: oldRelPath, to: newRelPath }]);
+          if (synced.changed && synced.board) {
+            broadcastToWindows("board:changed", {
+              bookId: ".",
+              bookRoot: canonicalizePath(workspaceRoot),
+              board: synced.board
+            });
+          }
+          if (timeMachineService && oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
             timeMachineService.migratePathPrefix(workspaceRoot, oldRelPath, newRelPath);
           }
         } else if (oldParts.length === 1) {
-          timeMachineService.migrateBookRoot(
+          const oldBookRoot = canonicalizePath(join(workspaceRoot, oldRelPath));
+          const newBookRoot = canonicalizePath(join(workspaceRoot, newRelPath));
+          for (const [wcId, b] of popoutBoardBindings.entries()) {
+            if (b.bookRoot === oldBookRoot) {
+              popoutBoardBindings.set(wcId, { workspaceRoot: b.workspaceRoot, bookRoot: newBookRoot });
+              const oldKey = `__popout_board__:${oldBookRoot}`;
+              const newKey = `__popout_board__:${newBookRoot}`;
+              const win = popoutWindows.get(oldKey);
+              if (win) {
+                popoutWindows.delete(oldKey);
+                popoutWindows.set(newKey, win);
+                if (!win.isDestroyed()) {
+                  win.setTitle(`${newRelPath} · 故事看板 - ${APP_NAME}`);
+                }
+              }
+            }
+          }
+          timeMachineService?.migrateBookRoot(
             join(workspaceRoot, oldRelPath),
             join(workspaceRoot, newRelPath)
           );
-        } else if (oldParts.length >= 3 && oldParts[1] === MANUSCRIPT_DIR_NAME) {
+        } else if (oldParts.length >= 2 && oldParts[0] === newParts[0]) {
           const bookRoot = join(workspaceRoot, oldParts[0]);
           if (existsSync(bookRoot)) {
-            timeMachineService.migratePathPrefix(bookRoot, oldRelPath, newRelPath);
+            const bookFrom = oldParts.slice(1).join("/");
+            const bookTo = newParts.slice(1).join("/");
+            const synced = syncBookBoardLinks(bookRoot, [{ from: bookFrom, to: bookTo }]);
+            if (synced.changed && synced.board) {
+              broadcastToWindows("board:changed", {
+                bookId: oldParts[0],
+                bookRoot: canonicalizePath(bookRoot),
+                board: synced.board
+              });
+            }
+            if (timeMachineService && oldParts.length >= 3 && oldParts[1] === MANUSCRIPT_DIR_NAME) {
+              timeMachineService.migratePathPrefix(bookRoot, oldRelPath, newRelPath);
+            }
           }
         }
-      } catch {
-        // ignore snapshot migration failure on non-manuscript entries
+      } catch (err) {
+        console.error("[NovelStudio] onEntryRenamed sync failed:", err);
       }
     },
     onEntriesBatchRenamed: ({ workspaceRoot, pairs }) => {
@@ -436,13 +590,42 @@ app.whenReady().then(() => {
         }
       }
 
+      try {
+        draftStore?.migrateRelPaths(canonicalRoot, pairs);
+      } catch {
+        // ignore draft migration failure
+      }
+
       broadcastToWindows("workspace:entriesRenamed", {
         workspaceRoot: canonicalRoot,
         pairs
       });
     },
     onChaptersNormalized: ({ bookRoot, dirRelPath, renamed }) => {
-      if (!timeMachineService || renamed.length === 0) return;
+      if (renamed.length === 0) return;
+
+      const boardPairs: WorkspaceRenamedPair[] = renamed.map((item) => ({
+        from: dirRelPath === "." ? item.from : `${dirRelPath}/${item.from}`,
+        to: dirRelPath === "." ? item.to : `${dirRelPath}/${item.to}`
+      }));
+      try {
+        const synced = syncBookBoardLinks(bookRoot, boardPairs);
+        if (synced.changed && synced.board) {
+          const activeRoot = runtimeController?.getActiveRoot();
+          const canonicalBook = canonicalizePath(bookRoot);
+          const mode = activeRoot ? detectWorkspaceMode(activeRoot) : "single-book";
+          const bookId = mode === "single-book" ? "." : basename(canonicalBook);
+          broadcastToWindows("board:changed", {
+            bookId,
+            bookRoot: canonicalBook,
+            board: synced.board
+          });
+        }
+      } catch {
+        // ignore board link sync failure
+      }
+
+      if (!timeMachineService) return;
       const token = randomUUID();
       const staged: Array<{ tmp: string; to: string }> = [];
       for (let i = 0; i < renamed.length; i++) {
@@ -508,13 +691,27 @@ app.whenReady().then(() => {
     getMainWindow: () => mainWindow
   });
 
+  registerSessionIpcHandlers({
+    draftStore,
+    sessionStore,
+    getWorkspaceRootForSender,
+    getMainWindow: () => mainWindow,
+    getPopoutFileBinding: (senderId) => popoutFileBindings.get(senderId) ?? null
+  });
+
   updaterService = new AppUpdaterService({
     currentVersion: app.getVersion() || APP_VERSION_FALLBACK,
     isPackaged: app.isPackaged,
     onStateChange: (state) => broadcastToWindows("updater:stateChanged", state),
     prepareForInstallQuit: async () => {
-      quitReady = true;
+      const approved = await closeCoordinator.requestAllWindowsApprovalForInstall();
+      if (!approved) return false;
+      closeCoordinator.setQuitReady(true);
       await runAppCleanupOnce();
+      return true;
+    },
+    onInstallQuitFailed: () => {
+      closeCoordinator.setQuitReady(false);
     },
     openExternalUrl: async (url) => {
       await shell.openExternal(url);
@@ -533,12 +730,9 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", (e) => {
-  if (!quitReady) {
+  const allowNow = closeCoordinator.handleBeforeQuit();
+  if (!allowNow) {
     e.preventDefault();
-    quitReady = true;
-    void runAppCleanupOnce().finally(() => {
-      app.quit();
-    });
   }
 });
 

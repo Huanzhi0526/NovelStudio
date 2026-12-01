@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import JSZip from "jszip";
 import { afterEach, describe, expect, it } from "vitest";
-import { exportBook, listExportVolumes } from "../src/main/book/book-exporter";
+import { exportBook, listExportVolumes, previewBookExport } from "../src/main/book/book-exporter";
 import { BookTimeMachineService, normalizeManuscriptRelPath } from "../src/main/book/time-machine";
 
 const tempRoots: string[] = [];
@@ -421,5 +421,136 @@ describe("BookTimeMachineService & BookExporter", () => {
       }
       tm.closeAll();
     }
+  });
+
+  it("supports smart_dedupe, filename_strip_h1, and body_only titleModes without double titles across TXT/DOCX/EPUB and matches previewBookExport", async () => {
+    const dir = makeTempDir();
+    const bookRoot = join(dir, "标题去重测试书");
+    mkdirSync(join(bookRoot, "正文"), { recursive: true });
+    mkdirSync(join(bookRoot, ".novel-studio"), { recursive: true });
+
+    writeFileSync(
+      join(bookRoot, "正文", "01 雾中来信.md"),
+      "---\ntags: [开篇]\n---\n# 第一章 雾港钟声\n\n夜雾漫过码头，灯塔亮起。\n",
+      "utf8"
+    );
+    writeFileSync(
+      join(bookRoot, "正文", "02 无标题章.md"),
+      "第二章没有写一级标题，直接使用文件名作为章名。\n",
+      "utf8"
+    );
+    writeFileSync(
+      join(bookRoot, ".novel-studio", "order.json"),
+      JSON.stringify(
+        {
+          version: 1,
+          updatedAt: new Date().toISOString(),
+          orderByDir: { "正文": ["01 雾中来信.md", "02 无标题章.md"] }
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+
+    // 1. smart_dedupe (default): H1 becomes title and is stripped from body (appears once)
+    const previewSmart = previewBookExport({ bookRoot, titleMode: "smart_dedupe" });
+    expect(previewSmart.chapterCount).toBe(2);
+    expect(previewSmart.chapters.map((c) => c.title)).toEqual(["第一章 雾港钟声", "02 无标题章"]);
+    expect(previewSmart.chapters.map((c) => c.hasLeadingH1)).toEqual([true, false]);
+
+    const smartTxt = join(dir, "smart.txt");
+    const smartRes = await exportBook({
+      bookRoot,
+      bookTitle: "测试书",
+      format: "txt",
+      titleMode: "smart_dedupe",
+      outputPath: smartTxt
+    });
+    expect(smartRes.wordCount).toBe(previewSmart.wordCount);
+    const smartTxtBody = readFileSync(smartTxt, "utf8");
+    expect(smartTxtBody.match(/第一章 雾港钟声/g)?.length).toBe(1);
+    expect(smartTxtBody).not.toContain("01 雾中来信");
+
+    // 2. filename_strip_h1: filename becomes title, leading H1 is stripped from body
+    const previewFile = previewBookExport({ bookRoot, titleMode: "filename_strip_h1" });
+    expect(previewFile.chapters.map((c) => c.title)).toEqual(["01 雾中来信", "02 无标题章"]);
+
+    const fileDocx = join(dir, "file.docx");
+    await exportBook({
+      bookRoot,
+      bookTitle: "测试书",
+      format: "docx",
+      titleMode: "filename_strip_h1",
+      outputPath: fileDocx
+    });
+    const docxXml = await (await JSZip.loadAsync(readFileSync(fileDocx)))
+      .file("word/document.xml")
+      ?.async("string");
+    expect(docxXml).toContain("01 雾中来信");
+    expect(docxXml).not.toContain("第一章 雾港钟声");
+
+    // 3. body_only: no extra outer filename title inserted in body across TXT / DOCX / EPUB
+    const bodyTxt = join(dir, "body.txt");
+    await exportBook({
+      bookRoot,
+      bookTitle: "测试书",
+      format: "txt",
+      titleMode: "body_only",
+      outputPath: bodyTxt
+    });
+    const bodyTxtStr = readFileSync(bodyTxt, "utf8");
+    expect(bodyTxtStr.match(/第一章 雾港钟声/g)?.length).toBe(1);
+    expect(bodyTxtStr).not.toContain("02 无标题章");
+
+    const bodyEpub = join(dir, "body.epub");
+    await exportBook({
+      bookRoot,
+      bookTitle: "测试书",
+      format: "epub",
+      titleMode: "body_only",
+      outputPath: bodyEpub
+    });
+    const epubZip = await JSZip.loadAsync(readFileSync(bodyEpub));
+    const ch1Xhtml = await epubZip.file("OEBPS/chapter-0001.xhtml")?.async("string");
+    const ch2Xhtml = await epubZip.file("OEBPS/chapter-0002.xhtml")?.async("string");
+    // body_only preserves an explicit leading # H1 as a structured heading without adding filename titles
+    expect(ch1Xhtml).toContain("<h2>第一章 雾港钟声</h2>");
+    expect(ch1Xhtml).not.toContain("<p>第一章 雾港钟声</p>");
+    expect(ch2Xhtml).not.toContain("<h2>");
+    expect(ch2Xhtml).toContain("第二章没有写一级标题");
+
+    // 4. Edge cases: 4-space indented `#` is code, not H1; leading HTML comments before `# H1` still detect H1
+    writeFileSync(
+      join(bookRoot, "正文", "03 代码缩进.md"),
+      "    # 这不是一级标题\n\n正文段落。\n",
+      "utf8"
+    );
+    writeFileSync(
+      join(bookRoot, "正文", "04 注释前置.md"),
+      "<!-- 作者注释 -->\n%% 写作备注 %%\n# 第四章 破晓\n\n晨光照亮港湾。\n",
+      "utf8"
+    );
+    writeFileSync(
+      join(bookRoot, ".novel-studio", "order.json"),
+      JSON.stringify(
+        {
+          version: 1,
+          updatedAt: new Date().toISOString(),
+          orderByDir: {
+            "正文": ["01 雾中来信.md", "02 无标题章.md", "03 代码缩进.md", "04 注释前置.md"]
+          }
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+
+    const edgePreview = previewBookExport({ bookRoot, titleMode: "smart_dedupe" });
+    expect(edgePreview.chapters[2].title).toBe("03 代码缩进");
+    expect(edgePreview.chapters[2].hasLeadingH1).toBe(false);
+    expect(edgePreview.chapters[3].title).toBe("第四章 破晓");
+    expect(edgePreview.chapters[3].hasLeadingH1).toBe(true);
   });
 });

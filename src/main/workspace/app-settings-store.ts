@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, resolve } from "node:path";
 import type {
   AppSettings,
+  BookExportTitleMode,
   ExpansionGlobalPreferences,
   HarnessId,
   ProviderCustomConfig,
@@ -53,8 +54,14 @@ function createDefaultSettings(): AppSettings {
     providerConfigs: {},
     activeHarnessId: "auto",
     webSearchEnabled: true,
-    autoCheckUpdates: true
+    autoCheckUpdates: true,
+    autoSaveEnabled: false,
+    exportTitleMode: "smart_dedupe"
   };
+}
+
+function isValidExportTitleMode(mode: unknown): mode is BookExportTitleMode {
+  return mode === "smart_dedupe" || mode === "filename_strip_h1" || mode === "body_only";
 }
 
 function isValidTheme(theme: unknown): theme is ThemeMode {
@@ -219,6 +226,11 @@ export class AppSettingsStore {
           typeof parsed.webSearchEnabled === "boolean" ? parsed.webSearchEnabled : true,
         autoCheckUpdates:
           typeof parsed.autoCheckUpdates === "boolean" ? parsed.autoCheckUpdates : true,
+        autoSaveEnabled:
+          typeof parsed.autoSaveEnabled === "boolean" ? parsed.autoSaveEnabled : false,
+        exportTitleMode: isValidExportTitleMode(parsed.exportTitleMode)
+          ? parsed.exportTitleMode
+          : "smart_dedupe",
         ...(expansionPrefs ? { expansionPrefs } : {}),
         ...(typeof parsed.externalReferenceDbPath === "string" && parsed.externalReferenceDbPath.trim()
           ? { externalReferenceDbPath: parsed.externalReferenceDbPath.trim() }
@@ -250,6 +262,11 @@ export class AppSettingsStore {
         typeof next.webSearchEnabled === "boolean" ? next.webSearchEnabled : true,
       autoCheckUpdates:
         typeof next.autoCheckUpdates === "boolean" ? next.autoCheckUpdates : true,
+      autoSaveEnabled:
+        typeof next.autoSaveEnabled === "boolean" ? next.autoSaveEnabled : false,
+      exportTitleMode: isValidExportTitleMode(next.exportTitleMode)
+        ? next.exportTitleMode
+        : "smart_dedupe",
       ...(expansionPrefs ? { expansionPrefs } : {}),
       ...(typeof next.externalReferenceDbPath === "string" && next.externalReferenceDbPath.trim()
         ? { externalReferenceDbPath: next.externalReferenceDbPath.trim() }

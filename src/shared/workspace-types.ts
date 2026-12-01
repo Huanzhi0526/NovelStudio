@@ -4,6 +4,7 @@ import type {
   ProviderCustomConfig,
   ProviderPresetId
 } from "./agent-types";
+import type { BookExportTitleMode } from "./m5-types";
 import type { BookContextInfo, ThemeMode, WorkspaceMode } from "./types";
 
 export interface FileTreeNode {
@@ -59,8 +60,47 @@ export interface AppSettings {
   activeHarnessId: HarnessId;
   webSearchEnabled: boolean;
   autoCheckUpdates?: boolean;
+  autoSaveEnabled?: boolean;
+  exportTitleMode?: BookExportTitleMode;
   expansionPrefs?: ExpansionGlobalPreferences;
   externalReferenceDbPath?: string | null;
+}
+
+export interface DraftRecoveryEntry {
+  workspaceRoot: string;
+  relPath: string;
+  baseContentHash?: string;
+  content: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceViewState {
+  anchor: number;
+  head: number;
+  scrollTop: number;
+}
+
+export interface WorkspaceSessionState {
+  workspaceRoot: string;
+  activeBookId: string | null;
+  openRelPaths: string[];
+  activeRelPath: string | null;
+  viewStates: Record<string, WorkspaceViewState>;
+  updatedAt: string;
+}
+
+export interface WindowCloseCheckPayload {
+  requestId: string;
+  reason: "close" | "quit";
+}
+
+export interface WorkspaceTemplateItem {
+  id: string;
+  name: string;
+  source: "builtin" | "workspace" | "book";
+  category?: "chapter" | "character" | "setting" | "outline" | "canvas" | "all";
+  content: string;
+  relPath?: string;
 }
 
 export interface ReadWorkspaceFileResult {

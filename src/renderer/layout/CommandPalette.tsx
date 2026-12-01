@@ -38,17 +38,40 @@ export function CommandPalette() {
 
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (!open) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousFocusRef.current = previouslyFocused;
+
     setQuery("");
     setSelectedIdx(0);
-    const timer = setTimeout(() => {
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    const rafId = requestAnimationFrame(() => {
       inputRef.current?.focus();
-    }, 15);
-    return () => clearTimeout(timer);
+    });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (dialog.open) {
+        dialog.close();
+      }
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        requestAnimationFrame(() => prev.focus());
+      }
+    };
   }, [open]);
 
   const allItems = useMemo<PaletteItem[]>(() => {
@@ -156,6 +179,7 @@ export function CommandPalette() {
       executeItem(filtered[selectedIdx]);
     } else if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       setCommandPaletteOpen(false);
     }
   };
@@ -164,13 +188,17 @@ export function CommandPalette() {
   const activeOptionId = activeItem ? `ns-palette-opt-${activeItem.id}` : undefined;
 
   return (
-    <div
-      className="ns-palette-backdrop"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
+      className="ns-palette-dialog"
       aria-label="全局命令与文件跳转"
+      onCancel={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setCommandPaletteOpen(false);
+      }}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) setCommandPaletteOpen(false);
+        if (e.target === dialogRef.current) setCommandPaletteOpen(false);
       }}
     >
       <div className="ns-palette-card">
@@ -238,6 +266,6 @@ export function CommandPalette() {
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

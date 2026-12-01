@@ -1,6 +1,6 @@
 import { Eye, EyeOff, FileText, Plus, Spline, Trash2, X } from "lucide-react";
 import type { CurvePoint, CurveSeries } from "../../shared/types";
-import type { BookMdChoice } from "./board-utils";
+import { isBrokenBoardLink, type BookMdChoice } from "./board-utils";
 import { CommitInput } from "./CommitInput";
 
 export interface CurveToolbarProps {
@@ -204,6 +204,9 @@ export function CurvePointInspector({
           }
         >
           <option value="">（不绑定文件）</option>
+          {point.linkedRelPath && isBrokenBoardLink(point.linkedRelPath, mdChoices) && (
+            <option value={point.linkedRelPath}>[链接已失效] {point.linkedRelPath}</option>
+          )}
           {mdChoices.map((ch) => (
             <option key={ch.bookRelPath} value={ch.bookRelPath}>
               {ch.label}

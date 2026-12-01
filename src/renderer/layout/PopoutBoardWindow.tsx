@@ -41,7 +41,7 @@ export function PopoutBoardWindow({
   }, [theme]);
 
   useEffect(() => {
-    void init().then(() => {
+    void init({ restoreSession: false }).then(() => {
       if (initialBookId) {
         setActiveBook(initialBookId);
       }
@@ -56,11 +56,22 @@ export function PopoutBoardWindow({
     const unsubWs = api.onWorkspaceChanged(() => {
       void refreshWorkspace();
     });
+    const unsubRenamed = api.onEntriesRenamed((ev) => {
+      const curBookId = useWorkspaceStore.getState().activeBookId;
+      if (!curBookId) return;
+      for (const pair of ev.pairs) {
+        if (pair.from === curBookId) {
+          setActiveBook(pair.to);
+          break;
+        }
+      }
+    });
 
     return () => {
       unsubBoard();
       unsubTheme();
       unsubWs();
+      unsubRenamed();
     };
   }, [init, initBoardSubscription, initialBookId, setActiveBook, applyThemeLocal, refreshWorkspace]);
 

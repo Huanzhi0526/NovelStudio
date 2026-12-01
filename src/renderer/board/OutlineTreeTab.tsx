@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Download,
   FileText,
   Folder,
   GitBranch,
+  Link2,
   Pencil,
   Plus,
   RefreshCw,
@@ -24,6 +26,7 @@ import {
   collectBookMdChoices,
   createBoardItemId,
   isBoardLinkActiveFile,
+  isBrokenBoardLink,
   openBoardLinkedFile
 } from "./board-utils";
 import { CommitInput } from "./CommitInput";
@@ -53,6 +56,7 @@ export function OutlineTreeTab({
 
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [rebindingNodeId, setRebindingNodeId] = useState<string | null>(null);
 
   const mode = board.outlineTree.mode;
   const mdChoices = useMemo(
@@ -232,6 +236,7 @@ export function OutlineTreeTab({
       const subChildren = customChildrenByParent.get(item.id) ?? [];
       const isCollapsed = Boolean(collapsedIds[item.id]);
       const isActive = isBoardLinkActiveFile(activeRelPath, activeBook, snapshot.mode, item.linkedRelPath);
+      const isBroken = isBrokenBoardLink(item.linkedRelPath, mdChoices);
 
       return (
         <div key={item.id}>
@@ -251,8 +256,10 @@ export function OutlineTreeTab({
             <span
               className="ns-outline-title is-clickable"
               onClick={() => {
-                if (item.linkedRelPath) {
+                if (item.linkedRelPath && !isBroken) {
                   void openBoardLinkedFile(activeBook, snapshot.mode, item.linkedRelPath, isPopout);
+                } else if (isBroken) {
+                  setRebindingNodeId(item.id);
                 } else {
                   setEditingNodeId(item.id);
                 }
@@ -262,14 +269,59 @@ export function OutlineTreeTab({
             </span>
             {item.synopsis && <span className="ns-outline-synopsis">{item.synopsis}</span>}
             {item.linkedRelPath && (
-              <button
-                type="button"
-                className="ns-story-file-pill"
-                onClick={() => void openBoardLinkedFile(activeBook, snapshot.mode, item.linkedRelPath!, isPopout)}
-              >
-                <FileText size={11} />
-                <span>{item.linkedRelPath}</span>
-              </button>
+              isBroken ? (
+                rebindingNodeId === item.id ? (
+                  <select
+                    autoFocus
+                    className="ns-select-compact ns-broken-rebind-select"
+                    value=""
+                    onClick={(e) => e.stopPropagation()}
+                    onBlur={() => setRebindingNodeId(null)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setRebindingNodeId(null);
+                      if (val === "__unbind__") {
+                        updateCustomNode({ ...item, linkedRelPath: undefined });
+                      } else if (val) {
+                        updateCustomNode({ ...item, linkedRelPath: val });
+                      }
+                    }}
+                  >
+                    <option value="" disabled>
+                      选择现有 .md 文件重新绑定…
+                    </option>
+                    {mdChoices.map((ch) => (
+                      <option key={ch.bookRelPath} value={ch.bookRelPath}>
+                        {ch.label}
+                      </option>
+                    ))}
+                    <option value="__unbind__">（解除失效绑定）</option>
+                  </select>
+                ) : (
+                  <button
+                    type="button"
+                    className="ns-story-file-pill is-broken"
+                    title={`原文件不存在：${item.linkedRelPath}，点击重新绑定`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRebindingNodeId(item.id);
+                    }}
+                  >
+                    <AlertTriangle size={11} />
+                    <span>链接已失效 · 重新绑定</span>
+                    <Link2 size={10} />
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="ns-story-file-pill"
+                  onClick={() => void openBoardLinkedFile(activeBook, snapshot.mode, item.linkedRelPath!, isPopout)}
+                >
+                  <FileText size={11} />
+                  <span>{item.linkedRelPath}</span>
+                </button>
+              )
             )}
             <div className="ns-outline-row-actions">
               <button type="button" className="ns-icon-btn ns-card-mini-btn" title="新增子节点" onClick={() => addCustomNode(item.id)}>
@@ -404,6 +456,9 @@ export function OutlineTreeTab({
               }
             >
               <option value="">（不绑定文件）</option>
+              {editingNode.linkedRelPath && isBrokenBoardLink(editingNode.linkedRelPath, mdChoices) && (
+                <option value={editingNode.linkedRelPath}>[链接已失效] {editingNode.linkedRelPath}</option>
+              )}
               {mdChoices.map((ch) => (
                 <option key={ch.bookRelPath} value={ch.bookRelPath}>
                   {ch.label}
