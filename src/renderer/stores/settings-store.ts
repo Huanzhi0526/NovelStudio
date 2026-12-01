@@ -10,7 +10,7 @@ import type {
   SkillsOverviewState
 } from "../../shared/types";
 
-export type SettingsTabId = "providers" | "harnesses" | "skills" | "editor" | "reference";
+export type SettingsTabId = "providers" | "harnesses" | "skills" | "editor" | "reference" | "about";
 
 export interface SettingsStoreState {
   modalOpen: boolean;
@@ -34,6 +34,7 @@ export interface SettingsStoreState {
   refreshHarnesses(): Promise<void>;
   setActiveHarness(harnessId: HarnessId): Promise<void>;
   setWebSearchEnabled(enabled: boolean): Promise<void>;
+  setAutoCheckUpdates(enabled: boolean): Promise<void>;
   loadSkills(bookKey?: string): Promise<void>;
   importSkillFolder(bookKey?: string): Promise<void>;
   importSkillZip(bookKey?: string): Promise<void>;
@@ -173,6 +174,13 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     const api = window.novelApi;
     if (!api) return;
     const res = await api.settings.updateApp({ webSearchEnabled: enabled });
+    if (res.ok) set({ appSettings: res.data });
+  },
+
+  setAutoCheckUpdates: async (enabled) => {
+    const api = window.novelApi;
+    if (!api) return;
+    const res = await api.settings.updateApp({ autoCheckUpdates: enabled });
     if (res.ok) set({ appSettings: res.data });
   },
 

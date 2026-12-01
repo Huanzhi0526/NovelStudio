@@ -82,10 +82,16 @@ npm run generate:icon
 npm run package:dir
 
 # 打包各平台安装包（产物输出至 release/）
-npm run package:linux   # AppImage + deb
-npm run package:win     # Windows x64 NSIS 安装包
+npm run package:linux   # AppImage + deb（含 latest-linux.yml 更新清单）
+npm run package:win     # Windows x64 NSIS 安装包（含 latest.yml 更新清单）
 npm run package:mac     # macOS arm64 / x64 DMG 镜像
 ```
+
+### 应用内自动更新与发版流程
+- **软件内更新**：内置基于 `electron-updater`（MIT）的应用内更新能力，支持启动静默检查、设置中心「关于与更新」一键检查与进度下载、重启安装前自动保存未保存草稿。
+  - **Windows（NSIS 安装包）与 Linux（AppImage）**：直接从 GitHub Releases 读取 `latest.yml` / `latest-linux.yml`，在应用内下载并通过 SHA-512 校验后一键重启升级。
+  - **macOS（无签名开源 DMG）与 Linux `.deb`**：应用内检测新版本并展示更新日志，一键打开对应 GitHub Release 下载页覆盖安装（保留全部本地书库与配置）。
+- **触发新版发布**：更新 `package.json` 中的 `version` 并推送 `vX.Y.Z` 标签（如 `git tag -a v0.1.0 -m "Release v0.1.0" && git push origin v0.1.0`），GitHub Actions 会自动构建三端安装包、生成更新清单并发布至 GitHub Releases。
 
 ---
 

@@ -22,22 +22,27 @@ jobs:
             arch: x64
             builder_cmd: npx electron-builder --linux --x64 --publish never
             smoke_cmd: ./resources/bin/opencode --version
+            update_manifest: release/latest-linux.yml
             artifact_paths: |
               release/*.AppImage
               release/*.deb
+              release/latest-linux.yml
           - os: windows-latest
             platform: win32
             arch: x64
             builder_cmd: npx electron-builder --win --x64 --publish never
             smoke_cmd: ./resources/bin/opencode.exe --version
+            update_manifest: release/latest.yml
             artifact_paths: |
               release/*.exe
               release/*.blockmap
+              release/latest.yml
           - os: macos-latest
             platform: darwin
             arch: arm64
             builder_cmd: npx electron-builder --mac --arm64 --publish never
             smoke_cmd: ./resources/bin/opencode --version
+            update_manifest: ""
             artifact_paths: |
               release/*.dmg
               release/*.blockmap
@@ -46,6 +51,7 @@ jobs:
             arch: x64
             builder_cmd: npx electron-builder --mac --x64 --publish never
             smoke_cmd: ./resources/bin/opencode --version
+            update_manifest: ""
             artifact_paths: |
               release/*.dmg
               release/*.blockmap
@@ -84,6 +90,13 @@ jobs:
 
       - name: Package installer
         run: ${{ matrix.builder_cmd }}
+
+      - name: Verify update manifest
+        if: matrix.update_manifest != ''
+        shell: bash
+        run: |
+          test -s "${{ matrix.update_manifest }}"
+          cat "${{ matrix.update_manifest }}"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

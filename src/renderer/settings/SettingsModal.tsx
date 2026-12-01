@@ -1,6 +1,8 @@
-import { AlertCircle, Cpu, KeyRound, Library, Puzzle, SlidersHorizontal, X } from "lucide-react";
+import { AlertCircle, Cpu, KeyRound, Library, Puzzle, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { ModalShell } from "../layout/ModalShell";
 import { useSettingsStore, type SettingsTabId } from "../stores/settings-store";
+import { useUpdaterStore } from "../stores/updater-store";
+import { AboutUpdateTab } from "./AboutUpdateTab";
 import { EditorExpansionTab } from "./EditorExpansionTab";
 import { HarnessSettingsTab } from "./HarnessSettingsTab";
 import { ProviderWizardTab } from "./ProviderWizardTab";
@@ -12,7 +14,8 @@ const TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: typeof KeyRo
   { id: "harnesses", label: "AI 引擎", icon: Cpu },
   { id: "skills", label: "技能包", icon: Puzzle },
   { id: "editor", label: "编辑器", icon: SlidersHorizontal },
-  { id: "reference", label: "参考书架", icon: Library }
+  { id: "reference", label: "参考书架", icon: Library },
+  { id: "about", label: "关于与更新", icon: RefreshCw }
 ];
 
 export function SettingsModal() {
@@ -22,6 +25,8 @@ export function SettingsModal() {
   const closeModal = useSettingsStore((s) => s.closeModal);
   const setActiveTab = useSettingsStore((s) => s.setActiveTab);
   const clearError = useSettingsStore((s) => s.clearError);
+  const updateStatus = useUpdaterStore((s) => s.state?.status);
+  const hasPendingUpdate = updateStatus === "available" || updateStatus === "downloaded";
 
   return (
     <ModalShell
@@ -47,6 +52,9 @@ export function SettingsModal() {
             >
               <Icon size={13} />
               <span>{t.label}</span>
+              {t.id === "about" && hasPendingUpdate && (
+                <span className="ns-update-dot" aria-label="有可用更新" />
+              )}
             </button>
           );
         })}
@@ -68,6 +76,7 @@ export function SettingsModal() {
         {activeTab === "skills" && <SkillsManagerTab />}
         {activeTab === "editor" && <EditorExpansionTab />}
         {activeTab === "reference" && <ReferenceShelfTab />}
+        {activeTab === "about" && <AboutUpdateTab />}
       </div>
     </ModalShell>
   );

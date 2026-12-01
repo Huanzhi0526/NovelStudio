@@ -298,3 +298,10 @@ export type {
   TimeMachineSnapshotMeta,
   TimeMachineTrigger
 } from "./m5-types";
+
+export type {
+  UpdateDownloadProgress,
+  UpdateStateSnapshot,
+  UpdateStatus,
+  UpdateSupportMode
+} from "./updater-types";

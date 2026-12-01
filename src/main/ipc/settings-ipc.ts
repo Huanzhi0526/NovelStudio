@@ -69,6 +69,9 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
           if (patch.providerConfigs !== undefined) safePatch.providerConfigs = patch.providerConfigs;
           if (patch.activeHarnessId !== undefined) safePatch.activeHarnessId = patch.activeHarnessId;
           if (patch.webSearchEnabled !== undefined) safePatch.webSearchEnabled = patch.webSearchEnabled;
+          if (typeof patch.autoCheckUpdates === "boolean") {
+            safePatch.autoCheckUpdates = patch.autoCheckUpdates;
+          }
           if (patch.expansionPrefs !== undefined) safePatch.expansionPrefs = patch.expansionPrefs;
         }
         return deps.settingsStore.update(safePatch);

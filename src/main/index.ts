@@ -16,12 +16,14 @@ import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
 import { assertTrustedIpcSender } from "./ipc/ipc-guard";
 import { registerM5IpcHandlers } from "./ipc/m5-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
+import { registerUpdaterIpcHandlers } from "./ipc/updater-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
 import { DirectExpansionEngine } from "./llm/direct-expansion";
 import { registerExpansionEngine } from "./llm/expansion-contract";
 import { ProviderManager } from "./llm/provider-presets";
 import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
+import { AppUpdaterService } from "./updater/app-updater";
 import { AppSettingsStore } from "./workspace/app-settings-store";
 
 let mainWindow: BrowserWindow | null = null;
@@ -32,7 +34,26 @@ let runtimeController: WorkspaceRuntimeController | null = null;
 let assistantService: AssistantService | null = null;
 let shelfStore: ReferenceShelfStore | null = null;
 let timeMachineService: BookTimeMachineService | null = null;
+let updaterService: AppUpdaterService | null = null;
+let cleanupPromise: Promise<void> | null = null;
 let quitReady = false;
+
+function runAppCleanupOnce(): Promise<void> {
+  if (!cleanupPromise) {
+    const cleanupAll = async () => {
+      updaterService?.dispose();
+      await Promise.allSettled([
+        assistantService?.dispose(),
+        runtimeController?.dispose()
+      ]);
+      shelfStore?.close();
+      timeMachineService?.closeAll();
+    };
+    const delay = (ms: number) => new Promise<void>((resolveDelay) => setTimeout(resolveDelay, ms));
+    cleanupPromise = Promise.race([cleanupAll(), delay(3000)]);
+  }
+  return cleanupPromise;
+}
 
 function canonicalizePath(targetPath: string): string {
   try {
@@ -487,6 +508,21 @@ app.whenReady().then(() => {
     getMainWindow: () => mainWindow
   });
 
+  updaterService = new AppUpdaterService({
+    currentVersion: app.getVersion() || APP_VERSION_FALLBACK,
+    isPackaged: app.isPackaged,
+    onStateChange: (state) => broadcastToWindows("updater:stateChanged", state),
+    prepareForInstallQuit: async () => {
+      quitReady = true;
+      await runAppCleanupOnce();
+    },
+    openExternalUrl: async (url) => {
+      await shell.openExternal(url);
+    }
+  });
+  registerUpdaterIpcHandlers(updaterService);
+  updaterService.scheduleStartupCheck(initialSettings.autoCheckUpdates !== false);
+
   mainWindow = createMainWindow();
 
   app.on("activate", () => {
@@ -500,16 +536,7 @@ app.on("before-quit", (e) => {
   if (!quitReady) {
     e.preventDefault();
     quitReady = true;
-    const cleanupAll = async () => {
-      await Promise.allSettled([
-        assistantService?.dispose(),
-        runtimeController?.dispose()
-      ]);
-      shelfStore?.close();
-      timeMachineService?.closeAll();
-    };
-    const delay = (ms: number) => new Promise<void>((resolveDelay) => setTimeout(resolveDelay, ms));
-    void Promise.race([cleanupAll(), delay(3000)]).finally(() => {
+    void runAppCleanupOnce().finally(() => {
       app.quit();
     });
   }

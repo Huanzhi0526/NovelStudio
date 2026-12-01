@@ -52,7 +52,8 @@ function createDefaultSettings(): AppSettings {
     activeProviderId: "deepseek",
     providerConfigs: {},
     activeHarnessId: "auto",
-    webSearchEnabled: true
+    webSearchEnabled: true,
+    autoCheckUpdates: true
   };
 }
 
@@ -216,6 +217,8 @@ export class AppSettingsStore {
           : "auto",
         webSearchEnabled:
           typeof parsed.webSearchEnabled === "boolean" ? parsed.webSearchEnabled : true,
+        autoCheckUpdates:
+          typeof parsed.autoCheckUpdates === "boolean" ? parsed.autoCheckUpdates : true,
         ...(expansionPrefs ? { expansionPrefs } : {}),
         ...(typeof parsed.externalReferenceDbPath === "string" && parsed.externalReferenceDbPath.trim()
           ? { externalReferenceDbPath: parsed.externalReferenceDbPath.trim() }
@@ -245,6 +248,8 @@ export class AppSettingsStore {
       activeHarnessId: isValidHarnessId(next.activeHarnessId) ? next.activeHarnessId : "auto",
       webSearchEnabled:
         typeof next.webSearchEnabled === "boolean" ? next.webSearchEnabled : true,
+      autoCheckUpdates:
+        typeof next.autoCheckUpdates === "boolean" ? next.autoCheckUpdates : true,
       ...(expansionPrefs ? { expansionPrefs } : {}),
       ...(typeof next.externalReferenceDbPath === "string" && next.externalReferenceDbPath.trim()
         ? { externalReferenceDbPath: next.externalReferenceDbPath.trim() }

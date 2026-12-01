@@ -120,6 +120,10 @@ describe("repo-hygiene", () => {
     expect(builderYml).toContain("appId: com.novelstudio.app");
     expect(builderYml).toContain("from: resources/bin");
     expect(builderYml).toContain("to: bin");
+    expect(builderYml).toContain("provider: github");
+    expect(builderYml).toContain("owner: Huanzhi0526");
+    expect(builderYml).toContain("repo: NovelStudio");
+    expect(builderYml).toContain("verifyUpdateCodeSignature: false");
 
     const ciYml = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     expect(ciYml).toContain("ubuntu-latest");
@@ -129,6 +133,8 @@ describe("repo-hygiene", () => {
     const releaseYml = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
     expect(releaseYml).toContain("softprops/action-gh-release@v2");
     expect(releaseYml).toContain("fetch-opencode.mjs");
+    expect(releaseYml).toContain("release/latest.yml");
+    expect(releaseYml).toContain("release/latest-linux.yml");
 
     const iconSvg = readFileSync(join(ROOT, "build/icon.svg"), "utf8");
     expect(iconSvg).toContain("<svg");

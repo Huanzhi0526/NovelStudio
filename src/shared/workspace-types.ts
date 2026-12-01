@@ -58,6 +58,7 @@ export interface AppSettings {
   providerConfigs: Partial<Record<ProviderPresetId, ProviderCustomConfig>>;
   activeHarnessId: HarnessId;
   webSearchEnabled: boolean;
+  autoCheckUpdates?: boolean;
   expansionPrefs?: ExpansionGlobalPreferences;
   externalReferenceDbPath?: string | null;
 }

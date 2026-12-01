@@ -35,12 +35,13 @@ novel-studio-app/
 │   ├── main/
 │   │   ├── agent/           # ACP 客户端、HarnessRegistry、16 工具 HTTP MCP Server、Checkpoint、SkillsManager
 │   │   ├── book/            # 沙盒 FS、单书索引、码字统计、关系图谱、大纲扫描、时光机、顺序感知导出器
-│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/board/settings/assistant/m5）
+│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/board/settings/assistant/m5/updater）
 │   │   ├── llm/             # 十大平台预设、OpenAI/Anthropic SSE 解析、DirectExpansionEngine
 │   │   ├── reference/       # 基于 node:sqlite FTS5 的繁简归一化参考书架与外部只读 DB 挂载
+│   │   ├── updater/         # 基于 electron-updater 与 GitHub Releases 的跨平台应用内自动更新服务
 │   │   ├── workspace/       # 双模式书库管理、跨文件搜索、chokidar 监听与全局设置持久化
 │   │   ├── secret-vault.ts  # safeStorage / AES-256-GCM 跨平台加密密钥库
-│   │   └── index.ts         # Electron 主进程入口、窗口管理与外链拦截
+│   │   └── index.ts         # Electron 主进程入口、窗口管理、统一退出清理与外链拦截
 │   ├── preload/             # contextIsolation + sandbox: true 的安全 IPC 桥（window.novelApi + webUtils）
 │   └── renderer/
 │       ├── assistant/       # 右侧创作助手（/、@、Alt+L 胶囊、工具轨迹、charDiff 审阅、证据阅读弹窗）
@@ -48,10 +49,10 @@ novel-studio-app/
 │       ├── canvas-graph/    # JSON Canvas 1.0 .canvas 白板与 force-graph 人物设定关系图谱
 │       ├── editor/          # CodeMirror 6 Live Preview 编辑器、8 大扩展、Alt+E 原位扩写与时光机抽屉
 │       ├── layout/          # Dockview 四区外壳、react-arborist 拖拽树、命令面板、独立副窗口
-│       ├── settings/        # 设置中心（十大平台向导、Harness 探测、Skills 管理、参考书架）与导出弹窗
-│       ├── stores/          # Zustand 状态仓库（workspace/board/assistant/settings/editor-prefs/draft）
+│       ├── settings/        # 设置中心（十大平台向导、Harness 探测、Skills 管理、参考书架、关于与更新）与导出弹窗
+│       ├── stores/          # Zustand 状态仓库（workspace/board/assistant/settings/editor-prefs/draft/updater）
 │       └── styles/          # 温润纸墨 / 深夜墨韵 / 护眼微黄三套 Design Tokens 与模块样式
-└── tests/                   # 20 套 Vitest 自动化测试（os.tmpdir() 隔离 + 全仓卫生门禁）
+└── tests/                   # 21 套 Vitest 自动化测试（os.tmpdir() 隔离 + 全仓卫生门禁）
 ```
 
 ## 4. 常用开发与验证命令

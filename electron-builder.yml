@@ -2,6 +2,12 @@ appId: com.novelstudio.app
 productName: Novel Studio
 asar: true
 
+publish:
+  provider: github
+  owner: Huanzhi0526
+  repo: NovelStudio
+  releaseType: release
+
 directories:
   buildResources: build
   output: release
@@ -30,7 +36,7 @@ linux:
       Name: "Novel Studio"
       Comment: "Local-first Markdown novel creation desktop studio"
       Categories: "Office;TextEditor;"
-  artifactName: "${productName}-${version}-linux-${arch}.${ext}"
+  artifactName: "Novel-Studio-${version}-linux-${arch}.${ext}"
 
 win:
   target:
@@ -38,12 +44,14 @@ win:
       arch:
         - x64
   icon: build/icon.png
-  artifactName: "${productName}-${version}-win-${arch}.${ext}"
+  verifyUpdateCodeSignature: false
+  artifactName: "Novel-Studio-${version}-win-${arch}.${ext}"
 
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
+  deleteAppDataOnUninstall: false
 
 mac:
   target:
@@ -53,4 +61,4 @@ mac:
         - x64
   icon: build/icon.png
   category: public.app-category.productivity
-  artifactName: "${productName}-${version}-mac-${arch}.${ext}"
+  artifactName: "Novel-Studio-${version}-mac-${arch}.${ext}"

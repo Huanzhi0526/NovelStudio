@@ -271,6 +271,14 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       icon: Library,
       run: () => deps.openSettingsModal("reference")
     },
+    {
+      id: "act:check-updates",
+      kind: "action",
+      title: "检查软件更新与关于信息",
+      subtitle: "检查 GitHub Releases 新版本并在软件内下载安装",
+      icon: Download,
+      run: () => deps.openSettingsModal("about")
+    },
     ...(deps.snapshot && deps.snapshot.books.length > 0
       ? [
           {

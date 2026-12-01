@@ -46,6 +46,7 @@ import type {
   TimeMachineSnapshotDetail,
   TimeMachineSnapshotMeta,
   TimeMachineTrigger,
+  UpdateStateSnapshot,
   WorkspaceChangeEvent,
   WorkspaceEntriesRenamedEvent,
   WorkspaceRenamedPair,
@@ -291,6 +292,13 @@ export interface NovelBridgeApi {
     }): Promise<IpcResult<{ windowId: number }>>;
     focusMainAndOpenFile(relPath: string, workspaceRoot?: string): Promise<IpcResult<{ ok: boolean }>>;
   };
+  updater: {
+    getState(): Promise<IpcResult<UpdateStateSnapshot>>;
+    check(options?: { silent?: boolean }): Promise<IpcResult<UpdateStateSnapshot>>;
+    download(): Promise<IpcResult<UpdateStateSnapshot>>;
+    install(): Promise<IpcResult<{ started: boolean }>>;
+    openReleasePage(): Promise<IpcResult<{ url: string }>>;
+  };
   onWorkspaceChanged(listener: (events: WorkspaceChangeEvent[]) => void): () => void;
   onEntriesRenamed(listener: (event: WorkspaceEntriesRenamedEvent) => void): () => void;
   onThemeChanged(listener: (theme: ThemeMode) => void): () => void;
@@ -298,6 +306,7 @@ export interface NovelBridgeApi {
   onExpansionChunk(listener: (event: ExpansionStreamEvent) => void): () => void;
   onBoardChanged(listener: (event: BoardChangedEvent) => void): () => void;
   onOpenFileInMain(listener: (relPath: string) => void): () => void;
+  onUpdateStateChanged(listener: (state: UpdateStateSnapshot) => void): () => void;
 }
 
 const novelApi: NovelBridgeApi = {
@@ -417,6 +426,13 @@ const novelApi: NovelBridgeApi = {
         workspaceRoot ? { relPath, workspaceRoot } : relPath
       )
   },
+  updater: {
+    getState: () => ipcRenderer.invoke("updater:getState"),
+    check: (options) => ipcRenderer.invoke("updater:check", options),
+    download: () => ipcRenderer.invoke("updater:download"),
+    install: () => ipcRenderer.invoke("updater:install"),
+    openReleasePage: () => ipcRenderer.invoke("updater:openReleasePage")
+  },
   onWorkspaceChanged: (listener) => {
     const handler = (_event: IpcRendererEvent, events: WorkspaceChangeEvent[]) => {
       listener(events);
@@ -478,6 +494,15 @@ const novelApi: NovelBridgeApi = {
     ipcRenderer.on("workspace:openFileInMain", handler);
     return () => {
       ipcRenderer.removeListener("workspace:openFileInMain", handler);
+    };
+  },
+  onUpdateStateChanged: (listener) => {
+    const handler = (_event: IpcRendererEvent, state: UpdateStateSnapshot) => {
+      listener(state);
+    };
+    ipcRenderer.on("updater:stateChanged", handler);
+    return () => {
+      ipcRenderer.removeListener("updater:stateChanged", handler);
     };
   }
 };

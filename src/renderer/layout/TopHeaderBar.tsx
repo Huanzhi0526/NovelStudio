@@ -15,14 +15,17 @@ import {
   PanelRight,
   Pin,
   PinOff,
+  RotateCw,
   Settings,
   Share2,
+  Sparkles,
   Sun
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
 import { formatShortcut } from "../../shared/shortcut-label";
 import type { ThemeMode } from "../../shared/types";
 import { useSettingsStore } from "../stores/settings-store";
+import { useUpdaterStore } from "../stores/updater-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openEntityGraphTab } from "./dockview-bridge";
 
@@ -53,6 +56,7 @@ export function TopHeaderBar() {
   const toggleFocusMode = useWorkspaceStore((s) => s.toggleFocusMode);
   const setExportModalOpen = useWorkspaceStore((s) => s.setExportModalOpen);
   const openSettingsModal = useSettingsStore((s) => s.openModal);
+  const updateState = useUpdaterStore((s) => s.state);
 
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
@@ -265,6 +269,35 @@ export function TopHeaderBar() {
           >
             {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
+          {(updateState?.status === "available" ||
+            updateState?.status === "downloading" ||
+            updateState?.status === "downloaded") && (
+            <button
+              type="button"
+              className={`ns-update-pill ${updateState.status === "downloaded" ? "is-ready" : ""}`}
+              onClick={() => void openSettingsModal("about")}
+              title={
+                updateState.status === "downloaded"
+                  ? `新版本 v${updateState.availableVersion ?? ""} 已就绪，点击保存并重启安装`
+                  : updateState.status === "downloading"
+                    ? `正在下载新版本（${Math.round(updateState.downloadProgress?.percent ?? 0)}%）`
+                    : `发现新版本 v${updateState.availableVersion ?? ""}，点击查看并更新`
+              }
+            >
+              {updateState.status === "downloaded" ? (
+                <RotateCw size={12} />
+              ) : (
+                <Sparkles size={12} />
+              )}
+              <span>
+                {updateState.status === "downloaded"
+                  ? `重启更新 v${updateState.availableVersion ?? ""}`
+                  : updateState.status === "downloading"
+                    ? `更新 ${Math.round(updateState.downloadProgress?.percent ?? 0)}%`
+                    : `新版 v${updateState.availableVersion ?? ""}`}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="ns-icon-btn"

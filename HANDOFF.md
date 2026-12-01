@@ -3,8 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0 ~ Milestone 6 全量开发、**Claude Opus 5.5 前端视觉与交互体验审阅**优化落地，以及 **Codex GPT 6.2 Sol 三轮全项目验收**全部问题（Round 1 16 项 + Round 2 12 项 + Round 3 终审 2 项阻断与 3 项边界修复）根因闭环与回归测试补齐
-- **下一步**：执行最终全量门禁 + Linux 预打包冒烟验证并推送 `main` 至 GitHub 仓库 `https://github.com/Huanzhi0526/NovelStudio`
+- **已完成**：Milestone 0 ~ Milestone 6 全量开发、Opus 5.5 前端体验优化、Codex GPT 6.2 Sol 三轮验收闭环、**基于 `electron-updater` 的跨平台应用内自动更新体系**，并已发布首个 `v0.1.0` 标签触发 GitHub Actions 三端打包与 Release
+- **后续发版方式**：每次迭代更新 `package.json` 的 `version` 后推送 `vX.Y.Z` 标签，GitHub Releases 自动产出新版安装包与 `latest*.yml`，用户端软件即可直接检测到新版本并一键升级
 
 ## 已完成里程碑记录
 
@@ -111,6 +111,12 @@
 - **High · F7 并发读锁 WAL 零丢数迁移**：`BookTimeMachineService.migrateBookRoot` 严格校验 `PRAGMA wal_checkpoint(TRUNCATE)` 返回的 `busy`/`log`/`checkpointed`；当存在并发读事务导致 `busy !== 0` 或未完全刷回时，严禁删除 `-wal`，改用 SQLite `VACUUM INTO` 原子生成包含全部已提交快照的独立新库并替换，零数据丢失。
 - **Medium 边界收口（F6 / F9）**：`parseAnthropicSse` 校验 `message_stop` 严格晚于所有 `content_block_stop` 且之后不再接收事件；`zip-budget.ts` 预检 ZIP 头 `uncompressedSize` 并改用 `internalStream` 先触发 `_worker.error(err)` 再 `pause()`，在首个超限块即向上游终止底层解压。
 - **验证结果**：`check-licenses`（603 包 0 违规）、`typecheck`（0 errors）、`vitest`（20 套件 85 用例全绿）、`electron-vite build`、`npm run package:dir` 与原生 `node:sqlite` 打包冒烟全通过。
+
+### 应用内自动更新与 v0.1.0 首发配置（2026-12-01）
+- **开源自动更新集成（MIT）**：引入 `electron-updater@6.8.11`（611 依赖全数通过 `check-licenses`），在 `electron-builder.yml` 配置 GitHub Releases 发布源（`Huanzhi0526/NovelStudio`）、Windows 无签名更新开关（`verifyUpdateCodeSignature: false`，保留 SHA-512 完整性校验）、无空格制品命名与 `deleteAppDataOnUninstall: false`，并在 `.github/workflows/release.yml` 校验并上传 `release/latest.yml` 与 `release/latest-linux.yml`。
+- **主进程更新服务与安全退出联动**：新增 `src/shared/updater-types.ts`、`src/main/updater/app-updater.ts`、`src/main/ipc/updater-ipc.ts`（全接口强制 `assertTrustedIpcSender`）。Windows NSIS 与 Linux AppImage 走原生应用内静默检查、进度下载与重启安装；安装重启前先执行统一资源释放并置位 `quitReady` 避免锁文件；macOS 无签名 DMG / Linux `.deb` / 开发态通过 GitHub Releases API 检查版本并仅允许打开白名单内的官方 Release 链接。
+- **前端更新交互与草稿保护**：新增 `updater-store.ts`、`AboutUpdateTab.tsx`、顶栏更新胶囊与 `Ctrl+P` 快捷入口；点击「保存并重启安装」前自动保存全部未保存打开草稿，若有冲突或保存失败则中止重启防止丢失正文。
+- **验证结果**：`check-licenses`（611 包 0 违规）、`typecheck`（0 errors）、`vitest`（21 套件 92 用例全绿）、`electron-vite build`、以及 `electron-builder --dir` 实测生成 `resources/app-update.yml` 全部通过。
 
 ## 后续路线图
 - [x] Milestone 1：Dockview 多窗格/副窗口外壳、`react-arborist` 拖拽排章树、双模式书库管理与全局搜索/`Ctrl+P` 命令面板

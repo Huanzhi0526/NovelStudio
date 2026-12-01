@@ -8,6 +8,7 @@ import { useAssistantStore } from "../stores/assistant-store";
 import { useBoardStore } from "../stores/board-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
+import { useUpdaterStore } from "../stores/updater-store";
 import { getActiveFileNetWords, useWorkspaceStore } from "../stores/workspace-store";
 import { BottomBoardDrawer } from "./BottomBoardDrawer";
 import { CommandPalette } from "./CommandPalette";
@@ -45,6 +46,7 @@ export function WorkbenchShell() {
   const loadAutoOutline = useBoardStore((s) => s.loadAutoOutline);
   const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
   const clearBoard = useBoardStore((s) => s.clearBoard);
+  const initUpdaterSubscription = useUpdaterStore((s) => s.initSubscription);
 
   const init = useWorkspaceStore((s) => s.init);
   const applyThemeLocal = useWorkspaceStore((s) => s.applyThemeLocal);
@@ -107,11 +109,13 @@ export function WorkbenchShell() {
     void init();
     const unsubAsst = initAssistantSubscription();
     const unsubBoard = initBoardSubscription();
+    const unsubUpdater = initUpdaterSubscription();
     const api = window.novelApi;
     if (!api) {
       return () => {
         unsubAsst();
         unsubBoard();
+        unsubUpdater();
       };
     }
 
@@ -134,11 +138,20 @@ export function WorkbenchShell() {
     return () => {
       unsubAsst();
       unsubBoard();
+      unsubUpdater();
       unsubWs();
       unsubTheme();
       unsubOpenInMain();
     };
-  }, [init, initAssistantSubscription, initBoardSubscription, handleWorkspaceChanged, applyThemeLocal, loadAutoOutline]);
+  }, [
+    init,
+    initAssistantSubscription,
+    initBoardSubscription,
+    initUpdaterSubscription,
+    handleWorkspaceChanged,
+    applyThemeLocal,
+    loadAutoOutline
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
