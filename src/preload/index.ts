@@ -17,6 +17,7 @@ import type {
   BookExportRequest,
   BookExportResult,
   BookExportTitleMode,
+  BookForeshadowStore,
   BookIndexData,
   BookPreferences,
   BookVisualBoard,
@@ -30,6 +31,10 @@ import type {
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
   ExpansionStreamEvent,
+  ForeshadowChangedEvent,
+  ForeshadowItem,
+  ForeshadowStatus,
+  ForeshadowUpsertInput,
   HarnessId,
   IpcResult,
   KbDocKind,
@@ -173,6 +178,26 @@ export interface NovelBridgeApi {
       ops: BoardPatchOp[];
     }): Promise<IpcResult<BookVisualBoard>>;
     getAutoOutline(payload?: { bookId?: string; bookRoot?: string }): Promise<IpcResult<AutoOutlineItem[]>>;
+  };
+  foreshadow: {
+    list(payload?: { bookId?: string; bookRoot?: string }): Promise<IpcResult<BookForeshadowStore>>;
+    upsert(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      input: ForeshadowUpsertInput;
+    }): Promise<IpcResult<{ store: BookForeshadowStore; item: ForeshadowItem }>>;
+    toggleStatus(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      id: string;
+      status: ForeshadowStatus;
+      resolvedRelPath?: string;
+    }): Promise<IpcResult<{ store: BookForeshadowStore; item: ForeshadowItem }>>;
+    delete(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      id: string;
+    }): Promise<IpcResult<{ store: BookForeshadowStore; deleted: boolean }>>;
   };
   graph: {
     getEntityGraph(payload?: {
@@ -419,6 +444,7 @@ export interface NovelBridgeApi {
   onAssistantEvent(listener: (event: AssistantStreamEvent) => void): () => void;
   onExpansionChunk(listener: (event: ExpansionStreamEvent) => void): () => void;
   onBoardChanged(listener: (event: BoardChangedEvent) => void): () => void;
+  onForeshadowChanged(listener: (event: ForeshadowChangedEvent) => void): () => void;
   onOpenFileInMain(listener: (relPath: string) => void): () => void;
   onUpdateStateChanged(listener: (state: UpdateStateSnapshot) => void): () => void;
   onKbSyncProgress(listener: (progress: KbSyncProgressEvent) => void): () => void;
@@ -473,6 +499,12 @@ const novelApi: NovelBridgeApi = {
     write: (payload) => ipcRenderer.invoke("board:write", payload),
     patch: (payload) => ipcRenderer.invoke("board:patch", payload),
     getAutoOutline: (payload) => ipcRenderer.invoke("board:getAutoOutline", payload)
+  },
+  foreshadow: {
+    list: (payload) => ipcRenderer.invoke("foreshadow:list", payload),
+    upsert: (payload) => ipcRenderer.invoke("foreshadow:upsert", payload),
+    toggleStatus: (payload) => ipcRenderer.invoke("foreshadow:toggleStatus", payload),
+    delete: (payload) => ipcRenderer.invoke("foreshadow:delete", payload)
   },
   graph: {
     getEntityGraph: (payload) => ipcRenderer.invoke("graph:getEntityGraph", payload)
@@ -650,6 +682,15 @@ const novelApi: NovelBridgeApi = {
     ipcRenderer.on("board:changed", handler);
     return () => {
       ipcRenderer.removeListener("board:changed", handler);
+    };
+  },
+  onForeshadowChanged: (listener) => {
+    const handler = (_event: IpcRendererEvent, event: ForeshadowChangedEvent) => {
+      listener(event);
+    };
+    ipcRenderer.on("foreshadow:changed", handler);
+    return () => {
+      ipcRenderer.removeListener("foreshadow:changed", handler);
     };
   },
   onOpenFileInMain: (listener) => {

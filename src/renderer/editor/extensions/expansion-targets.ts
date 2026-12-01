@@ -60,6 +60,44 @@ export function findExpansionTargetInView(
   };
 }
 
+/**
+ * Resolves an explicit bracketed selection `[from, to]` into an expansion target
+ * without requiring an `AI:` prefix or double-bracket syntax.
+ */
+export function findExplicitBracketTargetInView(
+  view: EditorView,
+  from: number,
+  to: number,
+  syntaxOptions?: ExpansionSyntaxOptions
+): EditorExpansionTarget | null {
+  const doc = view.state.doc;
+  const start = Math.max(0, Math.min(doc.length, Math.min(from, to)));
+  const end = Math.max(0, Math.min(doc.length, Math.max(from, to)));
+  let tFrom = start;
+  let tTo = end;
+  while (tFrom < tTo && /\s/.test(view.state.sliceDoc(tFrom, tFrom + 1))) tFrom++;
+  while (tTo > tFrom && /\s/.test(view.state.sliceDoc(tTo - 1, tTo))) tTo--;
+  if (tFrom >= tTo) return null;
+
+  const slice = view.state.sliceDoc(tFrom, tTo);
+  const prefix = syntaxOptions?.prefix?.trim() || "AI";
+  const match =
+    expansionSelection(slice, 0, slice.length, { syntax: "prefixed", prefix }) ??
+    expansionSelection(slice, 0, slice.length, { syntax: "double" }) ??
+    expansionSelection(slice, 0, slice.length, { syntax: "paren" });
+  if (!match) return null;
+
+  const absFrom = tFrom + match.from;
+  const absTo = tFrom + match.to;
+  return {
+    from: absFrom,
+    to: absTo,
+    prompt: match.prompt,
+    wasCollapsed: false,
+    originalSlice: view.state.sliceDoc(absFrom, absTo)
+  };
+}
+
 export function findNextExpansionTargetInView(
   view: EditorView,
   syntaxOptions?: ExpansionSyntaxOptions

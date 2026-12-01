@@ -391,24 +391,27 @@
 .ns-sidebar-tabs {
   display: flex;
   border-bottom: 1px solid var(--border-subtle);
-  padding: 4px 6px 0;
-  gap: 4px;
+  padding: 4px 4px 0;
+  gap: 2px;
   background-color: var(--bg-elevated);
 }
 
 .ns-sidebar-tab {
   flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   height: 30px;
+  padding: 0 4px;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 

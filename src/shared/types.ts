@@ -340,6 +340,14 @@ export type {
 } from "./updater-types";
 
 export type {
+  BookForeshadowStore,
+  ForeshadowChangedEvent,
+  ForeshadowItem,
+  ForeshadowStatus,
+  ForeshadowUpsertInput
+} from "./foreshadow-types";
+
+export type {
   KbCitation,
   KbDocFormat,
   KbDocKind,

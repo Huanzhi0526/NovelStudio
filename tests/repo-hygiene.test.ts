@@ -222,4 +222,31 @@ describe("repo-hygiene", () => {
     expect(totalHandlers).toBeGreaterThan(30);
     expect(missingGuard).toEqual([]);
   });
+
+  it("keeps core editor decoupled from pluggable features and prevents cross-feature imports", () => {
+    const coreFiles = [
+      join(ROOT, "src", "renderer", "editor", "cm6-setup.ts"),
+      join(ROOT, "src", "renderer", "editor", "SelectionFloatingBar.tsx"),
+      join(ROOT, "src", "renderer", "editor", "plugin-types.ts")
+    ];
+    for (const filePath of coreFiles) {
+      const content = readFileSync(filePath, "utf8");
+      expect(content).not.toMatch(/\.\.\/features\//);
+    }
+
+    const featureDirs = ["expansion", "foreshadow", "entity-links"] as const;
+    for (const dir of featureDirs) {
+      const dirPath = join(ROOT, "src", "renderer", "features", dir);
+      const files: string[] = [];
+      collectFilesRecursively(dirPath, files);
+      for (const filePath of files) {
+        const content = readFileSync(filePath, "utf8");
+        for (const other of featureDirs) {
+          if (other === dir) continue;
+          expect(content).not.toContain(`features/${other}`);
+          expect(content).not.toContain(`../${other}/`);
+        }
+      }
+    }
+  });
 });

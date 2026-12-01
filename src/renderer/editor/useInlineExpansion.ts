@@ -15,6 +15,7 @@ import {
 import {
   applyAtomicExpansion,
   findExpansionTargetInView,
+  findExplicitBracketTargetInView,
   selectExpansionRangeInView,
   type EditorExpansionTarget
 } from "./extensions/expansion-targets";
@@ -454,6 +455,43 @@ export function useInlineExpansion(options: {
     [activeBook, autoIncludeMaterials, expansionDefaultLength, expansionPrefix, expansionQuickMode, expansionSyntax, notify, startSession, viewRef]
   );
 
+  const triggerForRange = useCallback(
+    async (from: number, to: number, forceModal = false) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const target = findExplicitBracketTargetInView(view, from, to, {
+        syntax: expansionSyntax,
+        prefix: expansionPrefix
+      });
+      if (!target) {
+        notify("请选中完整括号指令后再触发 AI 扩写");
+        return;
+      }
+      if (forceModal || !expansionQuickMode) {
+        return setModalState({
+          open: true,
+          target,
+          chapterText: view.state.doc.toString(),
+          preserveDraft: false
+        });
+      }
+      const materials = await resolveMaterialsForQuickExpansion(
+        activeBook,
+        autoIncludeMaterials,
+        target,
+        view.state.doc.toString()
+      );
+      startSession({
+        target,
+        useMaterials: Boolean(autoIncludeMaterials && activeBook),
+        materials,
+        targetLength: expansionDefaultLength,
+        preserveDraft: false
+      });
+    },
+    [activeBook, autoIncludeMaterials, expansionDefaultLength, expansionPrefix, expansionQuickMode, expansionSyntax, notify, startSession, viewRef]
+  );
+
   const handleModalSubmit = useCallback(
     (payload: ExpansionModalSubmitPayload) => {
       if (!modalState.target) return;
@@ -552,6 +590,7 @@ export function useInlineExpansion(options: {
     closeModal: () => setModalState((prev) => ({ ...prev, open: false })),
     handleModalSubmit,
     triggerAtCursor,
+    triggerForRange,
     attachViewCallbacks,
     stopGenerating,
     scrollToPreview,

@@ -2,43 +2,34 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bracketMatching } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
 import { drawSelection, EditorView, highlightSpecialChars, keymap } from "@codemirror/view";
+import { colorMarkExtension } from "./extensions/color-mark";
+import { createNovelEditorTheme } from "./extensions/editor-theme";
+import { headingFoldExtension } from "./extensions/heading-fold";
+import { livePreviewExtension } from "./extensions/live-preview";
+import { firstLineIndentExtension, typewriterExtension } from "./extensions/novel-formatting";
+import { writerKeymapExtension } from "./extensions/writer-keymap";
 
 export const externalSyncAnnotation = Annotation.define<boolean>();
 export { Transaction };
-import type {
-  BookNoteIndexItem,
-  EntityDictionaryItem,
-  ExpansionTriggerSyntax
-} from "../../shared/types";
-import { createNovelEditorTheme } from "./extensions/editor-theme";
-import { entityHighlightExtension } from "./extensions/entity-highlight";
-import { expansionHighlightExtension } from "./extensions/expansion-highlight";
-import { inlineExpansionPreviewExtension } from "./extensions/inline-preview-field";
-import { livePreviewExtension } from "./extensions/live-preview";
-import { firstLineIndentExtension, typewriterExtension } from "./extensions/novel-formatting";
-import {
-  wikiLinkClickExtension,
-  wikiLinkCompletionExtension
-} from "./extensions/wikilink-completion";
 
 export interface EditorCompartments {
   live: Compartment;
+  writerKeymap: Compartment;
   indent: Compartment;
-  entity: Compartment;
   typewriter: Compartment;
-  expHighlight: Compartment;
+  plugins: Compartment;
   scrollMargins: Compartment;
 }
 
 export function createEditorCompartments(): EditorCompartments {
   return {
     live: new Compartment(),
+    writerKeymap: new Compartment(),
     indent: new Compartment(),
-    entity: new Compartment(),
     typewriter: new Compartment(),
-    expHighlight: new Compartment(),
+    plugins: new Compartment(),
     scrollMargins: new Compartment()
   };
 }
@@ -49,19 +40,12 @@ export function createNovelEditorState(params: {
   compartments: EditorCompartments;
   livePreview: boolean;
   firstLineIndent: boolean;
-  entityHighlightEnabled: boolean;
   typewriterMode: boolean;
-  isManuscript: boolean;
-  expansionSyntax: ExpansionTriggerSyntax;
-  expansionPrefix: string;
-  getNotes: () => ReadonlyArray<BookNoteIndexItem>;
-  getEntities: () => ReadonlyArray<EntityDictionaryItem>;
-  onOpenLink: (relPath: string, opts: { splitRight: boolean }) => void;
+  pluginExtensions?: Extension[];
   onDocChanged: (nextContent: string) => void;
   onSelectionChanged?: (anchor: number, head: number) => void;
 }): EditorState {
   const { compartments } = params;
-  const expansionOptions = { syntax: params.expansionSyntax, prefix: params.expansionPrefix };
   const docLen = params.initialContent.length;
   const clampedSelection = params.initialSelection
     ? {
@@ -75,6 +59,7 @@ export function createNovelEditorState(params: {
     ...(clampedSelection ? { selection: clampedSelection } : {}),
     extensions: [
       history(),
+      compartments.writerKeymap.of(writerKeymapExtension(params.livePreview)),
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       markdown({ base: markdownLanguage }),
       EditorView.lineWrapping,
@@ -84,24 +69,12 @@ export function createNovelEditorState(params: {
       highlightSelectionMatches(),
       createNovelEditorTheme(),
       compartments.live.of(livePreviewExtension(params.livePreview)),
+      headingFoldExtension(),
+      colorMarkExtension(),
       compartments.indent.of(firstLineIndentExtension(params.firstLineIndent)),
-      compartments.entity.of(
-        entityHighlightExtension({
-          enabled: params.entityHighlightEnabled,
-          isManuscript: params.isManuscript,
-          getEntities: params.getEntities,
-          expansionOptions
-        })
-      ),
       compartments.typewriter.of(typewriterExtension(params.typewriterMode)),
-      compartments.expHighlight.of(expansionHighlightExtension(expansionOptions)),
+      compartments.plugins.of(params.pluginExtensions ?? []),
       compartments.scrollMargins.of([]),
-      wikiLinkCompletionExtension(params.getNotes),
-      wikiLinkClickExtension({
-        getNotes: params.getNotes,
-        onOpenLink: params.onOpenLink
-      }),
-      inlineExpansionPreviewExtension,
       EditorView.updateListener.of((update) => {
         if (
           update.docChanged &&
@@ -124,29 +97,19 @@ export function reconfigureNovelEditor(
   params: {
     livePreview: boolean;
     firstLineIndent: boolean;
-    entityHighlightEnabled: boolean;
     typewriterMode: boolean;
-    isManuscript: boolean;
-    expansionSyntax: ExpansionTriggerSyntax;
-    expansionPrefix: string;
-    getEntities: () => ReadonlyArray<EntityDictionaryItem>;
+    pluginExtensions?: Extension[];
   }
 ): void {
-  const expansionOptions = { syntax: params.expansionSyntax, prefix: params.expansionPrefix };
   view.dispatch({
     effects: [
       compartments.live.reconfigure(livePreviewExtension(params.livePreview)),
+      compartments.writerKeymap.reconfigure(writerKeymapExtension(params.livePreview)),
       compartments.indent.reconfigure(firstLineIndentExtension(params.firstLineIndent)),
-      compartments.entity.reconfigure(
-        entityHighlightExtension({
-          enabled: params.entityHighlightEnabled,
-          isManuscript: params.isManuscript,
-          getEntities: params.getEntities,
-          expansionOptions
-        })
-      ),
       compartments.typewriter.reconfigure(typewriterExtension(params.typewriterMode)),
-      compartments.expHighlight.reconfigure(expansionHighlightExtension(expansionOptions))
+      ...(params.pluginExtensions !== undefined
+        ? [compartments.plugins.reconfigure(params.pluginExtensions)]
+        : [])
     ]
   });
 }

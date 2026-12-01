@@ -61,7 +61,7 @@ export interface CreateDocModalState {
   targetBookRoot?: string;
 }
 
-export type SidebarTab = "files" | "search" | "kb";
+export type SidebarTab = "files" | "search" | "kb" | "foreshadow";
 export type BottomBoardTab = "storyline" | "curve" | "outline";
 
 export interface KbReaderTarget {

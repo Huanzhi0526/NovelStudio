@@ -2,9 +2,7 @@ import {
   AlignCenterVertical,
   BookMarked,
   BookText,
-  Code2,
   Copy,
-  Eye,
   History,
   Link2,
   Pilcrow,
@@ -19,7 +17,6 @@ export interface EditorSubbarProps {
   relPath: string;
   isManuscript: boolean;
   localToast: string | null;
-  livePreview: boolean;
   firstLineIndent: boolean;
   entityHighlightEnabled: boolean;
   typewriterMode: boolean;
@@ -30,7 +27,6 @@ export interface EditorSubbarProps {
   dirty: boolean;
   saving: boolean;
   lastSavedAt?: string;
-  onToggleLivePreview: () => void;
   onToggleFirstLineIndent: () => void;
   onToggleEntityHighlight: () => void;
   onToggleTypewriterMode: () => void;
@@ -65,7 +61,6 @@ export function EditorSubbar({
   relPath,
   isManuscript,
   localToast,
-  livePreview,
   firstLineIndent,
   entityHighlightEnabled,
   typewriterMode,
@@ -76,7 +71,6 @@ export function EditorSubbar({
   dirty,
   saving,
   lastSavedAt,
-  onToggleLivePreview,
   onToggleFirstLineIndent,
   onToggleEntityHighlight,
   onToggleTypewriterMode,
@@ -107,19 +101,6 @@ export function EditorSubbar({
       <div className="ns-editor-subbar-right">
         {/* Group 1: View */}
         <div className="ns-segmented" role="group" aria-label="编辑器视图选项">
-          <button
-            type="button"
-            aria-pressed={livePreview}
-            className={`ns-seg-btn ns-icon-btn ${livePreview ? "is-active" : ""}`}
-            onClick={onToggleLivePreview}
-            title={
-              livePreview
-                ? "当前：实时预览模式（点击切为纯源码）"
-                : "当前：纯源码模式（点击切为实时预览）"
-            }
-          >
-            {livePreview ? <Eye size={13} /> : <Code2 size={13} />}
-          </button>
           <button
             type="button"
             aria-pressed={firstLineIndent}

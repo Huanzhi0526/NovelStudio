@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AlertCircle, Files, Library, Minimize2, Search, X } from "lucide-react";
+import { AlertCircle, Bookmark, Files, Library, Minimize2, Search, X } from "lucide-react";
 import { formatShortcut, matchGlobalWorkbenchShortcut } from "../../shared/shortcut-label";
 import { EvidenceReaderModal } from "../assistant/EvidenceReaderModal";
 import { KbReaderModal } from "../assistant/KbReaderModal";
@@ -8,6 +8,8 @@ import { SettingsModal } from "../settings/SettingsModal";
 import { useAssistantStore } from "../stores/assistant-store";
 import { useBoardStore } from "../stores/board-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import { ForeshadowSidebarPanel } from "../features/foreshadow/ForeshadowSidebarPanel";
+import { useForeshadowStore } from "../features/foreshadow/foreshadow-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
 import { getActiveFileNetWords, useWorkspaceStore } from "../stores/workspace-store";
@@ -58,6 +60,9 @@ export function WorkbenchShell() {
   const loadAutoOutline = useBoardStore((s) => s.loadAutoOutline);
   const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
   const clearBoard = useBoardStore((s) => s.clearBoard);
+  const loadForeshadows = useForeshadowStore((s) => s.loadForeshadows);
+  const initForeshadowSubscription = useForeshadowStore((s) => s.initSubscription);
+  const clearForeshadows = useForeshadowStore((s) => s.clearForeshadows);
   const initUpdaterSubscription = useUpdaterStore((s) => s.initSubscription);
 
   const init = useWorkspaceStore((s) => s.init);
@@ -104,12 +109,23 @@ export function WorkbenchShell() {
   useEffect(() => {
     if (!activeBookIdResolved || !activeBookRoot) {
       clearBoard();
+      clearForeshadows();
       return;
     }
     void loadBookContextData(activeBookIdResolved, activeBookRoot);
     void loadBoard(activeBookIdResolved, activeBookRoot);
     void loadAutoOutline(activeBookIdResolved, activeBookRoot);
-  }, [activeBookIdResolved, activeBookRoot, loadBookContextData, loadBoard, loadAutoOutline, clearBoard]);
+    void loadForeshadows(activeBookIdResolved, activeBookRoot);
+  }, [
+    activeBookIdResolved,
+    activeBookRoot,
+    loadBookContextData,
+    loadBoard,
+    loadAutoOutline,
+    clearBoard,
+    loadForeshadows,
+    clearForeshadows
+  ]);
 
   useEffect(() => {
     if (settings?.expansionPrefs) {
@@ -121,12 +137,14 @@ export function WorkbenchShell() {
     void init();
     const unsubAsst = initAssistantSubscription();
     const unsubBoard = initBoardSubscription();
+    const unsubForeshadow = initForeshadowSubscription();
     const unsubUpdater = initUpdaterSubscription();
     const api = window.novelApi;
     if (!api) {
       return () => {
         unsubAsst();
         unsubBoard();
+        unsubForeshadow();
         unsubUpdater();
       };
     }
@@ -190,6 +208,7 @@ export function WorkbenchShell() {
     return () => {
       unsubAsst();
       unsubBoard();
+      unsubForeshadow();
       unsubUpdater();
       unsubWs();
       unsubTheme();
@@ -201,6 +220,7 @@ export function WorkbenchShell() {
     init,
     initAssistantSubscription,
     initBoardSubscription,
+    initForeshadowSubscription,
     initUpdaterSubscription,
     handleWorkspaceChanged,
     applyThemeLocal,
@@ -278,7 +298,11 @@ export function WorkbenchShell() {
               ws.kbReaderTarget ||
               settingsOpen
           ) ||
-          Boolean(document.querySelector("dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer"));
+          Boolean(
+            document.querySelector(
+              "dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer, .ns-floating-bar, .ns-foreshadow-popover"
+            )
+          );
         if (ws.focusMode && !hasFloatingOverlay) {
           e.preventDefault();
           toggleFocusMode();
@@ -350,7 +374,7 @@ export function WorkbenchShell() {
                 onClick={() => setSidebarTab("files")}
               >
                 <Files size={13} />
-                <span>目录树</span>
+                <span>目录</span>
               </button>
               <button
                 type="button"
@@ -360,7 +384,7 @@ export function WorkbenchShell() {
                 onClick={() => setSidebarTab("search")}
               >
                 <Search size={13} />
-                <span>全书搜索</span>
+                <span>搜索</span>
               </button>
               <button
                 type="button"
@@ -372,6 +396,16 @@ export function WorkbenchShell() {
                 <Library size={13} />
                 <span>知识库</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "foreshadow"}
+                className={`ns-sidebar-tab ${sidebarTab === "foreshadow" ? "is-active" : ""}`}
+                onClick={() => setSidebarTab("foreshadow")}
+              >
+                <Bookmark size={13} />
+                <span>伏笔</span>
+              </button>
             </div>
 
             <div className="ns-sidebar-content">
@@ -379,8 +413,10 @@ export function WorkbenchShell() {
                 <SidebarFilesTree />
               ) : sidebarTab === "search" ? (
                 <SidebarSearchPanel />
-              ) : (
+              ) : sidebarTab === "kb" ? (
                 <SidebarKnowledgePanel />
+              ) : (
+                <ForeshadowSidebarPanel />
               )}
             </div>
 

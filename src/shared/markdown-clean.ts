@@ -1,3 +1,4 @@
+import { stripInlineColorTags } from "./editor-formatting";
 import { stripExpansionPrompts } from "./expansion-selection";
 import type { ExpansionSyntaxOptions } from "./types";
 
@@ -163,6 +164,7 @@ export function cleanMarkdownForPrompt(
   }
   text = text.replace(OBSIDIAN_COMMENT_RE, "");
   text = text.replace(HTML_COMMENT_RE, "");
+  text = stripInlineColorTags(text);
   text = text.replace(EMBED_RE, "");
   text = replaceWikiLinks(text);
 
@@ -210,6 +212,7 @@ export function cleanMarkdownForPureCopy(
   text = text.replace(FRONTMATTER_RE, "");
   text = text.replace(OBSIDIAN_COMMENT_RE, "");
   text = text.replace(HTML_COMMENT_RE, "");
+  text = stripInlineColorTags(text);
   text = text.replace(EMBED_RE, "");
   text = stripExpansionPrompts(text, expansionOptions);
   text = replaceWikiLinks(text);

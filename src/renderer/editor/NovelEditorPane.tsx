@@ -1,23 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import { AlertCircle } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
-import { cleanMarkdownForPureCopy, countNovelNetWords } from "../../shared/markdown-clean";
+import { countNovelNetWords } from "../../shared/markdown-clean";
 import { formatShortcut } from "../../shared/shortcut-label";
-import type { BookNoteIndexItem, EntityDictionaryItem } from "../../shared/types";
+import { useEntityLinksFeature } from "../features/entity-links/entity-links-plugin";
+import { useExpansionFeature } from "../features/expansion/expansion-plugin";
+import { useForeshadowFeature } from "../features/foreshadow/foreshadow-plugin";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
 import { useIsNarrowElement } from "../layout/useLayoutBudget";
-import { useAssistantDraftStore } from "../stores/assistant-draft-store";
-import {
-  registerActiveEditorHandlers,
-  useEditorPrefsStore
-} from "../stores/editor-prefs-store";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { resolveBookIdForRelPath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BacklinksPanel } from "./BacklinksPanel";
 import {
-  copyTextToClipboard,
   createEditorCompartments,
   createNovelEditorState,
   externalSyncAnnotation,
@@ -26,19 +23,14 @@ import {
   Transaction
 } from "./cm6-setup";
 import { EditorSubbar } from "./EditorSubbar";
-import { EntityHoverCard } from "./EntityHoverCard";
-import { ExpansionModal } from "./ExpansionModal";
-import { countPreviewChars } from "./expansion-runner";
-import {
-  findNextExpansionTargetInView,
-  selectExpansionRangeInView
-} from "./extensions/expansion-targets";
-import { InlineReviewBar } from "./InlineReviewBar";
+import { SelectionFloatingBar } from "./SelectionFloatingBar";
 import { TimeMachineDrawer, useChapterTimeMachine } from "./TimeMachineDrawer";
 import type { NovelEditorPaneProps, StandaloneEditorBuffer } from "./editor-pane-types";
-import { useEditorHoverCard } from "./useEditorHoverCard";
+import { applyColorMarkInView } from "./extensions/color-mark";
+import { applyHeadingLevelInView } from "./extensions/writer-keymap";
+import type { EditorFeaturePlugin } from "./plugin-types";
+import { useEditorActions } from "./useEditorActions";
 import { attachViewStateTracking, useEditorDraftAndAutoSave } from "./useEditorPersistence";
-import { useInlineExpansion } from "./useInlineExpansion";
 
 export type { NovelEditorPaneProps, StandaloneEditorBuffer };
 
@@ -59,8 +51,6 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   const saveFile = useWorkspaceStore((s) => s.saveFile);
   const setViewState = useWorkspaceStore((s) => s.setViewState);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
-  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
-  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
   const autoSaveEnabled = settings?.autoSaveEnabled !== false;
 
   const {
@@ -73,22 +63,23 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     autoIncludeMaterials,
     expansionDefaultLength,
     bookIndexById,
-    toggleLivePreview,
     toggleFirstLineIndent,
     toggleEntityHighlight,
     toggleTypewriterMode
   } = useEditorPrefsStore();
-  const addAttachment = useAssistantDraftStore((s) => s.addAttachment);
   const openSettingsModal = useSettingsStore((s) => s.openModal);
 
   const [backlinksOpen, setBacklinksOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [localToast, setLocalToast] = useState<string | null>(null);
   const [hintDismissed, setHintDismissed] = useState(false);
+  const [selectionTick, setSelectionTick] = useState(0);
+  const [mountedView, setMountedView] = useState<EditorView | null>(null);
   const mainRowRef = useRef<HTMLDivElement | null>(null);
 
   const buffer = standaloneBuffer ?? storeBuffer;
   const isManuscript = isManuscriptRelPath(relPath);
+  const isReady = Boolean(buffer && !buffer.loading && !buffer.error);
 
   const ownerBook = useMemo(() => {
     if (!snapshot) return null;
@@ -97,11 +88,6 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   }, [snapshot, relPath, activeBookId]);
 
   const bookIndex = ownerBook ? bookIndexById[ownerBook.id] : undefined;
-  const notesRef = useRef<ReadonlyArray<BookNoteIndexItem>>([]);
-  const entitiesRef = useRef<ReadonlyArray<EntityDictionaryItem>>([]);
-  notesRef.current = bookIndex?.notes ?? [];
-  entitiesRef.current = bookIndex?.entities ?? [];
-
   const backlinks = useMemo(
     () => bookIndex?.backlinksByTarget[relPath] ?? [],
     [bookIndex, relPath]
@@ -109,9 +95,8 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
 
   const notify = useCallback(
     (msg: string) => {
-      if (standaloneBuffer?.onNotify) {
-        standaloneBuffer.onNotify(msg);
-      } else if (standaloneBuffer) {
+      if (standaloneBuffer?.onNotify) standaloneBuffer.onNotify(msg);
+      else if (standaloneBuffer) {
         setLocalToast(msg);
         setTimeout(() => setLocalToast(null), 2600);
       } else {
@@ -134,7 +119,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   };
 
   const { recordSnapshot, handleRestored } = useChapterTimeMachine({
-    enabled: isManuscript && Boolean(buffer && !buffer.loading && !buffer.error),
+    enabled: isManuscript && isReady,
     bookId: ownerBook?.id,
     bookRoot: ownerBook?.bookRoot,
     relPath,
@@ -164,33 +149,58 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     return ok;
   };
 
-  const expansion = useInlineExpansion({
-    viewRef,
-    relPath,
-    chapterName: buffer?.name.replace(/\.md$/i, "") ?? relPath,
-    activeBook: ownerBook,
-    notify,
-    onContentCommitted: (next) => onContentChangeRef.current(next)
-  });
-
-  const hover = useEditorHoverCard(notesRef);
-
   const handleOpenLinkedNote = useCallback(
     (targetRelPath: string, splitRight: boolean) => {
-      hover.setHoverCard(null);
       if (standaloneBuffer && window.novelApi) {
         void window.novelApi.window.openPopout({ relPath: targetRelPath });
         return;
       }
       void openWorkspaceTab(targetRelPath, splitRight ? { direction: "right" } : undefined);
     },
-    [hover, standaloneBuffer]
+    [standaloneBuffer]
   );
 
-  const handleOpenLinkRef = useRef(handleOpenLinkedNote);
-  handleOpenLinkRef.current = handleOpenLinkedNote;
+  const chapterName = buffer?.name.replace(/\.md$/i, "") ?? relPath;
+  const expansionFeature = useExpansionFeature({
+    viewRef,
+    relPath,
+    chapterName,
+    activeBook: ownerBook,
+    expansionSyntax,
+    expansionPrefix,
+    autoIncludeMaterials,
+    expansionDefaultLength,
+    notify,
+    onContentCommitted: (next) => onContentChangeRef.current(next),
+    onOpenProviderSettings: () => void openSettingsModal("providers")
+  });
 
-  const isReady = Boolean(buffer && !buffer.loading && !buffer.error);
+  const foreshadowFeature = useForeshadowFeature({
+    viewRef,
+    relPath,
+    activeBook: ownerBook,
+    notify,
+    editorReady: Boolean(mountedView)
+  });
+
+  const entityLinksFeature = useEntityLinksFeature({
+    enabled: entityHighlightEnabled,
+    isManuscript,
+    expansionSyntax,
+    expansionPrefix,
+    notes: bookIndex?.notes ?? [],
+    entities: bookIndex?.entities ?? [],
+    onOpenLinkedNote: handleOpenLinkedNote
+  });
+
+  const plugins: EditorFeaturePlugin[] = [
+    expansionFeature.plugin,
+    foreshadowFeature.plugin,
+    entityLinksFeature.plugin
+  ];
+  const collectPluginExtensions = () =>
+    plugins.flatMap((p) => (p.cmExtensions ? [p.cmExtensions()] : []));
+
   const initialContent = buffer?.content ?? "";
   const latestSelectionRef = useRef<{ anchor: number; head: number }>({
     anchor: savedViewState?.anchor ?? 0,
@@ -216,24 +226,20 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       compartments: compartmentsRef.current,
       livePreview,
       firstLineIndent,
-      entityHighlightEnabled,
       typewriterMode,
-      isManuscript,
-      expansionSyntax,
-      expansionPrefix,
-      getNotes: () => notesRef.current,
-      getEntities: () => entitiesRef.current,
-      onOpenLink: (target, opts) => handleOpenLinkRef.current(target, opts.splitRight),
+      pluginExtensions: collectPluginExtensions(),
       onDocChanged: (next) => onContentChangeRef.current(next),
       onSelectionChanged: (anchor, head) => {
         latestSelectionRef.current = { anchor, head };
+        setSelectionTick((t) => t + 1);
       }
     });
 
     const view = new EditorView({ state, parent: hostRef.current });
     viewRef.current = view;
-    expansion.attachViewCallbacks(view);
-    const detachHover = hover.attachHoverListeners(view.dom);
+    setMountedView(view);
+    expansionFeature.attachViewCallbacks(view);
+    const detachHover = entityLinksFeature.attachHoverListeners(view.dom);
     const detachViewState = attachViewStateTracking({
       view,
       viewRef,
@@ -248,7 +254,10 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       detachViewState();
       detachHover();
       view.destroy();
-      if (viewRef.current === view) viewRef.current = null;
+      if (viewRef.current === view) {
+        viewRef.current = null;
+        setMountedView(null);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReady, relPath]);
@@ -256,10 +265,22 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   useEffect(() => {
     if (!viewRef.current) return;
     reconfigureNovelEditor(viewRef.current, compartmentsRef.current, {
-      livePreview, firstLineIndent, entityHighlightEnabled, typewriterMode,
-      isManuscript, expansionSyntax, expansionPrefix, getEntities: () => entitiesRef.current
+      livePreview,
+      firstLineIndent,
+      typewriterMode,
+      pluginExtensions: collectPluginExtensions()
     });
-  }, [livePreview, firstLineIndent, entityHighlightEnabled, typewriterMode, expansionSyntax, expansionPrefix, isManuscript, bookIndex]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    livePreview,
+    firstLineIndent,
+    entityHighlightEnabled,
+    typewriterMode,
+    expansionSyntax,
+    expansionPrefix,
+    isManuscript,
+    bookIndex
+  ]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -275,95 +296,25 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     }
   }, [buffer]);
 
-  const jumpToNextExpansion = useCallback(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    const next = findNextExpansionTargetInView(view, {
-      syntax: expansionSyntax,
-      prefix: expansionPrefix
-    });
-    if (!next) {
-      notify("当前章节没有待扩写括号。");
-      return;
-    }
-    selectExpansionRangeInView(view, next.from, next.to);
-    view.focus();
-  }, [expansionPrefix, expansionSyntax, notify]);
-
-  const copyPureManuscript = useCallback(async () => {
-    const docText = viewRef.current?.state.doc.toString() ?? buffer?.content ?? "";
-    const pure = cleanMarkdownForPureCopy(docText, {
-      syntax: expansionSyntax,
-      prefix: expansionPrefix
-    });
-    if (!pure) {
-      notify("当前文档清洗后为空，未复制。");
-      return;
-    }
-    const ok = await copyTextToClipboard(pure);
-    notify(
-      ok
-        ? `已复制纯净正文（${countNovelNetWords(pure).toLocaleString("zh-CN")} 字）`
-        : "写入剪贴板失败，请检查系统剪贴板权限。"
-    );
-  }, [buffer?.content, expansionPrefix, expansionSyntax, notify]);
-
-  const sendSelectionToAssistant = useCallback(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    const sel = view.state.selection.main;
-    const line = view.state.doc.lineAt(sel.head);
-    const from = sel.empty ? line.from : sel.from;
-    const to = sel.empty ? line.to : sel.to;
-    const text = view.state.sliceDoc(from, to).trim();
-    if (!text) {
-      notify("请先选中正文内容或将光标置于非空行再按 Alt+L。");
-      return;
-    }
-    const startLine = view.state.doc.lineAt(from).number;
-    const endLine = view.state.doc.lineAt(Math.max(from, to - (to > from ? 1 : 0))).number;
-    addAttachment({ relPath, startLine, endLine, text });
-    if (!standaloneBuffer && !rightSidebarOpen) toggleRightSidebar();
-    notify(`已投递 L${startLine}${endLine > startLine ? `-L${endLine}` : ""} 选区到右侧助手`);
-  }, [addAttachment, notify, relPath, rightSidebarOpen, standaloneBuffer, toggleRightSidebar]);
-
-  useEffect(() => {
-    if (standaloneBuffer || activeRelPath !== relPath) return;
-    registerActiveEditorHandlers({ jumpToNextExpansion, copyPureManuscript });
-    return () => registerActiveEditorHandlers(null);
-  }, [activeRelPath, copyPureManuscript, jumpToNextExpansion, relPath, standaloneBuffer]);
-
-  const handleContainerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const mod = event.ctrlKey || event.metaKey;
-    const lower = event.key.toLowerCase();
-    if (mod && !event.shiftKey && lower === "s") {
-      event.preventDefault();
-      onSaveRef.current();
-    } else if (mod && event.shiftKey && lower === "c") {
-      event.preventDefault();
-      void copyPureManuscript();
-    } else if (event.altKey && !mod && lower === "e") {
-      event.preventDefault();
-      event.stopPropagation();
-      void expansion.triggerAtCursor(event.shiftKey);
-    } else if (event.altKey && !mod && !event.shiftKey && lower === "l") {
-      event.preventDefault();
-      event.stopPropagation();
-      sendSelectionToAssistant();
-    } else if (event.key === "F2" && !mod && !event.altKey) {
-      event.preventDefault();
-      jumpToNextExpansion();
-    }
-  };
+  const { copyPureManuscript, handleContainerKeyDown } = useEditorActions({
+    viewRef,
+    relPath,
+    activeRelPath,
+    isStandalone: Boolean(standaloneBuffer),
+    bufferContent: buffer?.content ?? "",
+    expansionSyntax,
+    expansionPrefix,
+    notify,
+    onSaveRef,
+    onTriggerExpansion: expansionFeature.triggerAtCursor,
+    onJumpToNextExpansion: expansionFeature.jumpToNextExpansion
+  });
 
   const netWords = useMemo(() => {
     if (!buffer) return 0;
     return countNovelNetWords(buffer.content, { syntax: expansionSyntax, prefix: expansionPrefix });
   }, [buffer, expansionPrefix, expansionSyntax]);
 
-  const expSnap = expansion.snapshot;
-  const modalTarget = expansion.modalState.target;
-  const hasExpSession = Boolean(expSnap);
   const isNarrowEditor = useIsNarrowElement(mainRowRef, 720, isReady ? relPath : "");
 
   useEditorDraftAndAutoSave({
@@ -372,14 +323,18 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     workspaceRoot: snapshot?.workspaceRoot,
     relPath,
     autoSaveEnabled,
-    hasExpSession,
+    hasExpSession: expansionFeature.hasActiveSession,
     onSaveRef
   });
 
   useEffect(() => {
     if (!viewRef.current) return;
-    reconfigureExpansionScrollMargins(viewRef.current, compartmentsRef.current, hasExpSession);
-  }, [hasExpSession]);
+    reconfigureExpansionScrollMargins(
+      viewRef.current,
+      compartmentsRef.current,
+      expansionFeature.hasActiveSession
+    );
+  }, [expansionFeature.hasActiveSession]);
 
   if (!buffer || buffer.loading) {
     return (
@@ -404,7 +359,6 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         relPath={relPath}
         isManuscript={isManuscript}
         localToast={localToast}
-        livePreview={livePreview}
         firstLineIndent={firstLineIndent}
         entityHighlightEnabled={entityHighlightEnabled}
         typewriterMode={typewriterMode}
@@ -415,11 +369,10 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         dirty={buffer.dirty}
         saving={buffer.saving}
         lastSavedAt={buffer.lastSavedAt}
-        onToggleLivePreview={toggleLivePreview}
         onToggleFirstLineIndent={() => void toggleFirstLineIndent(ownerBook?.id, ownerBook?.bookRoot)}
         onToggleEntityHighlight={() => void toggleEntityHighlight(ownerBook?.id, ownerBook?.bookRoot)}
         onToggleTypewriterMode={() => void toggleTypewriterMode(ownerBook?.id, ownerBook?.bookRoot)}
-        onTriggerExpansion={() => void expansion.triggerAtCursor(false)}
+        onTriggerExpansion={() => void expansionFeature.triggerAtCursor(false)}
         onCopyPureManuscript={() => void copyPureManuscript()}
         onToggleBacklinks={() => setBacklinksOpen((v) => !v)}
         onToggleTimeMachine={() => setTimeMachineOpen((v) => !v)}
@@ -429,7 +382,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       {isManuscript && buffer.dirty && buffer.savedContent.length === 0 && !hintDismissed && (
         <div className="ns-first-edit-hint" role="status">
           <span>
-            当前空白章节有未保存内容，请按 <kbd>{formatShortcut("Mod+S")}</kbd> 保存原稿（可在「设置 → 编辑与扩写」开启停笔自动保存）。
+            当前空白章节有未保存内容，请按 <kbd>{formatShortcut("Mod+S")}</kbd> 保存原稿。
           </span>
           <button
             type="button"
@@ -444,27 +397,27 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       <div ref={mainRowRef} className="ns-editor-main-row">
         <div className="ns-cm-wrapper">
           <div ref={hostRef} className="ns-cm-host" />
-          {expSnap && (
-            <InlineReviewBar
-              status={expSnap.status}
-              promptPreview={expSnap.promptPreview}
-              draftCharCount={countPreviewChars(expSnap.draftText)}
-              versionIndex={expSnap.versionIdx}
-              versionCount={expSnap.versions.length}
-              escArmed={expSnap.escArmed}
-              errorMessage={expSnap.errorMessage}
-              errorCode={expSnap.errorCode}
-              onStopGenerating={expansion.stopGenerating}
-              onScrollToPreview={expansion.scrollToPreview}
-              onSwitchVersion={expansion.switchVersion}
-              onToggleEditing={expansion.toggleEditing}
-              onReopenSettings={expansion.reopenSettingsModal}
-              onOpenProviderSettings={() => void openSettingsModal("providers")}
-              onRegenerate={expansion.regenerate}
-              onDiscard={expansion.discard}
-              onCommit={expansion.commit}
-            />
-          )}
+          <SelectionFloatingBar
+            view={mountedView}
+            plugins={plugins}
+            relPath={relPath}
+            bookRelPath={foreshadowFeature.bookRelPath}
+            selectionTick={selectionTick}
+            disabled={expansionFeature.hasActiveSession}
+            onApplyHeadingLevel={(level) => {
+              if (viewRef.current) {
+                applyHeadingLevelInView(viewRef.current, level);
+                viewRef.current.focus();
+              }
+            }}
+            onApplyColor={(color) => {
+              if (viewRef.current) {
+                applyColorMarkInView(viewRef.current, color);
+                viewRef.current.focus();
+              }
+            }}
+            onNotify={notify}
+          />
         </div>
         {isManuscript && (
           <TimeMachineDrawer
@@ -481,33 +434,16 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         )}
       </div>
 
-      <BacklinksPanel open={backlinksOpen} backlinks={backlinks} onToggle={() => setBacklinksOpen((v) => !v)} onOpenNote={handleOpenLinkedNote} />
-      <EntityHoverCard
-        card={hover.hoverCard}
-        onMouseEnterCard={hover.cancelHideHover}
-        onMouseLeaveCard={hover.scheduleHideHover}
+      <BacklinksPanel
+        open={backlinksOpen}
+        backlinks={backlinks}
+        onToggle={() => setBacklinksOpen((v) => !v)}
         onOpenNote={handleOpenLinkedNote}
-        onClose={() => hover.setHoverCard(null)}
       />
 
-      <ExpansionModal
-        open={expansion.modalState.open}
-        book={ownerBook}
-        chapterName={buffer.name.replace(/\.md$/i, "")}
-        originalPrompt={modalTarget?.prompt ?? ""}
-        beforeText={modalTarget ? expansion.modalState.chapterText.slice(0, modalTarget.from) : ""}
-        afterText={modalTarget ? expansion.modalState.chapterText.slice(modalTarget.to) : ""}
-        autoIncludeMaterials={autoIncludeMaterials}
-        defaultTargetLength={expansionDefaultLength}
-        initialUseMaterials={expansion.modalState.initialUseMaterials}
-        initialMaterials={expansion.modalState.initialMaterials}
-        initialKbCards={expansion.modalState.initialKbCards}
-        initialPromptOverride={expansion.modalState.initialPromptOverride}
-        initialExtraInstruction={expansion.modalState.initialExtraInstruction}
-        initialTargetLength={expansion.modalState.initialTargetLength}
-        onClose={expansion.closeModal}
-        onSubmit={expansion.handleModalSubmit}
-      />
+      {plugins.map((plugin) => (
+        <Fragment key={plugin.id}>{plugin.overlaySlot}</Fragment>
+      ))}
     </div>
   );
 }

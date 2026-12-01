@@ -16,6 +16,7 @@ import {
   BOARD_CONFIG_FILENAME,
   BOOK_CONFIG_DIR,
   BOOK_PREFS_FILENAME,
+  FORESHADOWS_CONFIG_FILENAME,
   MANUSCRIPT_DIR_NAME,
   ORDER_CONFIG_FILENAME
 } from "../../shared/brand";
@@ -131,7 +132,8 @@ export function resolveCanonicalBookRelPath(
     canonParts[0] === BOOK_CONFIG_DIR &&
     (canonParts[1] === BOARD_CONFIG_FILENAME ||
       canonParts[1] === ORDER_CONFIG_FILENAME ||
-      canonParts[1] === BOOK_PREFS_FILENAME);
+      canonParts[1] === BOOK_PREFS_FILENAME ||
+      canonParts[1] === FORESHADOWS_CONFIG_FILENAME);
 
   if (!isAllowedConfig && canonParts.some((p) => p.startsWith("."))) {
     throw new SandboxError("FORBIDDEN_PATH", "禁止访问隐藏目录或系统目录");

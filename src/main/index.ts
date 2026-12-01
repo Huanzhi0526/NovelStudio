@@ -11,11 +11,13 @@ import { CliRegistry } from "./agent/cli-drivers/cli-registry";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
 import { syncBookBoardLinks } from "./book/board-link-sync";
+import { syncBookForeshadowLinks } from "./book/foreshadow-store";
 import { BookTimeMachineService } from "./book/time-machine";
 import { detectWorkspaceMode } from "./book/workspace-scope";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
+import { registerForeshadowIpcHandlers } from "./ipc/foreshadow-ipc";
 import { assertTrustedIpcSender } from "./ipc/ipc-guard";
 import { registerKbIpcHandlers } from "./ipc/kb-ipc";
 import { registerM5IpcHandlers } from "./ipc/m5-ipc";
@@ -528,6 +530,16 @@ app.whenReady().then(() => {
               board: synced.board
             });
           }
+          const syncedForeshadows = syncBookForeshadowLinks(workspaceRoot, [
+            { from: oldRelPath, to: newRelPath }
+          ]);
+          if (syncedForeshadows.changed && syncedForeshadows.store) {
+            broadcastToWindows("foreshadow:changed", {
+              bookId: ".",
+              bookRoot: canonicalizePath(workspaceRoot),
+              store: syncedForeshadows.store
+            });
+          }
           if (timeMachineService && oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
             timeMachineService.migratePathPrefix(workspaceRoot, oldRelPath, newRelPath);
           }
@@ -564,6 +576,16 @@ app.whenReady().then(() => {
                 bookId: oldParts[0],
                 bookRoot: canonicalizePath(bookRoot),
                 board: synced.board
+              });
+            }
+            const syncedForeshadows = syncBookForeshadowLinks(bookRoot, [
+              { from: bookFrom, to: bookTo }
+            ]);
+            if (syncedForeshadows.changed && syncedForeshadows.store) {
+              broadcastToWindows("foreshadow:changed", {
+                bookId: oldParts[0],
+                bookRoot: canonicalizePath(bookRoot),
+                store: syncedForeshadows.store
               });
             }
             if (timeMachineService && oldParts.length >= 3 && oldParts[1] === MANUSCRIPT_DIR_NAME) {
@@ -644,6 +666,23 @@ app.whenReady().then(() => {
         // ignore board link sync failure
       }
 
+      try {
+        const syncedForeshadows = syncBookForeshadowLinks(bookRoot, boardPairs);
+        if (syncedForeshadows.changed && syncedForeshadows.store) {
+          const activeRoot = runtimeController?.getActiveRoot();
+          const canonicalBook = canonicalizePath(bookRoot);
+          const mode = activeRoot ? detectWorkspaceMode(activeRoot) : "single-book";
+          const bookId = mode === "single-book" ? "." : basename(canonicalBook);
+          broadcastToWindows("foreshadow:changed", {
+            bookId,
+            bookRoot: canonicalBook,
+            store: syncedForeshadows.store
+          });
+        }
+      } catch {
+        // ignore foreshadow link sync failure
+      }
+
       if (!timeMachineService) return;
       const token = randomUUID();
       const staged: Array<{ tmp: string; to: string }> = [];
@@ -691,6 +730,11 @@ app.whenReady().then(() => {
         mainWindow.webContents.send("workspace:openFileInMain", relPath);
       }
     }
+  });
+
+  registerForeshadowIpcHandlers({
+    getWorkspaceRootForSender,
+    broadcastForeshadowChanged: (event) => broadcastToWindows("foreshadow:changed", event)
   });
 
   registerSettingsIpcHandlers({

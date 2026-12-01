@@ -1,6 +1,19 @@
 import { syntaxTree } from "@codemirror/language";
-import { type EditorState, type Extension, type Range } from "@codemirror/state";
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import {
+  StateField,
+  type EditorState,
+  type Extension,
+  type Range,
+  type Text
+} from "@codemirror/state";
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  type DecorationSet,
+  type ViewUpdate
+} from "@codemirror/view";
 
 const WIKILINK_RE = /\[\[([^\]]+)\]\]/g;
 
@@ -37,18 +50,84 @@ class WikiLinkWidget extends WidgetType {
   }
 }
 
-function getFrontmatterEndOffset(state: EditorState): number {
-  const doc = state.doc;
-  if (doc.lines < 2 || doc.line(1).text.trim() !== "---") return 0;
+class HiddenFrontmatterWidget extends WidgetType {
+  override eq(other: WidgetType): boolean {
+    return other instanceof HiddenFrontmatterWidget;
+  }
+
+  override toDOM(): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "ns-cm-hidden-frontmatter";
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
+}
+
+export interface FrontmatterBlockRange {
+  from: number;
+  to: number;
+  endOffset: number;
+  closeLineNumber: number;
+}
+
+/**
+ * Detects a leading YAML frontmatter fence (`---\n...\n---`) at the top of a document.
+ */
+export function getFrontmatterBlockRange(doc: Text): FrontmatterBlockRange | null {
+  if (doc.lines < 2 || doc.line(1).text.trim() !== "---") return null;
   const maxScan = Math.min(doc.lines, 80);
   for (let i = 2; i <= maxScan; i++) {
     const line = doc.line(i);
     if (line.text.trim() === "---") {
-      return line.to;
+      return {
+        from: 0,
+        to: line.to,
+        endOffset: i < doc.lines ? line.to + 1 : line.to,
+        closeLineNumber: i
+      };
     }
   }
-  return 0;
+  return null;
 }
+
+function buildFrontmatterFieldDecorations(doc: Text): DecorationSet {
+  const fm = getFrontmatterBlockRange(doc);
+  if (!fm || fm.closeLineNumber >= doc.lines) {
+    // Only hide with block replace when there is at least one body line below;
+    // if the file contains only frontmatter, keep an editable line after it or skip block collapse.
+    if (!fm) return Decoration.none;
+    return Decoration.set([
+      Decoration.replace({
+        block: true,
+        widget: new HiddenFrontmatterWidget()
+      }).range(0, fm.to)
+    ]);
+  }
+  return Decoration.set([
+    Decoration.replace({
+      block: true,
+      widget: new HiddenFrontmatterWidget()
+    }).range(0, fm.to)
+  ]);
+}
+
+/**
+ * CM6 StateField that permanently hides leading YAML frontmatter blocks (`---\n...\n---`)
+ * using a block-level Decoration.replace (required by CM6 for multi-line/block replace).
+ */
+export const frontmatterHideField = StateField.define<DecorationSet>({
+  create(state) {
+    return buildFrontmatterFieldDecorations(state.doc);
+  },
+  update(value, tr) {
+    if (!tr.docChanged) return value;
+    return buildFrontmatterFieldDecorations(tr.state.doc);
+  },
+  provide: (field) => [
+    EditorView.decorations.from(field),
+    EditorView.atomicRanges.of((view) => view.state.field(field))
+  ]
+});
 
 function selectionOverlapsRange(state: EditorState, from: number, to: number): boolean {
   for (const r of state.selection.ranges) {
@@ -74,33 +153,42 @@ function headingClassForNode(name: string): string | null {
     case "ATXHeading3":
       return "ns-cm-h3";
     case "ATXHeading4":
-      return "ns-cm-h4";
     case "ATXHeading5":
-      return "ns-cm-h5";
     case "ATXHeading6":
-      return "ns-cm-h6";
+      return "ns-cm-h4";
     default:
       return null;
   }
 }
 
-function buildLivePreviewDecorations(view: EditorView): DecorationSet {
-  const state = view.state;
+export function collectLivePreviewDecorations(
+  state: EditorState,
+  visibleRanges: ReadonlyArray<{ from: number; to: number }>
+): {
+  decorations: DecorationSet;
+  atomicHeaderMarks: DecorationSet;
+} {
   const tree = syntaxTree(state);
-  const fmEnd = getFrontmatterEndOffset(state);
+  const fmRange = getFrontmatterBlockRange(state.doc);
+  const fmEnd = fmRange ? fmRange.endOffset : 0;
   const decorations: Range<Decoration>[] = [];
+  const atomicHeaderList: Range<Decoration>[] = [];
   const hiddenRanges: Array<{ from: number; to: number }> = [];
   const styledLines = new Set<number>();
   const codeRanges: Array<{ from: number; to: number }> = [];
 
-  const pushHidden = (from: number, to: number) => {
+  const pushHidden = (from: number, to: number, atomic = false) => {
     if (from >= to) return;
     if (hiddenRanges.some((r) => from < r.to && to > r.from)) return;
     hiddenRanges.push({ from, to });
-    decorations.push(Decoration.replace({}).range(from, to));
+    const deco = Decoration.replace({});
+    decorations.push(deco.range(from, to));
+    if (atomic) {
+      atomicHeaderList.push(deco.range(from, to));
+    }
   };
 
-  for (const { from: visFrom, to: visTo } of view.visibleRanges) {
+  for (const { from: visFrom, to: visTo } of visibleRanges) {
     const scanFrom = Math.max(visFrom, fmEnd);
     if (scanFrom >= visTo) continue;
 
@@ -118,15 +206,15 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
           return;
         }
 
+        // Permanently hide HeaderMark (`# ` .. `###### `) even when cursor/selection is inside the heading
         if (node.name === "HeaderMark") {
           const parent = node.node.parent;
           if (parent && headingClassForNode(parent.name)) {
             const line = state.doc.lineAt(node.from);
-            if (!selectionOverlapsLines(state, line.from, line.to)) {
-              const nextChar = state.sliceDoc(node.to, node.to + 1);
-              const hideTo = nextChar === " " ? node.to + 1 : node.to;
-              pushHidden(node.from, hideTo);
-            }
+            const afterMark = state.sliceDoc(node.to, line.to);
+            const spaceMatch = /^[ \t]+/.exec(afterMark);
+            const hideTo = spaceMatch ? node.to + spaceMatch[0].length : node.to;
+            pushHidden(line.from, hideTo, true);
           }
           return;
         }
@@ -193,7 +281,6 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
       }
     });
 
-    // Scan visible slice for [[wikilinks]] outside code blocks
     const sliceText = state.sliceDoc(scanFrom, visTo);
     WIKILINK_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
@@ -233,25 +320,37 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
     }
   }
 
-  return Decoration.set(decorations, true);
+  return {
+    decorations: Decoration.set(decorations, true),
+    atomicHeaderMarks: Decoration.set(atomicHeaderList, true)
+  };
 }
+
+const livePreviewPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    atomicHeaderMarks: DecorationSet;
+    constructor(view: EditorView) {
+      const built = collectLivePreviewDecorations(view.state, view.visibleRanges);
+      this.decorations = built.decorations;
+      this.atomicHeaderMarks = built.atomicHeaderMarks;
+    }
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged || update.selectionSet) {
+        const built = collectLivePreviewDecorations(update.view.state, update.view.visibleRanges);
+        this.decorations = built.decorations;
+        this.atomicHeaderMarks = built.atomicHeaderMarks;
+      }
+    }
+  },
+  {
+    decorations: (v) => v.decorations,
+    provide: (plugin) =>
+      EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomicHeaderMarks ?? Decoration.none)
+  }
+);
 
 export function livePreviewExtension(enabled: boolean): Extension {
   if (!enabled) return [];
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      constructor(view: EditorView) {
-        this.decorations = buildLivePreviewDecorations(view);
-      }
-      update(update: ViewUpdate): void {
-        if (update.docChanged || update.viewportChanged || update.selectionSet) {
-          this.decorations = buildLivePreviewDecorations(update.view);
-        }
-      }
-    },
-    {
-      decorations: (v) => v.decorations
-    }
-  );
+  return [frontmatterHideField, livePreviewPlugin];
 }
