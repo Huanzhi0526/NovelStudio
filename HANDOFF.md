@@ -3,9 +3,9 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **当前目标版本**：`v0.2.0`（已完成 Milestone 1 ~ Milestone 4 全量实现、跨模型审阅收口、本地门禁与 `v0.2.0` 版本号/文档同步，正在交由 GPT Sol 执行四目标跨平台打包验证与 GitHub `v0.2.0` 正式发版；详见 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md) 与 [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md)）。
+- `v0.2.0` 已完成全部五个里程碑并正式发布。 [发布说明](docs/releases/v0.2.0.md) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.2.0)
 - **上版已发布基线**：`v0.1.0`（详见 [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md) 与试用反馈 [`docs/feedback/v0.1.0.md`](docs/feedback/v0.1.0.md)）。
-- **本地验证基准（`v0.2.0`）**：`npm run check-licenses`（688 个包 0 违规）、`npm run typecheck`（0 errors）、`npm test`（28 套测试套件 / 122 项测试全绿）、`npm run build` 及 Electron 主进程 CJS 加载冒烟全通过。
+- `v0.2.0` 本地许可证检查（688 个包）、类型检查、测试（28 套 / 122 项）、生产构建和 Linux 目录打包均通过。实测 `app.asar` 启动、Pi 双协议流式回复、SQLite FTS5 检索和 `electron-updater` 加载，确认包内无 `opencode` 二进制。
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性（不再依赖外部 OpenCode 二进制拉取）。
 
 ## v0.2.0 里程碑交付记录（2026-12-01）
@@ -29,6 +29,10 @@
 - 落地零侵入多文件夹只读知识库引擎（`kb-docx-parser.ts`、`kb-folder-scanner.ts`、`kb-sqlite-index.ts`、`kb-mount-manager.ts`、`kb-first-retriever.ts`、`kb-ipc.ts`），兼容 `.md`/`.txt`（UTF-8/GB18030/GBK/Big5）/`.epub`/`.docx`/`.canvas`，支持短篇卡片全篇入库与长篇原著分卷切块双粒度索引、增量同步与全局/按书启停。
 - 落地创作助手三层「知识库优先输出」（目录地图 + 提问前 FTS5 预检索 + `kb_list_tree`/`kb_search`/`kb_read_doc`/`kb_read_range` 共 20 工具 MCP & Pi 沙盒工具 + 来源胶囊与 `KbReaderModal`）、左侧栏第 3 常驻标签「知识库」（`Ctrl+Shift+K`）及 `Alt+Shift+E` 技巧卡附加。
 - 完成 GPT Sol 独立审阅与主控自检全量加固（注：因 Opus 额度耗尽按作者指令跳过 M4 Opus 审阅改由主控自检补齐）：强制全路径每书挂载作用域与 IPC `bookKey` 越界鉴权、剥离 Agent 工具响应中的宿主机路径与禁用库元数据、挂载目录身份锚定与受限 `fd` 读字节上限、外部知识库数据边界防 Prompt 注入隔离、并发 `removeMount` 排空与外键防孤儿行、多卷 TXT/EPUB 全局段落编号、SQLite 字面量路径前缀防 `LIKE` 通配符泄露、DOCX/EPUB 实体越界与 ZIP 条目预检、助手回合并发锁、`/compact` 引用保留、`Alt+Shift+E` 技巧卡主进程侧鉴权解析，以及 `HeadlessTemplateDriver` `{{system}}` 去重。
+
+### v0.2.0 Milestone 5：跨平台发版验收
+- 修复 Windows 知识库短路径解析和 CLI 测试的 `.cmd` 包装脚本，并统一发布任务生成的 Linux x64 安装包文件名。 [三系统 CI #46636076150](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46636076150)
+- 四个打包目标与发布任务全绿，发布页的 10 项资产齐全并记录了文件大小和 SHA-256。流水线校验了 Linux 和 Windows 的更新清单、SHA-512 和 NSIS `.blockmap`。 [Release #46636429052](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46636429052)
 
 ## 已完成里程碑记录
 
@@ -152,9 +156,9 @@
 - [x] Milestone 5：轻量本地参考书架（FTS5 + 繁简分词）、正文本地时光机与 TXT/EPUB3/DOCX 导出
 - [x] Milestone 6：三端打包配置、GitHub Actions Release 流水线与最终验收发布
 
-### v0.2.0（开发中 / 待发版验收，详见 [`docs/plans/v0.2.0.md`](docs/plans/v0.2.0.md)）
+### v0.2.0（已发布，详见 [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md)）
 - [x] Milestone 1：数据安全底座（三态退出确认、防崩草稿恢复、重启恢复现场）、导出预览与智能标题去重、章节改名联动看板及 P0–P3 / UX 修复
 - [x] Milestone 2：内置默认 Harness 切换为纯 TS `Pi`（`@earendil-works/pi-agent-core` + `pi-ai`）并退役捆绑 OpenCode 二进制
 - [x] Milestone 3：AI 扩写与创作助手双槽位彻底解耦 + 类 T3 Code 多协议外部 CLI 驱动与自定义 CLI 注册表 + 当前打开文档共创感知
 - [x] Milestone 4：外部本地知识库零侵入多文件夹挂载、自适应文档粒度索引、创作助手「知识库优先输出」三层机制与左侧「知识库」工作台入口
-- [ ] Milestone 5：四目标跨平台打包验证、GitHub Actions CI/Release 全绿与 `v0.2.0` 正式上架（委派 GPT Sol 验收中）
+- [x] Milestone 5 已完成四目标打包验证、GitHub Actions CI/Release 和 `v0.2.0` 正式发布。
