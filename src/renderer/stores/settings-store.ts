@@ -50,6 +50,7 @@ export interface SettingsStoreState {
   setWebSearchEnabled(enabled: boolean): Promise<void>;
   setAutoCheckUpdates(enabled: boolean): Promise<void>;
   setAutoSaveEnabled(enabled: boolean): Promise<void>;
+  setKbPriorityEnabled(enabled: boolean): Promise<void>;
   loadSkills(bookKey?: string): Promise<void>;
   importSkillFolder(bookKey?: string): Promise<void>;
   importSkillZip(bookKey?: string): Promise<void>;
@@ -326,6 +327,16 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     const api = window.novelApi;
     if (!api) return;
     const res = await api.settings.updateApp({ autoSaveEnabled: enabled });
+    if (res.ok) {
+      set({ appSettings: res.data });
+      useWorkspaceStore.setState({ settings: res.data });
+    }
+  },
+
+  setKbPriorityEnabled: async (enabled) => {
+    const api = window.novelApi;
+    if (!api) return;
+    const res = await api.settings.updateApp({ kbPriorityEnabled: enabled });
     if (res.ok) {
       set({ appSettings: res.data });
       useWorkspaceStore.setState({ settings: res.data });

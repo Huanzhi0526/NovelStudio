@@ -2,6 +2,7 @@ import type {
   ExpansionTargetLength,
   SelectionQuickAction
 } from "./editor-types";
+import type { KbCitation } from "./kb-types";
 import type { ReferenceSearchResult } from "./m5-types";
 import type { ExpansionTriggerSyntax, LineDiffOp, ToolStepLike } from "./types";
 
@@ -216,6 +217,7 @@ export interface AssistantMessage {
   mentions?: string[];
   attachments?: AssistantAttachmentRef[];
   referenceSearch?: ReferenceSearchResult;
+  kbCitations?: KbCitation[];
 }
 
 export interface AssistantThreadSummary {
@@ -291,6 +293,7 @@ export interface AssistantRuntimeState {
   activeTarget?: AiChannelTarget;
   activeChannelLabel?: string;
   activeCliProtocol?: CliProtocol;
+  activeKbCount?: number;
   lastError: { code?: string; message: string } | null;
   pendingScopeSync: boolean;
 }
@@ -366,6 +369,7 @@ export interface AssistantSendPayload extends AssistantBookScopePayload {
     text: string;
   }>;
   activeDocument?: AssistantActiveDocument;
+  kbPriorityEnabled?: boolean;
   modelId?: string;
   requestId?: string;
 }

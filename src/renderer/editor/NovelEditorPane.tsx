@@ -501,6 +501,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         defaultTargetLength={expansionDefaultLength}
         initialUseMaterials={expansion.modalState.initialUseMaterials}
         initialMaterials={expansion.modalState.initialMaterials}
+        initialKbCards={expansion.modalState.initialKbCards}
         initialPromptOverride={expansion.modalState.initialPromptOverride}
         initialExtraInstruction={expansion.modalState.initialExtraInstruction}
         initialTargetLength={expansion.modalState.initialTargetLength}

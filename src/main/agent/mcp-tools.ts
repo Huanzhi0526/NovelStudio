@@ -3,7 +3,13 @@ import { resolve } from "node:path";
 import type {
   BoardPatchOp,
   BookVisualBoard,
-  FileWriteSnapshot
+  FileWriteSnapshot,
+  KbCitation,
+  KbDocKind,
+  KbReadDocResult,
+  KbReadRangeResult,
+  KbSearchResult,
+  KbTreeResult
 } from "../../shared/types";
 import { isStrictlyInside } from "../book/book-sandbox-fs";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
@@ -43,9 +49,44 @@ export interface ReferenceProvider {
   }): Promise<unknown> | unknown;
 }
 
+export interface KnowledgeBaseProvider {
+  listTree(options?: {
+    bookKey?: string | null;
+    mountId?: string;
+    folderPrefix?: string;
+    docKind?: KbDocKind;
+    limit?: number;
+  }): KbTreeResult;
+  search(
+    query: string,
+    options?: {
+      bookKey?: string | null;
+      mountId?: string;
+      folderPrefix?: string;
+      docKind?: KbDocKind;
+      limit?: number;
+    }
+  ): KbSearchResult;
+  readDoc(
+    docId: string,
+    options?: { bookKey?: string | null; enforceBookScope?: boolean; maxLongPreviewChars?: number }
+  ): KbReadDocResult;
+  readRange(
+    docId: string,
+    startIdx?: number,
+    endIdx?: number,
+    beforeCount?: number,
+    afterCount?: number,
+    options?: { bookKey?: string | null; enforceBookScope?: boolean; maxChars?: number }
+  ): KbReadRangeResult;
+}
+
 export interface ToolExecutionContext {
   adapter: VaultBookAdapter | null;
   referenceProvider?: ReferenceProvider | null;
+  kbProvider?: KnowledgeBaseProvider | null;
+  kbBookKey?: string | null;
+  onKbCitation?: (citation: KbCitation) => void;
   isWebSearchEnabled?: () => boolean;
   onWriteSnapshot?: (snapshot: FileWriteSnapshot, summary: string) => { changeId: string };
 }
@@ -289,6 +330,146 @@ export async function executeBookMcpTool(
         start: typeof args.start === "string" ? args.start : undefined,
         end: typeof args.end === "string" ? args.end : undefined
       });
+    }
+
+    case "kb_list_tree": {
+      if (!ctx.kbProvider) {
+        return {
+          available: false,
+          mounts: [],
+          folders: [],
+          docs: [],
+          totalDocs: 0,
+          message: "本地知识库服务未初始化或尚未挂载文件夹。"
+        };
+      }
+      const docKind =
+        args.docKind === "note" || args.docKind === "long_work" ? args.docKind : undefined;
+      const limit =
+        typeof args.limit === "number" && Number.isFinite(args.limit)
+          ? Math.min(300, Math.max(1, Math.trunc(args.limit)))
+          : 100;
+      const tree = ctx.kbProvider.listTree({
+        bookKey: ctx.kbBookKey ?? null,
+        mountId: typeof args.mountId === "string" ? args.mountId.trim() || undefined : undefined,
+        folderPrefix:
+          typeof args.folderPrefix === "string" ? args.folderPrefix.trim() || undefined : undefined,
+        docKind,
+        limit
+      });
+      // Strip disabled mounts and host filesystem admin metadata from agent responses
+      return {
+        mounts: tree.mounts
+          .filter((m) => m.effectiveEnabled)
+          .map((m) => ({
+            id: m.id,
+            name: m.name,
+            docCount: m.docCount,
+            noteCount: m.noteCount,
+            longWorkCount: m.longWorkCount
+          })),
+        folders: tree.folders,
+        docs: tree.docs,
+        totalDocs: tree.totalDocs
+      };
+    }
+
+    case "kb_search": {
+      const query = String(args.query ?? "").trim();
+      if (!query || query.length > 1000) throw new Error("知识库检索词无效");
+      if (!ctx.kbProvider) {
+        return {
+          available: false,
+          query,
+          hits: [],
+          totalCount: 0,
+          activeMountCount: 0,
+          message: "当前尚未挂载任何本地知识库文件夹。"
+        };
+      }
+      const docKind =
+        args.docKind === "note" || args.docKind === "long_work" ? args.docKind : undefined;
+      const limit =
+        typeof args.limit === "number" && Number.isFinite(args.limit)
+          ? Math.min(30, Math.max(1, Math.trunc(args.limit)))
+          : 12;
+      return ctx.kbProvider.search(query, {
+        bookKey: ctx.kbBookKey ?? null,
+        mountId: typeof args.mountId === "string" ? args.mountId.trim() || undefined : undefined,
+        folderPrefix:
+          typeof args.folderPrefix === "string" ? args.folderPrefix.trim() || undefined : undefined,
+        docKind,
+        limit
+      });
+    }
+
+    case "kb_read_doc": {
+      const docId = String(args.docId ?? "").trim();
+      if (!docId) throw new Error("缺少 docId");
+      if (!ctx.kbProvider) throw new Error("当前尚未挂载本地知识库");
+      const doc = ctx.kbProvider.readDoc(docId, {
+        bookKey: ctx.kbBookKey ?? null,
+        enforceBookScope: true
+      });
+      ctx.onKbCitation?.({
+        docId: doc.docId,
+        mountId: doc.mountId,
+        mountName: doc.mountName,
+        relPath: doc.relPath,
+        title: doc.title,
+        docKind: doc.docKind,
+        snippet: doc.content.replace(/\s+/g, " ").trim().slice(0, 180),
+        paragraphStart: 1,
+        paragraphEnd: Math.max(1, Math.min(doc.paragraphCount, 12)),
+        source: "tool_read",
+        ...(doc.docSha256 ? { docSha256: doc.docSha256 } : {})
+      });
+      return doc;
+    }
+
+    case "kb_read_range": {
+      const docId = String(args.docId ?? "").trim();
+      if (!docId) throw new Error("缺少 docId");
+      if (!ctx.kbProvider) throw new Error("当前尚未挂载本地知识库");
+      const startIdx =
+        typeof args.startIdx === "number" && Number.isFinite(args.startIdx)
+          ? Math.trunc(args.startIdx)
+          : undefined;
+      const endIdx =
+        typeof args.endIdx === "number" && Number.isFinite(args.endIdx)
+          ? Math.trunc(args.endIdx)
+          : undefined;
+      const beforeCount =
+        typeof args.beforeCount === "number" && Number.isFinite(args.beforeCount)
+          ? Math.trunc(args.beforeCount)
+          : undefined;
+      const afterCount =
+        typeof args.afterCount === "number" && Number.isFinite(args.afterCount)
+          ? Math.trunc(args.afterCount)
+          : undefined;
+      const range = ctx.kbProvider.readRange(docId, startIdx, endIdx, beforeCount, afterCount, {
+        bookKey: ctx.kbBookKey ?? null,
+        enforceBookScope: true
+      });
+      ctx.onKbCitation?.({
+        docId: range.docId,
+        mountId: range.mountId,
+        mountName: range.mountName,
+        relPath: range.relPath,
+        title: range.title,
+        docKind: range.docKind,
+        snippet: range.paragraphs
+          .map((p) => p.text)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 180),
+        paragraphStart: range.startOrdinal,
+        paragraphEnd: range.endOrdinal,
+        source: "tool_read",
+        ...(range.docSha256 ? { docSha256: range.docSha256 } : {})
+      });
+      return range;
     }
 
     case "web_search": {

@@ -332,3 +332,22 @@ export type {
   UpdateStatus,
   UpdateSupportMode
 } from "./updater-types";
+
+export type {
+  KbCitation,
+  KbDocFormat,
+  KbDocKind,
+  KbDocSummary,
+  KbFolderSummary,
+  KbMountConfig,
+  KbMountStatus,
+  KbOverview,
+  KbParagraphItem,
+  KbPickMountResult,
+  KbReadDocResult,
+  KbReadRangeResult,
+  KbSearchHit,
+  KbSearchResult,
+  KbSyncProgressEvent,
+  KbTreeResult
+} from "./kb-types";

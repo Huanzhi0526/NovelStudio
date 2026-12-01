@@ -6,6 +6,7 @@ import type {
   DraftRecoveryEntry,
   ExpansionSyntaxOptions,
   FileTreeNode,
+  KbDocKind,
   ReferenceSourceKind,
   ThemeMode,
   WorkspaceChangeEvent,
@@ -60,8 +61,18 @@ export interface CreateDocModalState {
   targetBookRoot?: string;
 }
 
-export type SidebarTab = "files" | "search";
+export type SidebarTab = "files" | "search" | "kb";
 export type BottomBoardTab = "storyline" | "curve" | "outline";
+
+export interface KbReaderTarget {
+  docId: string;
+  title?: string;
+  mountName?: string;
+  relPath?: string;
+  docKind?: KbDocKind;
+  startOrdinal?: number;
+  endOrdinal?: number;
+}
 
 export type PromptDialogState =
   | {
@@ -113,6 +124,7 @@ export interface WorkspaceState {
   commandPaletteOpen: boolean;
   exportModalOpen: boolean;
   evidenceReaderTarget: EvidenceReaderTarget | null;
+  kbReaderTarget: KbReaderTarget | null;
   searchQuery: string;
   searchResults: WorkspaceSearchMatch[];
   searchLoading: boolean;
@@ -178,6 +190,8 @@ export interface WorkspaceState {
   setExportModalOpen(open: boolean): void;
   openEvidenceReader(target: EvidenceReaderTarget): void;
   closeEvidenceReader(): void;
+  openKbReader(target: KbReaderTarget): void;
+  closeKbReader(): void;
   setPromptDialog(dialog: PromptDialogState | null): void;
   setUnsavedModal(req: UnsavedChangesRequest | null): void;
   resolveUnsavedModal(choice: "save" | "discard" | "cancel"): Promise<void>;

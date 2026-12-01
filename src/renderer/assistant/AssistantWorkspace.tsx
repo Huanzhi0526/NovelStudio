@@ -36,6 +36,7 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
     mentions: string[];
     attachments: Array<{ relPath: string; startLine: number; endLine: number; text: string }>;
     activeDocument?: AssistantActiveDocument;
+    kbPriorityEnabled: boolean;
   }) => {
     return send({
       ...(activeBook
@@ -44,6 +45,7 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
       text: params.text,
       mentions: params.mentions,
       attachments: params.attachments,
+      kbPriorityEnabled: params.kbPriorityEnabled,
       ...(params.activeDocument ? { activeDocument: params.activeDocument } : {})
     });
   };

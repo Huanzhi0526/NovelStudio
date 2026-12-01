@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AlertCircle, Files, Minimize2, Search, X } from "lucide-react";
+import { AlertCircle, Files, Library, Minimize2, Search, X } from "lucide-react";
 import { formatShortcut, matchGlobalWorkbenchShortcut } from "../../shared/shortcut-label";
 import { EvidenceReaderModal } from "../assistant/EvidenceReaderModal";
+import { KbReaderModal } from "../assistant/KbReaderModal";
 import { ExportBookModal } from "../settings/ExportBookModal";
 import { SettingsModal } from "../settings/SettingsModal";
 import { useAssistantStore } from "../stores/assistant-store";
@@ -19,6 +20,7 @@ import { DockviewWorkspace } from "./DockviewWorkspace";
 import { DraftRecoveryModal } from "./DraftRecoveryModal";
 import { RightAssistantShell } from "./RightAssistantShell";
 import { SidebarFilesTree } from "./SidebarFilesTree";
+import { SidebarKnowledgePanel } from "./SidebarKnowledgePanel";
 import { SidebarSearchPanel } from "./SidebarSearchPanel";
 import { TopHeaderBar } from "./TopHeaderBar";
 import { UnsavedChangesModal } from "./UnsavedChangesModal";
@@ -241,6 +243,11 @@ export function WorkbenchShell() {
         setSidebarTab("search");
         return;
       }
+      if (action === "sidebar-kb") {
+        e.preventDefault();
+        setSidebarTab("kb");
+        return;
+      }
       if (action === "toggle-board") {
         e.preventDefault();
         toggleBottomDrawer();
@@ -263,7 +270,14 @@ export function WorkbenchShell() {
         const ws = useWorkspaceStore.getState();
         const settingsOpen = useSettingsStore.getState().modalOpen;
         const hasFloatingOverlay =
-          Boolean(ws.commandPaletteOpen || ws.promptDialog || ws.exportModalOpen || ws.evidenceReaderTarget || settingsOpen) ||
+          Boolean(
+            ws.commandPaletteOpen ||
+              ws.promptDialog ||
+              ws.exportModalOpen ||
+              ws.evidenceReaderTarget ||
+              ws.kbReaderTarget ||
+              settingsOpen
+          ) ||
           Boolean(document.querySelector("dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer"));
         if (ws.focusMode && !hasFloatingOverlay) {
           e.preventDefault();
@@ -348,10 +362,26 @@ export function WorkbenchShell() {
                 <Search size={13} />
                 <span>全书搜索</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "kb"}
+                className={`ns-sidebar-tab ${sidebarTab === "kb" ? "is-active" : ""}`}
+                onClick={() => setSidebarTab("kb")}
+              >
+                <Library size={13} />
+                <span>知识库</span>
+              </button>
             </div>
 
             <div className="ns-sidebar-content">
-              {sidebarTab === "files" ? <SidebarFilesTree /> : <SidebarSearchPanel />}
+              {sidebarTab === "files" ? (
+                <SidebarFilesTree />
+              ) : sidebarTab === "search" ? (
+                <SidebarSearchPanel />
+              ) : (
+                <SidebarKnowledgePanel />
+              )}
             </div>
 
             <div
@@ -412,6 +442,7 @@ export function WorkbenchShell() {
       <DraftRecoveryModal />
       <SettingsModal />
       <EvidenceReaderModal />
+      <KbReaderModal />
       <ExportBookModal />
 
       {quittingLocked && (

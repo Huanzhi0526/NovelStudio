@@ -16,6 +16,7 @@ import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
 import { assertTrustedIpcSender } from "./ipc/ipc-guard";
+import { registerKbIpcHandlers } from "./ipc/kb-ipc";
 import { registerM5IpcHandlers } from "./ipc/m5-ipc";
 import { registerSessionIpcHandlers } from "./ipc/session-ipc";
 import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
@@ -24,6 +25,7 @@ import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
 import { registerExpansionEngine } from "./llm/expansion-contract";
 import { ProviderManager } from "./llm/provider-presets";
 import { StatelessExpansionRunner } from "./llm/stateless-expansion-runner";
+import { KnowledgeBaseStore } from "./reference/kb-mount-manager";
 import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
 import { AppUpdaterService } from "./updater/app-updater";
@@ -39,6 +41,7 @@ const popoutBoardBindings = new Map<number, { workspaceRoot: string; bookRoot: s
 let runtimeController: WorkspaceRuntimeController | null = null;
 let assistantService: AssistantService | null = null;
 let shelfStore: ReferenceShelfStore | null = null;
+let kbStore: KnowledgeBaseStore | null = null;
 let timeMachineService: BookTimeMachineService | null = null;
 let updaterService: AppUpdaterService | null = null;
 let draftStore: DraftRecoveryStore | null = null;
@@ -79,7 +82,8 @@ function runAppCleanupOnce(): Promise<void> {
       updaterService?.dispose();
       await Promise.allSettled([
         assistantService?.dispose(),
-        runtimeController?.dispose()
+        runtimeController?.dispose(),
+        kbStore?.dispose()
       ]);
       shelfStore?.close();
       timeMachineService?.closeAll();
@@ -440,6 +444,13 @@ app.whenReady().then(() => {
       settingsStore.update({ externalReferenceDbPath: nextPath });
     }
   });
+  kbStore = new KnowledgeBaseStore({
+    dbPath: join(userDataDir, "knowledge-base", "kb-index.sqlite"),
+    onSyncProgress: (progress) => broadcastToWindows("kb:syncProgress", progress),
+    onChanged: () => {
+      void assistantService?.notifyConfigChanged();
+    }
+  });
   timeMachineService = new BookTimeMachineService({
     storageDir: join(userDataDir, "time-machine")
   });
@@ -458,6 +469,7 @@ app.whenReady().then(() => {
     cliRegistry,
     skillsManager,
     referenceProvider: shelfStore,
+    kbStore,
     resolveAuthorizedBookScope: (scope) => {
       if (!scope) return undefined;
       const rawRoot = scope.bookRoot?.trim();
@@ -662,6 +674,7 @@ app.whenReady().then(() => {
   registerEditorIpcHandlers({
     getWorkspaceRootForSender,
     statsDir: userDataDir,
+    kbStore,
     broadcastExpansionChunk: (event) => broadcastToWindows("expansion:chunk", event)
   });
 
@@ -696,6 +709,13 @@ app.whenReady().then(() => {
     timeMachine: timeMachineService,
     getWorkspaceRootForSender,
     getMainWindow: () => mainWindow
+  });
+
+  registerKbIpcHandlers({
+    kbStore,
+    getMainWindow: () => mainWindow,
+    getWorkspaceRootForSender,
+    onKbChanged: () => assistantService?.notifyConfigChanged()
   });
 
   registerSessionIpcHandlers({

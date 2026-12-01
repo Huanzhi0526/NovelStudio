@@ -16,6 +16,7 @@ import {
   PanelLeft,
   PanelRight,
   Pilcrow,
+  RefreshCw,
   Search,
   Settings,
   Share2,
@@ -127,6 +128,31 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       shortcut: formatShortcut("Mod+Shift+F"),
       icon: Search,
       run: () => deps.setSidebarTab("search")
+    },
+    {
+      id: "act:open-kb-sidebar",
+      kind: "action",
+      title: "打开知识库侧边栏",
+      subtitle: "切换到左侧「知识库」标签页进行繁简检索、精读与摘录",
+      shortcut: formatShortcut("Mod+Shift+K"),
+      icon: Library,
+      run: () => deps.setSidebarTab("kb")
+    },
+    {
+      id: "act:sync-kb",
+      kind: "action",
+      title: "同步本地知识库",
+      subtitle: "增量扫描已挂载外部知识库文件夹并更新 FTS5 索引",
+      icon: RefreshCw,
+      run: async () => {
+        if (!window.novelApi) return;
+        const res = await window.novelApi.kb.syncAll(activeBook?.bookRoot ?? null);
+        if (res.ok) {
+          deps.flashStatus(`本地知识库同步完成（共 ${res.data.totalDocs} 份资料）`);
+        } else {
+          deps.flashStatus(`知识库同步失败：${res.error}`);
+        }
+      }
     },
     {
       id: "act:board",
@@ -266,8 +292,8 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
     {
       id: "act:open-reference-shelf",
       kind: "action",
-      title: "打开本地参考书架（FTS5 检索与外部挂载）",
-      subtitle: "导入 .txt / .epub 参考书或挂载外部只读 reference-v2.sqlite",
+      title: "管理本地知识库与参考书架",
+      subtitle: "挂载多文件夹知识库、导入参考书或挂载 reference-v2.sqlite",
       icon: Library,
       run: () => deps.openSettingsModal("reference")
     },

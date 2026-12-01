@@ -56,7 +56,8 @@ function createDefaultSettings(): AppSettings {
     webSearchEnabled: true,
     autoCheckUpdates: true,
     autoSaveEnabled: false,
-    exportTitleMode: "smart_dedupe"
+    exportTitleMode: "smart_dedupe",
+    kbPriorityEnabled: true
   };
 }
 
@@ -151,6 +152,7 @@ export class AppSettingsStore {
       exportTitleMode: isValidExportTitleMode(raw.exportTitleMode)
         ? raw.exportTitleMode
         : "smart_dedupe",
+      kbPriorityEnabled: typeof raw.kbPriorityEnabled === "boolean" ? raw.kbPriorityEnabled : true,
       ...(expansionPrefs ? { expansionPrefs } : {}),
       ...(typeof raw.externalReferenceDbPath === "string" && raw.externalReferenceDbPath.trim()
         ? { externalReferenceDbPath: raw.externalReferenceDbPath.trim() }

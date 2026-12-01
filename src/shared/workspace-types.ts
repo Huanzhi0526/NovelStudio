@@ -71,6 +71,7 @@ export interface AppSettings {
   exportTitleMode?: BookExportTitleMode;
   expansionPrefs?: ExpansionGlobalPreferences;
   externalReferenceDbPath?: string | null;
+  kbPriorityEnabled?: boolean;
 }
 
 export interface DraftRecoveryEntry {

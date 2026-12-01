@@ -45,7 +45,7 @@ export function formatExternalCliPrompt(params: {
 }): string {
   const parts: string[] = [];
   if (params.systemPrompt?.trim()) {
-    parts.push(params.systemPrompt.trim());
+    parts.push(`<system_instructions>\n${params.systemPrompt.trim()}\n</system_instructions>`);
   }
   const history = (params.historyMessages ?? []).slice(-12);
   if (history.length > 0) {
@@ -66,7 +66,7 @@ export function formatExternalCliPrompt(params: {
       parts.push(lines.join("\n\n"));
     }
   }
-  parts.push(`【作者本轮消息】\n${params.userPrompt}`);
+  parts.push(`<user_turn>\n【作者本轮消息】\n${params.userPrompt}\n</user_turn>`);
   return parts.join("\n\n");
 }
 

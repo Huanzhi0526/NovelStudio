@@ -10,6 +10,7 @@ export interface ShortcutKeyEvent {
 export type WorkbenchShortcutAction =
   | "command-palette"
   | "sidebar-search"
+  | "sidebar-kb"
   | "toggle-board"
   | "toggle-focus"
   | "save-active"
@@ -76,6 +77,9 @@ export function matchGlobalWorkbenchShortcut(
   }
   if (mod && e.shiftKey && !e.altKey && lower === "f") {
     return "sidebar-search";
+  }
+  if (mod && e.shiftKey && !e.altKey && lower === "k") {
+    return "sidebar-kb";
   }
   if (e.altKey && !mod && !e.shiftKey && lower === "b") {
     return "toggle-board";

@@ -9,10 +9,12 @@ import type {
   BoardChangedEvent,
   FileWriteSnapshot,
   HarnessId,
+  KbCitation,
   ResolvedHarnessId
 } from "../../shared/types";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
 import type { ProviderManager } from "../llm/provider-presets";
+import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import type { AcpClient, AcpPermissionOutcome } from "./acp-client";
 import type { CliRegistry } from "./cli-drivers/cli-registry";
@@ -50,6 +52,7 @@ export interface BookEntry {
   partialThought: string;
   liveToolSteps: AssistantToolStep[];
   liveFileChanges: AssistantFileChange[];
+  liveKbCitations: KbCitation[];
   pendingPermissions: Map<string, PendingPermissionEntry>;
   lastError: { code?: string; message: string } | null;
   pendingScopeSync: boolean;
@@ -63,6 +66,7 @@ export interface AssistantServiceOptions {
   cliRegistry?: CliRegistry;
   skillsManager: SkillsManager;
   referenceProvider?: ReferenceProvider | null;
+  kbStore?: KnowledgeBaseStore | null;
   resolveAuthorizedBookScope?: (
     scope?: AssistantBookScopePayload
   ) => AssistantBookScopePayload | undefined;

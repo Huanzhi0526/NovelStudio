@@ -3,7 +3,9 @@ import JSZip from "jszip";
 import { lstatSync, readFileSync } from "node:fs";
 import { basename, extname, posix as pathPosix } from "node:path";
 import { cleanMarkdownForPureCopy, parseSimpleFrontmatter } from "../../shared/markdown-clean";
-import { readZipEntryWithBudget } from "../book/zip-budget";
+import { assertZipEntryCountWithinLimit, readZipEntryWithBudget } from "../book/zip-budget";
+
+export { assertZipEntryCountWithinLimit, readZipEntryWithBudget };
 
 export const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
 export const MAX_EPUB_ZIP_ENTRIES = 2000;
@@ -73,7 +75,7 @@ export function decodeBufferSmart(buf: Buffer): string {
   return new TextDecoder("gb18030", { fatal: false }).decode(buf);
 }
 
-function splitPlainTextToVolumes(rawText: string, bookTitle: string): ImportedVolume[] {
+export function splitPlainTextToVolumes(rawText: string, bookTitle: string): ImportedVolume[] {
   const lines = rawText.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
   const volumes: ImportedVolume[] = [];
 
@@ -146,6 +148,12 @@ function splitPlainTextToVolumes(rawText: string, bookTitle: string): ImportedVo
   return volumes;
 }
 
+function safeCodePoint(code: number): string {
+  if (!Number.isInteger(code) || code <= 0 || code > 0x10ffff) return "";
+  if (code >= 0xd800 && code <= 0xdfff) return "";
+  return String.fromCodePoint(code);
+}
+
 function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&nbsp;|&#160;/gi, " ")
@@ -154,14 +162,8 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&amp;/gi, "&")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_m, dec: string) => {
-      const code = Number(dec);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : "";
-    });
+    .replace(/&#(\d+);/g, (_m, dec: string) => safeCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => safeCodePoint(Number.parseInt(hex, 16)));
 }
 
 function extractXmlAttr(tag: string, attrName: string): string | null {
@@ -205,7 +207,8 @@ function htmlToParagraphs(html: string): { heading: string; lines: string[] } {
   return { heading, lines };
 }
 
-async function importEpubBuffer(buf: Buffer, fallbackTitle: string): Promise<ImportedBookPayload> {
+export async function importEpubBuffer(buf: Buffer, fallbackTitle: string): Promise<ImportedBookPayload> {
+  assertZipEntryCountWithinLimit(buf, MAX_EPUB_ZIP_ENTRIES, "EPUB");
   const zip = await JSZip.loadAsync(buf);
   const totalArchiveEntries = Object.keys(zip.files).length;
   if (totalArchiveEntries > MAX_EPUB_ZIP_ENTRIES) {

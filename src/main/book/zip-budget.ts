@@ -1,5 +1,69 @@
 import type JSZip from "jszip";
 
+const EOCD_SIGNATURE = 0x06054b50;
+const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
+const ZIP64_EOCD_SIGNATURE = 0x06064b50;
+const MAX_ZIP_CENTRAL_DIR_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Inspects the ZIP End-of-Central-Directory (and ZIP64 EOCD when present)
+ * BEFORE calling JSZip.loadAsync so archives with massive central directories
+ * or excessive entry counts are rejected without allocating metadata structures.
+ */
+export function assertZipEntryCountWithinLimit(
+  buf: Buffer,
+  maxEntries: number,
+  label: string
+): void {
+  if (buf.length < 22) return;
+  const minOffset = Math.max(0, buf.length - (22 + 0xffff));
+  let eocdPos = -1;
+  for (let pos = buf.length - 22; pos >= minOffset; pos -= 1) {
+    if (buf.readUInt32LE(pos) === EOCD_SIGNATURE) {
+      const commentLen = buf.readUInt16LE(pos + 20);
+      if (pos + 22 + commentLen === buf.length) {
+        eocdPos = pos;
+        break;
+      }
+    }
+  }
+  if (eocdPos < 0) return;
+
+  const diskEntries = buf.readUInt16LE(eocdPos + 8);
+  const totalEntries = buf.readUInt16LE(eocdPos + 10);
+  const centralDirBytes = buf.readUInt32LE(eocdPos + 12);
+
+  if (centralDirBytes !== 0xffffffff && centralDirBytes > MAX_ZIP_CENTRAL_DIR_BYTES) {
+    throw new Error(`${label} 中央目录元数据过大，已拒绝解析`);
+  }
+
+  if (totalEntries === 0xffff || diskEntries === 0xffff) {
+    const locPos = eocdPos - 20;
+    if (locPos >= 0 && buf.readUInt32LE(locPos) === ZIP64_LOCATOR_SIGNATURE) {
+      const z64OffsetBig = buf.readBigUInt64LE(locPos + 8);
+      if (z64OffsetBig <= BigInt(buf.length - 56)) {
+        const z64Offset = Number(z64OffsetBig);
+        if (buf.readUInt32LE(z64Offset) === ZIP64_EOCD_SIGNATURE) {
+          const z64Entries = buf.readBigUInt64LE(z64Offset + 32);
+          const z64CdSize = buf.readBigUInt64LE(z64Offset + 40);
+          if (z64CdSize > BigInt(MAX_ZIP_CENTRAL_DIR_BYTES)) {
+            throw new Error(`${label} 中央目录元数据过大，已拒绝解析`);
+          }
+          if (z64Entries > BigInt(maxEntries)) {
+            throw new Error(`${label} 内部条目数超过上限（>${maxEntries}）`);
+          }
+          return;
+        }
+      }
+    }
+    throw new Error(`${label} 内部条目数超过上限（>${maxEntries}）`);
+  }
+
+  if (Math.max(diskEntries, totalEntries) > maxEntries) {
+    throw new Error(`${label} 内部条目数超过上限（>${maxEntries}）`);
+  }
+}
+
 export interface ZipEntryBudgetLimits {
   maxEntryBytes: number;
   remainingTotalBytes: number;

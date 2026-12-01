@@ -18,6 +18,7 @@ import {
 export interface TemplateSubstitutionResult {
   args: string[];
   usedPromptPlaceholder: boolean;
+  usedSystemPlaceholder: boolean;
 }
 
 export function resolveHeadlessArgs(
@@ -27,6 +28,7 @@ export function resolveHeadlessArgs(
   const hasExplicitModel = Boolean(tokens.model && tokens.model !== CLI_DEFAULT_MODEL_ID);
   const resolved: string[] = [];
   let usedPromptPlaceholder = false;
+  let usedSystemPlaceholder = false;
 
   for (let i = 0; i < rawArgs.length; i++) {
     const arg = rawArgs[i];
@@ -44,6 +46,7 @@ export function resolveHeadlessArgs(
       next = next.split("{{prompt}}").join(tokens.prompt);
     }
     if (next.includes("{{system}}")) {
+      usedSystemPlaceholder = true;
       next = next.split("{{system}}").join(tokens.system ?? "");
     }
     if (next.includes("{{model}}")) {
@@ -52,7 +55,7 @@ export function resolveHeadlessArgs(
     resolved.push(next);
   }
 
-  return { args: resolved, usedPromptPlaceholder };
+  return { args: resolved, usedPromptPlaceholder, usedSystemPlaceholder };
 }
 
 export function extractJsonStreamDelta(line: string): {
@@ -145,12 +148,14 @@ export class HeadlessTemplateDriver implements CliDriver {
       throw new Error(`未检测到 ${input.instance.name} 可执行文件`);
     }
     const cfg = input.instance.customConfig;
+    const rawArgs = cfg?.args ?? [];
+    const hasSystemPlaceholder = rawArgs.some((arg) => arg.includes("{{system}}"));
     const combinedPrompt = formatExternalCliPrompt({
-      systemPrompt: input.systemPrompt,
+      systemPrompt: hasSystemPlaceholder ? undefined : input.systemPrompt,
       historyMessages: input.historyMessages,
       userPrompt: input.userPrompt
     });
-    const { args, usedPromptPlaceholder } = resolveHeadlessArgs(cfg?.args ?? [], {
+    const { args, usedPromptPlaceholder } = resolveHeadlessArgs(rawArgs, {
       prompt: combinedPrompt,
       model: input.modelId,
       system: input.systemPrompt
@@ -179,7 +184,10 @@ export class HeadlessTemplateDriver implements CliDriver {
     mkdirSync(input.scratchCwd, { recursive: true });
     const cfg = input.instance.customConfig;
     const rawArgs = cfg?.expansionArgs?.length ? cfg.expansionArgs : cfg?.args ?? [];
-    const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;
+    const hasSystemPlaceholder = rawArgs.some((arg) => arg.includes("{{system}}"));
+    const prompt = hasSystemPlaceholder
+      ? `严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`
+      : `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;
     const { args, usedPromptPlaceholder } = resolveHeadlessArgs(rawArgs, {
       prompt,
       model: input.modelId,

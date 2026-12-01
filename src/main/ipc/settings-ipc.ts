@@ -82,6 +82,9 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
           if (typeof patch.autoSaveEnabled === "boolean") {
             safePatch.autoSaveEnabled = patch.autoSaveEnabled;
           }
+          if (typeof patch.kbPriorityEnabled === "boolean") {
+            safePatch.kbPriorityEnabled = patch.kbPriorityEnabled;
+          }
           if (
             patch.exportTitleMode === "smart_dedupe" ||
             patch.exportTitleMode === "filename_strip_h1" ||

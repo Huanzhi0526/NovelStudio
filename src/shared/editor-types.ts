@@ -72,6 +72,8 @@ export interface ExpansionGenerateRequest {
   cleanBefore: string;
   cleanAfter: string;
   materials: ExpansionPromptMaterial[];
+  /** Optional KB craft-card doc IDs resolved and scope-checked in main process */
+  kbCardDocIds?: string[];
 }
 
 export interface ExpansionGenerateResponse {

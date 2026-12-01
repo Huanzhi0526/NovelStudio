@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Plus, Search, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, Library, Plus, Search, Sparkles } from "lucide-react";
 import { formatShortcut } from "../../shared/shortcut-label";
 import type {
   BookContextInfo,
   ExpansionTargetLength,
+  KbDocSummary,
   ResolvedMaterial
 } from "../../shared/types";
 import { ModalShell } from "../layout/ModalShell";
@@ -29,9 +30,16 @@ const LENGTH_OPTIONS: Array<{ value: ExpansionTargetLength; label: string }> = [
   { value: "long", label: "长 ~800字" }
 ];
 
+export interface ExpansionKbCardRef {
+  docId: string;
+  title: string;
+  mountName: string;
+}
+
 export interface ExpansionModalSubmitPayload {
   useMaterials: boolean;
   materials: ResolvedMaterial[];
+  kbCards?: ExpansionKbCardRef[];
   promptOverride?: string;
   extraInstruction?: string;
   targetLength: ExpansionTargetLength;
@@ -48,6 +56,7 @@ export interface ExpansionModalProps {
   defaultTargetLength: ExpansionTargetLength;
   initialUseMaterials?: boolean;
   initialMaterials?: ResolvedMaterial[];
+  initialKbCards?: ExpansionKbCardRef[];
   initialPromptOverride?: string;
   initialExtraInstruction?: string;
   initialTargetLength?: ExpansionTargetLength;
@@ -66,6 +75,7 @@ export function ExpansionModal({
   defaultTargetLength,
   initialUseMaterials,
   initialMaterials,
+  initialKbCards,
   initialPromptOverride,
   initialExtraInstruction,
   initialTargetLength,
@@ -84,6 +94,12 @@ export function ExpansionModal({
   const [allMaterials, setAllMaterials] = useState<ResolvedMaterial[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
 
+  const [kbSectionOpen, setKbSectionOpen] = useState(false);
+  const [kbQuery, setKbQuery] = useState("");
+  const [kbNoteDocs, setKbNoteDocs] = useState<KbDocSummary[]>([]);
+  const [kbLoading, setKbLoading] = useState(false);
+  const [selectedKbCards, setSelectedKbCards] = useState<ExpansionKbCardRef[]>([]);
+
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -93,6 +109,14 @@ export function ExpansionModal({
     setExtraInstruction(initialExtraInstruction ?? "");
     setPickerOpen(false);
     setPickerQuery("");
+    setKbQuery("");
+    const seededKb = (initialKbCards ?? []).slice(0, 3).map((c) => ({
+      docId: c.docId,
+      title: c.title,
+      mountName: c.mountName
+    }));
+    setSelectedKbCards(seededKb);
+    setKbSectionOpen(seededKb.length > 0);
 
     const nextUse =
       initialUseMaterials !== undefined
@@ -137,10 +161,83 @@ export function ExpansionModal({
     defaultTargetLength,
     initialUseMaterials,
     initialMaterials,
+    initialKbCards,
     initialPromptOverride,
     initialExtraInstruction,
     initialTargetLength
   ]);
+
+  useEffect(() => {
+    if (!open || !kbSectionOpen || !window.novelApi) return;
+    let alive = true;
+    setKbLoading(true);
+    const trimmed = kbQuery.trim();
+    const run = async () => {
+      if (trimmed) {
+        const res = await window.novelApi!.kb.search({
+          query: trimmed,
+          bookKey: book?.bookRoot ?? null,
+          docKind: "note",
+          limit: 20
+        });
+        if (!alive) return;
+        setKbLoading(false);
+        if (res.ok) {
+          setKbNoteDocs(
+            res.data.hits.map((h) => ({
+              docId: h.docId,
+              mountId: h.mountId,
+              mountName: h.mountName,
+              relPath: h.relPath,
+              folderPath: "",
+              title: h.title,
+              format: h.format,
+              docKind: h.docKind,
+              charCount: 0,
+              paragraphCount: h.paragraphEnd,
+              tags: h.tags,
+              aliases: [],
+              headings: [],
+              updatedAt: ""
+            }))
+          );
+        }
+      } else {
+        const res = await window.novelApi!.kb.listTree({
+          bookKey: book?.bookRoot ?? null,
+          docKind: "note",
+          limit: 60
+        });
+        if (!alive) return;
+        setKbLoading(false);
+        if (res.ok) {
+          setKbNoteDocs(res.data.docs);
+        }
+      }
+    };
+    const timer = setTimeout(() => void run(), trimmed ? 180 : 0);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [open, kbSectionOpen, kbQuery, book?.bookRoot]);
+
+  const toggleKbCard = (doc: KbDocSummary) => {
+    setSelectedKbCards((prev) => {
+      if (prev.some((c) => c.docId === doc.docId)) {
+        return prev.filter((c) => c.docId !== doc.docId);
+      }
+      if (prev.length >= 3) return prev;
+      return [
+        ...prev,
+        {
+          docId: doc.docId,
+          title: doc.title,
+          mountName: doc.mountName
+        }
+      ];
+    });
+  };
 
   const pickerCandidates = useMemo(() => {
     const existingPaths = new Set(materials.map((m) => m.path));
@@ -195,6 +292,11 @@ export function ExpansionModal({
     onSubmit({
       useMaterials: Boolean(useMaterials && book),
       materials: materials.map((m) => ({ ...m })),
+      ...(selectedKbCards.length > 0
+        ? {
+            kbCards: selectedKbCards.map((c) => ({ ...c }))
+          }
+        : {}),
       promptOverride,
       extraInstruction: trimmedExtra || undefined,
       targetLength
@@ -384,6 +486,89 @@ export function ExpansionModal({
             将发送扩写提示与光标前后局部章节内容，并在正文原位直接预览。
             {book && useMaterials && selectedCount > 0 ? ` 已选中 ${selectedCount} 份关联设定。` : ""}
           </p>
+        </div>
+
+        <div className="ns-field-block ns-kb-exp-section">
+          <button
+            type="button"
+            className="ns-kb-exp-toggle"
+            aria-expanded={kbSectionOpen}
+            onClick={() => setKbSectionOpen((v) => !v)}
+          >
+            {kbSectionOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            <Library size={13} style={{ color: "var(--accent-primary)" }} />
+            <span>附加知识库写作技巧/文风卡（可选，最多 3 张）</span>
+            {selectedKbCards.length > 0 && (
+              <span className="ns-badge is-success" style={{ marginLeft: "auto" }}>
+                已选 {selectedKbCards.length}/3
+              </span>
+            )}
+          </button>
+
+          {kbSectionOpen && (
+            <div className="ns-material-picker-box">
+              {selectedKbCards.length > 0 && (
+                <div className="ns-materials-pills" style={{ marginBottom: 6 }}>
+                  {selectedKbCards.map((card) => (
+                    <button
+                      key={card.docId}
+                      type="button"
+                      className="ns-material-pill is-selected"
+                      onClick={() =>
+                        setSelectedKbCards((prev) => prev.filter((c) => c.docId !== card.docId))
+                      }
+                      title="点击取消附加此知识库卡片"
+                    >
+                      <span>✓</span>
+                      <span className="ns-pill-kind">技巧卡</span>
+                      <span>{card.title}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="ns-search-input-wrap">
+                <Search size={13} className="ns-search-icon" />
+                <input
+                  type="text"
+                  className="ns-search-input"
+                  placeholder="检索已启用知识库中的技巧卡 / 文风卡…"
+                  value={kbQuery}
+                  onChange={(e) => setKbQuery(e.target.value)}
+                />
+              </div>
+
+              <div className="ns-material-picker-list">
+                {kbLoading ? (
+                  <span className="ns-word-stat">正在检索知识库卡片…</span>
+                ) : kbNoteDocs.length === 0 ? (
+                  <span className="ns-word-stat">
+                    当前无匹配的技巧/文风卡片（请确认已在设置中挂载本地知识库文件夹）。
+                  </span>
+                ) : (
+                  kbNoteDocs.map((doc) => {
+                    const checked = selectedKbCards.some((c) => c.docId === doc.docId);
+                    const disabled = !checked && selectedKbCards.length >= 3;
+                    return (
+                      <button
+                        key={doc.docId}
+                        type="button"
+                        disabled={disabled}
+                        className={`ns-material-picker-item ${checked ? "is-selected" : ""}`}
+                        onClick={() => toggleKbCard(doc)}
+                      >
+                        <span className="ns-pill-kind">{checked ? "✓" : "+"}</span>
+                        <span className="ns-ellipsis">{doc.title}</span>
+                        <span className="ns-word-stat ns-ellipsis">
+                          {doc.mountName}/{doc.relPath}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </ModalShell>

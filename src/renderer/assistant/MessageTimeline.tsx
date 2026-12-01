@@ -7,6 +7,7 @@ import {
   Copy,
   FileText,
   Info,
+  Library,
   Paperclip,
   Sparkles
 } from "lucide-react";
@@ -41,6 +42,7 @@ export function MessageTimeline({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const openEvidenceReader = useWorkspaceStore((s) => s.openEvidenceReader);
+  const openKbReader = useWorkspaceStore((s) => s.openKbReader);
   const messages = runtime.activeThread.messages;
 
   const updateScrollState = useCallback(() => {
@@ -137,6 +139,34 @@ export function MessageTimeline({
                 {msg.fileChanges?.map((ch) => (
                   <FileChangeDiffCard key={ch.changeId} change={ch} busy={runtime.busy} />
                 ))}
+                {msg.kbCitations && msg.kbCitations.length > 0 && (
+                  <div className="ns-kb-citations-bar" aria-label="压缩保留的知识库引用">
+                    <span className="ns-kb-citations-label">历史知识库引用：</span>
+                    {msg.kbCitations.map((cit) => (
+                      <button
+                        key={`${cit.docId}:${cit.paragraphStart}-${cit.paragraphEnd}`}
+                        type="button"
+                        className="ns-kb-citation-pill"
+                        title={`${cit.mountName}/${cit.relPath}（${cit.source === "tool_read" ? "已精读证据" : "预检索线索"} · 点击精读）`}
+                        onClick={() =>
+                          openKbReader({
+                            docId: cit.docId,
+                            title: cit.title,
+                            mountName: cit.mountName,
+                            relPath: cit.relPath,
+                            docKind: cit.docKind,
+                            startOrdinal: cit.paragraphStart,
+                            endOrdinal: cit.paragraphEnd
+                          })
+                        }
+                      >
+                        <Library size={11} />
+                        <span className="ns-ellipsis">{cit.title}</span>
+                        <span className="ns-kb-citation-mount">{cit.mountName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           }
@@ -246,6 +276,34 @@ export function MessageTimeline({
               {msg.fileChanges?.map((ch) => (
                 <FileChangeDiffCard key={ch.changeId} change={ch} busy={runtime.busy} />
               ))}
+              {msg.kbCitations && msg.kbCitations.length > 0 && (
+                <div className="ns-kb-citations-bar" aria-label="知识库参考来源">
+                  <span className="ns-kb-citations-label">知识库引用：</span>
+                  {msg.kbCitations.map((cit) => (
+                    <button
+                      key={`${cit.docId}:${cit.paragraphStart}-${cit.paragraphEnd}`}
+                      type="button"
+                      className="ns-kb-citation-pill"
+                      title={`${cit.mountName}/${cit.relPath}（${cit.source === "tool_read" ? "已精读证据" : "预检索线索"} · #${cit.paragraphStart}-${cit.paragraphEnd} · 点击打开只读精读）`}
+                      onClick={() =>
+                        openKbReader({
+                          docId: cit.docId,
+                          title: cit.title,
+                          mountName: cit.mountName,
+                          relPath: cit.relPath,
+                          docKind: cit.docKind,
+                          startOrdinal: cit.paragraphStart,
+                          endOrdinal: cit.paragraphEnd
+                        })
+                      }
+                    >
+                      <Library size={11} />
+                      <span className="ns-ellipsis">{cit.title}</span>
+                      <span className="ns-kb-citation-mount">{cit.mountName}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}

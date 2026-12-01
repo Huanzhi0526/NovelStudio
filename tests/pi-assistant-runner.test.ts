@@ -10,6 +10,7 @@ import {
   type Usage
 } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { BOOK_MCP_TOOLS } from "../src/main/agent/mcp-tools";
 import {
   buildSandboxedBookAgentTools,
   runPiAssistantTurn
@@ -164,11 +165,11 @@ describe("pi-model-factory & PiAssistantRunner", () => {
     expect(reasonerCfg.thinkingLevel).toBe("medium");
   });
 
-  it("wraps all 16 BOOK_MCP_TOOLS, streams thought/text, records Checkpoints + undo, and blocks 正文/ writes", async () => {
+  it("wraps all BOOK_MCP_TOOLS, streams thought/text, records Checkpoints + undo, and blocks 正文/ writes", async () => {
     const dir = makeTempDir("ns-pi-agent-");
     const { adapter, sessionStore } = makeBookWorkspace(dir);
     const tools = buildSandboxedBookAgentTools({ adapter });
-    expect(tools).toHaveLength(16);
+    expect(tools).toHaveLength(BOOK_MCP_TOOLS.length);
 
     let callRound = 0;
     const mockStreamFn: StreamFn = (model) => {
@@ -630,7 +631,7 @@ describe("pi-model-factory & PiAssistantRunner", () => {
     expect(dsRes.text).toBe("HTTP 工具写入成功");
     expect(readFileSync(join(dir, "设定", "世界观.md"), "utf8")).toBe("# 雾港世界观");
     expect(Array.isArray(observedOpenAiBodies[0]?.tools)).toBe(true);
-    expect((observedOpenAiBodies[0]?.tools as unknown[]).length).toBe(16);
+    expect((observedOpenAiBodies[0]?.tools as unknown[]).length).toBe(BOOK_MCP_TOOLS.length);
     // DeepSeek Reasoner replays reasoning_content on tool-call assistant turn
     const secondRoundMsgs = observedOpenAiBodies[1]?.messages as Array<Record<string, unknown>>;
     expect(secondRoundMsgs.some((m) => m.role === "assistant" && m.reasoning_content === "深度思考中…")).toBe(

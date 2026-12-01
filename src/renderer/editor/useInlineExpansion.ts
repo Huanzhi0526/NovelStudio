@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import type { BookContextInfo, ExpansionTargetLength, ResolvedMaterial } from "../../shared/types";
+import type {
+  BookContextInfo,
+  ExpansionTargetLength,
+  ResolvedMaterial
+} from "../../shared/types";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import {
   invokeExpansionGeneration,
@@ -21,7 +25,7 @@ import {
   registerInlinePreviewCallbacks,
   setInlinePreviewEffect
 } from "./extensions/inline-preview-field";
-import type { ExpansionModalSubmitPayload } from "./ExpansionModal";
+import type { ExpansionKbCardRef, ExpansionModalSubmitPayload } from "./ExpansionModal";
 import type { ReviewBarStatus } from "./InlineReviewBar";
 
 export interface InlineExpansionSessionSnapshot {
@@ -41,6 +45,7 @@ export interface ExpansionModalState {
   chapterText: string;
   initialUseMaterials?: boolean;
   initialMaterials?: ResolvedMaterial[];
+  initialKbCards?: ExpansionKbCardRef[];
   initialPromptOverride?: string;
   initialExtraInstruction?: string;
   initialTargetLength?: ExpansionTargetLength;
@@ -51,6 +56,7 @@ interface InternalSession {
   target: EditorExpansionTarget;
   useMaterials: boolean;
   materials: ResolvedMaterial[];
+  kbCards?: ExpansionKbCardRef[];
   promptOverride?: string;
   extraInstruction?: string;
   targetLength: ExpansionTargetLength;
@@ -206,6 +212,7 @@ export function useInlineExpansion(options: {
         target: s.target,
         useMaterials: s.useMaterials,
         materials: s.materials,
+        kbCardDocIds: s.kbCards?.map((c) => c.docId),
         promptOverride: s.promptOverride,
         extraInstruction: s.extraInstruction,
         targetLength: s.targetLength
@@ -257,6 +264,7 @@ export function useInlineExpansion(options: {
       target: EditorExpansionTarget;
       useMaterials: boolean;
       materials: ResolvedMaterial[];
+      kbCards?: ExpansionKbCardRef[];
       promptOverride?: string;
       extraInstruction?: string;
       targetLength: ExpansionTargetLength;
@@ -279,6 +287,7 @@ export function useInlineExpansion(options: {
         target: { ...params.target },
         useMaterials: params.useMaterials,
         materials: params.materials.map((m) => ({ ...m })),
+        kbCards: params.kbCards ? params.kbCards.map((c) => ({ ...c })) : undefined,
         promptOverride: params.promptOverride,
         extraInstruction: params.extraInstruction,
         targetLength: params.targetLength,
@@ -413,6 +422,7 @@ export function useInlineExpansion(options: {
       chapterText: view.state.doc.toString(),
       initialUseMaterials: s.useMaterials,
       initialMaterials: s.materials,
+      initialKbCards: s.kbCards,
       initialPromptOverride: s.promptOverride,
       initialExtraInstruction: s.extraInstruction,
       initialTargetLength: s.targetLength,
@@ -451,6 +461,7 @@ export function useInlineExpansion(options: {
         target: modalState.target,
         useMaterials: payload.useMaterials,
         materials: payload.materials,
+        kbCards: payload.kbCards,
         promptOverride: payload.promptOverride,
         extraInstruction: payload.extraInstruction,
         targetLength: payload.targetLength,

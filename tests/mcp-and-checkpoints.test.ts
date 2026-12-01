@@ -80,7 +80,7 @@ describe("MCP HTTP Server, Sandbox Enforcement, and Rolling Checkpoints", () => 
         result: { tools: Array<{ name: string }> };
       };
       const names = listJson.result.tools.map((t) => t.name);
-      expect(names).toHaveLength(16);
+      expect(names).toHaveLength(BOOK_MCP_TOOLS.length);
       expect(names).toEqual(BOOK_MCP_TOOLS.map((t) => t.name));
     } finally {
       await server.close();

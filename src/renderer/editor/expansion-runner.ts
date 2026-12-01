@@ -53,6 +53,7 @@ export interface ExpansionInvokeParams {
   target: EditorExpansionTarget;
   useMaterials: boolean;
   materials: ResolvedMaterial[];
+  kbCardDocIds?: string[];
   promptOverride?: string;
   extraInstruction?: string;
   targetLength: ExpansionTargetLength;
@@ -81,7 +82,7 @@ export async function invokeExpansionGeneration(
   const cleanBefore = cleanMarkdownForPrompt(ctx.before).slice(-5200);
   const cleanAfter = cleanMarkdownForPrompt(ctx.after, { stripFrontmatter: false }).slice(0, 5200);
 
-  const activeMaterials =
+  const bookMaterials =
     params.useMaterials && params.activeBook
       ? params.materials
           .filter((m) => m.selected)
@@ -91,6 +92,9 @@ export async function invokeExpansionGeneration(
             text: m.excerpt
           }))
       : [];
+  const kbCardDocIds = Array.isArray(params.kbCardDocIds)
+    ? Array.from(new Set(params.kbCardDocIds.filter((id) => Boolean(id?.trim())))).slice(0, 3)
+    : [];
 
   const res = await api.expansion.generate({
     requestId: params.requestId,
@@ -108,10 +112,11 @@ export async function invokeExpansionGeneration(
       ? { extraInstruction: params.extraInstruction.trim().slice(0, 200) }
       : {}),
     targetLength: params.targetLength,
-    useMaterials: Boolean(params.useMaterials && params.activeBook),
+    useMaterials: Boolean((params.useMaterials && params.activeBook) || kbCardDocIds.length > 0),
     cleanBefore,
     cleanAfter,
-    materials: activeMaterials
+    materials: bookMaterials,
+    ...(kbCardDocIds.length > 0 ? { kbCardDocIds } : {})
   });
 
   if (!res.ok) {

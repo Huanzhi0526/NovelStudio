@@ -104,8 +104,24 @@ export function buildExpansionPayload(request: ExpansionGenerateRequest): {
       ? TARGET_LENGTH_SPEC[request.targetLength]
       : null;
 
-  const budgetedMaterials =
-    request.useMaterials !== false ? budgetMaterials(request.materials ?? []) : [];
+  const rawMaterials = Array.isArray(request.materials) ? request.materials : [];
+  const bookMaterials =
+    request.useMaterials !== false
+      ? budgetMaterials(rawMaterials.filter((m) => m.type !== "写作技巧卡"))
+      : [];
+  const kbMaterials: Array<{ type: string; title: string; text: string }> = [];
+  let kbRemaining = 6000;
+  for (const item of rawMaterials.filter((m) => m.type === "写作技巧卡").slice(0, 3)) {
+    const title = String(item.title ?? "").trim().slice(0, 120) || "写作技巧卡";
+    const body = cleanContextSegment(String(item.text ?? ""), { stripFrontmatter: true }).trim();
+    if (!body) continue;
+    const cap = Math.min(2400, kbRemaining - title.length - 20);
+    if (cap < 80) break;
+    const sliced = body.length > cap ? `${body.slice(0, cap).trimEnd()}…` : body;
+    kbRemaining -= title.length + sliced.length + 20;
+    kbMaterials.push({ type: "写作技巧卡", title, text: sliced });
+  }
+  const budgetedMaterials = [...bookMaterials, ...kbMaterials];
 
   const source: Record<string, unknown> = {
     task: cleanedTask,

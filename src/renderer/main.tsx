@@ -11,6 +11,7 @@ import "./styles/channels.css";
 import "./styles/board-canvas.css";
 import "./styles/m5-features.css";
 import "./styles/m5-modals.css";
+import "./styles/kb.css";
 import { App } from "./App";
 
 const rootEl = document.getElementById("root");

@@ -1,214 +1,197 @@
-import { useCallback, useEffect, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BookOpen,
-  Database,
-  FileUp,
+  FolderOpen,
+  FolderPlus,
   Library,
-  Search,
-  Trash2,
-  Unplug
+  RefreshCw,
+  ShieldCheck,
+  Trash2
 } from "lucide-react";
-import type { ReferenceSearchHit, ReferenceShelfOverview } from "../../shared/types";
-import { useSettingsStore } from "../stores/settings-store";
+import type {
+  KbMountStatus,
+  KbOverview,
+  KbSyncProgressEvent
+} from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { LegacyReferenceSection } from "./LegacyReferenceSection";
 
 export function ReferenceShelfTab() {
-  const openEvidenceReader = useWorkspaceStore((s) => s.openEvidenceReader);
-  const closeSettingsModal = useSettingsStore((s) => s.closeModal);
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+  const bookKey = activeBook?.bookRoot ?? null;
 
-  const [overview, setOverview] = useState<ReferenceShelfOverview | null>(null);
+  const [overview, setOverview] = useState<KbOverview | null>(null);
   const [loading, setLoading] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [progressByMount, setProgressByMount] = useState<Record<string, KbSyncProgressEvent>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [searchHits, setSearchHits] = useState<ReferenceSearchHit[]>([]);
-  const [searchNote, setSearchNote] = useState<string | null>(null);
+  const reqIdRef = useRef(0);
 
   const loadOverview = useCallback(async () => {
     const api = window.novelApi;
     if (!api) return;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
-    const res = await api.reference.listOverview();
+    const res = await api.kb.getOverview(bookKey);
+    if (reqId !== reqIdRef.current) return;
     setLoading(false);
-    if (res.ok) {
-      setOverview(res.data);
-    } else {
-      setErrorMsg(res.error);
-    }
-  }, []);
+    if (res.ok) setOverview(res.data);
+    else setErrorMsg(res.error);
+  }, [bookKey]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
 
-  const handleImportDialog = async () => {
+  useEffect(() => {
     const api = window.novelApi;
     if (!api) return;
-    setImporting(true);
+    return api.onKbSyncProgress((ev) => {
+      setProgressByMount((prev) => ({ ...prev, [ev.mountId]: ev }));
+      if (ev.phase === "done" || ev.phase === "error") {
+        void loadOverview();
+      }
+    });
+  }, [loadOverview]);
+
+  const handleAddMount = async () => {
+    const api = window.novelApi;
+    if (!api) return;
     setErrorMsg(null);
     setStatusMsg(null);
-    const res = await api.reference.importDialog();
-    setImporting(false);
+    const res = await api.kb.pickAndAddMount({ bookKey });
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
     }
     setOverview(res.data.overview);
-    if (!res.data.canceled && res.data.imported.length > 0) {
-      setStatusMsg(`已导入 ${res.data.imported.length} 本参考书并完成 FTS5 分词索引。`);
+    if (!res.data.canceled && res.data.mount) {
+      setStatusMsg(
+        `已挂载本地知识库「${res.data.mount.name}」（共索引 ${res.data.mount.docCount} 份文档）。`
+      );
     }
   };
 
-  const handleDropFiles = async (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragOver(false);
+  const handleSyncAll = async () => {
     const api = window.novelApi;
     if (!api) return;
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length === 0) return;
-
-    const paths = files
-      .map((f) => {
-        const resolved = api.getPathForFile?.(f);
-        if (resolved) return resolved;
-        return (f as File & { path?: string }).path ?? "";
-      })
-      .filter((p): p is string => Boolean(p));
-
-    if (paths.length === 0) {
-      setErrorMsg("当前拖拽未提供本地文件路径，请点击「导入参考书」按钮选择文件。");
-      return;
-    }
-
-    setImporting(true);
+    setSyncingAll(true);
     setErrorMsg(null);
     setStatusMsg(null);
-    let count = 0;
-    for (const filePath of paths) {
-      const res = await api.reference.importFile(filePath);
-      if (!res.ok) {
-        setErrorMsg(res.error);
-      } else {
-        count += 1;
-      }
+    const res = await api.kb.syncAll(bookKey);
+    setSyncingAll(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
+    }
+    setOverview(res.data);
+    setStatusMsg(`全部知识库增量同步完成（共 ${res.data.totalDocs} 份文档）。`);
+  };
+
+  const handleSyncMount = async (mountId: string) => {
+    const api = window.novelApi;
+    if (!api) return;
+    setErrorMsg(null);
+    const res = await api.kb.syncMount({ mountId, bookKey });
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
     }
     await loadOverview();
-    setImporting(false);
-    if (count > 0) {
-      setStatusMsg(`已拖拽导入 ${count} 本参考书。`);
-    }
+    setStatusMsg(`「${res.data.name}」同步完成。`);
   };
 
-  const handleDeleteWork = async (workId: string) => {
+  const handleRemoveMount = async (mount: KbMountStatus) => {
     const api = window.novelApi;
     if (!api) return;
     setErrorMsg(null);
-    const res = await api.reference.deleteWork(workId);
-    if (res.ok) {
-      setOverview(res.data);
-      setSearchHits((prev) => prev.filter((h) => h.workId !== workId));
-    } else {
-      setErrorMsg(res.error);
-    }
-  };
-
-  const handlePickExternalDb = async () => {
-    const api = window.novelApi;
-    if (!api) return;
-    setErrorMsg(null);
-    setStatusMsg(null);
-    const res = await api.reference.pickExternalDb();
+    const res = await api.kb.removeMount({ mountId: mount.id, bookKey });
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
     }
-    setOverview(res.data.overview);
-    if (!res.data.canceled) {
-      setStatusMsg("已挂载外部只读参考库（reference-v2.sqlite）。");
-    }
+    setOverview(res.data);
+    setStatusMsg(`已移除知识库挂载「${mount.name}」（原文件夹未做任何改动）。`);
   };
 
-  const handleUnmountExternalDb = async () => {
+  const handleToggleDefault = async (mount: KbMountStatus, enabledByDefault: boolean) => {
     const api = window.novelApi;
     if (!api) return;
-    const res = await api.reference.setExternalDb(null);
-    if (res.ok) {
-      setOverview(res.data);
-      setStatusMsg("已卸载外部参考库。");
-    } else {
-      setErrorMsg(res.error);
-    }
-  };
-
-  const handleSearch = async () => {
-    const api = window.novelApi;
-    const trimmed = query.trim();
-    if (!api || !trimmed) return;
-    setSearching(true);
-    setErrorMsg(null);
-    setSearchNote(null);
-    const res = await api.reference.search({ query: trimmed, limit: 15 });
-    setSearching(false);
-    if (!res.ok) {
-      setErrorMsg(res.error);
-      return;
-    }
-    setSearchHits(res.data.hits);
-    setSearchNote(res.data.message ?? null);
-  };
-
-  const handleOpenHit = (hit: ReferenceSearchHit) => {
-    if (!hit.volumeId) return;
-    openEvidenceReader({
-      workId: hit.workId,
-      volumeId: hit.volumeId,
-      source: hit.source,
-      startOrdinal: hit.startOrdinal,
-      endOrdinal: hit.endOrdinal,
-      workTitle: hit.workTitle,
-      chapterTitle: hit.chapterTitle
+    const res = await api.kb.updateMountScope({
+      mountId: mount.id,
+      enabledByDefault,
+      bookKey
     });
-    closeSettingsModal();
+    if (res.ok) setOverview(res.data);
+    else setErrorMsg(res.error);
   };
 
-  const works = overview?.works ?? [];
+  const handleBookScopeChange = async (mount: KbMountStatus, mode: "inherit" | "enable" | "disable") => {
+    const api = window.novelApi;
+    if (!api || !bookKey) return;
+    const bookEnabled = mode === "inherit" ? null : mode === "enable";
+    const res = await api.kb.updateMountScope({
+      mountId: mount.id,
+      bookKey,
+      bookEnabled
+    });
+    if (res.ok) setOverview(res.data);
+    else setErrorMsg(res.error);
+  };
+
+  const resolveBookOverrideValue = (mount: KbMountStatus): "inherit" | "enable" | "disable" => {
+    if (!bookKey) return "inherit";
+    if (typeof mount.currentBookOverride === "boolean") {
+      return mount.currentBookOverride ? "enable" : "disable";
+    }
+    if (mount.currentBookOverride === null) return "inherit";
+    const match = Object.entries(mount.bookScopes).find(([k]) => k === bookKey);
+    if (!match) return "inherit";
+    return match[1] ? "enable" : "disable";
+  };
+
+  const mounts = overview?.mounts ?? [];
 
   return (
     <div className="ns-settings-pane">
       <div className="ns-settings-toolbar">
         <div>
-          <h4>本地参考书架（FTS5 繁简分词 + 外部只读挂载）</h4>
+          <h4>本地知识库挂载管理（零侵入只读 · FTS5 繁简索引）</h4>
           <p>
-            支持导入 <code>.txt</code>（自动识别 UTF-8 / GB18030）、<code>.epub</code> 与{" "}
-            <code>.md</code> 参考小说；也可直接挂载外部只读 <code>reference-v2.sqlite</code>。
+            挂载任意本地文件夹（兼容 Obsidian 笔记库 / 拆书目录，支持 <code>.md</code>、
+            <code>.txt</code>[UTF-8/GB18030]、<code>.epub</code>、<code>.docx</code>、
+            <code>.canvas</code>），索引独立缓存于应用数据目录，对原文件夹 100% 只读零写入。
           </p>
         </div>
-        <button
-          type="button"
-          className="ns-btn ns-btn-compact ns-btn-primary"
-          disabled={importing}
-          onClick={() => void handleImportDialog()}
-        >
-          <FileUp size={12} />
-          <span>{importing ? "正在索引…" : "导入参考书"}</span>
-        </button>
+        <div style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            disabled={syncingAll || mounts.length === 0}
+            onClick={() => void handleSyncAll()}
+          >
+            <RefreshCw size={12} className={syncingAll ? "ns-spin" : ""} />
+            <span>{syncingAll ? "同步中…" : "立即同步"}</span>
+          </button>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact ns-btn-primary"
+            onClick={() => void handleAddMount()}
+          >
+            <FolderPlus size={12} />
+            <span>挂载本地文件夹</span>
+          </button>
+        </div>
       </div>
 
-      <div
-        className={`ns-ref-dropzone ${dragOver ? "is-drag-over" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => void handleDropFiles(e)}
-      >
-        <Library size={18} style={{ color: "var(--accent-primary)" }} />
-        <span>将 .txt / .epub / .md 参考书籍拖放到此处，或点击右上角「导入参考书」</span>
+      <div className="ns-kb-safety-note">
+        <ShieldCheck size={13} />
+        <span>
+          短篇方法论/卡片（≤24k字与 .canvas）自动全篇入库供 AI 完整读取；长篇原著（.epub 与长文）自动切块供分段精读。
+          {overview && ` 当前总计 ${overview.totalDocs} 份（技巧/卡片 ${overview.totalNotes} · 长篇 ${overview.totalLongWorks}）。`}
+        </span>
       </div>
 
       {statusMsg && <div className="ns-ref-banner is-success">{statusMsg}</div>}
@@ -217,144 +200,125 @@ export function ReferenceShelfTab() {
       <div className="ns-ref-section">
         <div className="ns-ref-section-head">
           <span>
-            <Database size={13} /> 外部只读参考库（reference-v2.sqlite）
+            <Library size={13} /> 已挂载外部知识库（{mounts.length}）
           </span>
-          <div style={{ display: "inline-flex", gap: 6 }}>
-            <button
-              type="button"
-              className="ns-btn ns-btn-compact"
-              onClick={() => void handlePickExternalDb()}
-            >
-              <span>{overview?.externalDbPath ? "更换库文件" : "选择挂载 SQLite"}</span>
-            </button>
-            {overview?.externalDbPath && (
-              <button
-                type="button"
-                className="ns-btn ns-btn-compact"
-                onClick={() => void handleUnmountExternalDb()}
-              >
-                <Unplug size={12} />
-                <span>卸载</span>
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="ns-ref-ext-meta">
-          {overview?.externalDbPath ? (
-            <>
-              <code className="ns-ref-path">{overview.externalDbPath}</code>
-              <span className="ns-badge">
-                已读取 {overview.externalWorksCount} 部参考作品（只读）
-              </span>
-            </>
-          ) : (
-            <span className="ns-muted-text">未挂载外部 SQLite 参考库（可选）</span>
-          )}
-          {overview?.externalDbError && (
-            <div className="ns-ref-banner is-error">{overview.externalDbError}</div>
-          )}
-        </div>
-      </div>
-
-      <div className="ns-ref-section">
-        <div className="ns-ref-section-head">
-          <span>已收录参考书目（{works.length}）</span>
           {loading && <span className="ns-muted-text">刷新中…</span>}
         </div>
-        {works.length === 0 ? (
+
+        {mounts.length === 0 ? (
           <div className="ns-settings-empty-card">
-            <BookOpen size={20} style={{ color: "var(--text-muted)" }} />
-            <div>参考书架暂无书目</div>
-            <p>导入参考小说后，AI 创作助手与 <code>/search</code> 指令可按繁简归一化进行全文证据检索。</p>
+            <FolderOpen size={20} style={{ color: "var(--text-muted)" }} />
+            <div>尚未挂载任何本地知识库文件夹</div>
+            <p>点击右上角「挂载本地文件夹」，即可将现有拆书技巧、设定卡片或参考原著接入创作助手与左侧「知识库」面板。</p>
           </div>
         ) : (
-          <div className="ns-ref-works-list">
-            {works.map((w) => (
-              <div key={`${w.source}:${w.workId}`} className="ns-ref-work-row">
-                <div className="ns-ref-work-main">
-                  <div className="ns-ref-work-title">
-                    <span>{w.title}</span>
-                    <span className="ns-badge">{w.sourceFormat.toUpperCase()}</span>
-                    <span className={`ns-badge ${w.source === "external" ? "is-muted" : "is-success"}`}>
-                      {w.source === "external" ? "外部只读" : "本地索引"}
-                    </span>
+          <div className="ns-kb-mount-list">
+            {mounts.map((mount) => {
+              const prog = progressByMount[mount.id];
+              const isSyncing =
+                mount.syncing || (prog && prog.phase !== "done" && prog.phase !== "error");
+              const pct =
+                prog && prog.totalFiles > 0
+                  ? Math.min(100, Math.round((prog.processedFiles / prog.totalFiles) * 100))
+                  : 0;
+              const bookMode = resolveBookOverrideValue(mount);
+
+              return (
+                <div key={mount.id} className="ns-kb-mount-card">
+                  <div className="ns-kb-mount-top">
+                    <div className="ns-kb-mount-info">
+                      <div className="ns-ref-work-title">
+                        <span>{mount.name}</span>
+                        <span className={`ns-badge ${mount.effectiveEnabled ? "is-success" : "is-muted"}`}>
+                          {mount.effectiveEnabled ? "当前作品生效" : "当前作品未启用"}
+                        </span>
+                        <span className="ns-badge">
+                          {mount.noteCount} 技巧/卡片 · {mount.longWorkCount} 长篇
+                        </span>
+                      </div>
+                      <code className="ns-ref-path">{mount.rootPath}</code>
+                      <div className="ns-ref-work-sub">
+                        {mount.lastSyncedAt
+                          ? `上次同步：${new Date(mount.lastSyncedAt).toLocaleString("zh-CN")}`
+                          : "尚未完成同步"}
+                        {mount.lastError ? ` · 错误：${mount.lastError}` : ""}
+                      </div>
+                    </div>
+
+                    <div className="ns-kb-mount-actions">
+                      <button
+                        type="button"
+                        className="ns-btn ns-btn-compact"
+                        disabled={Boolean(isSyncing)}
+                        onClick={() => void handleSyncMount(mount.id)}
+                        title="增量同步此文件夹"
+                      >
+                        <RefreshCw size={12} className={isSyncing ? "ns-spin" : ""} />
+                        <span>{isSyncing ? "同步中" : "立即同步"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ns-icon-btn"
+                        title="移除此知识库挂载"
+                        onClick={() => void handleRemoveMount(mount)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="ns-ref-work-sub">
-                    {w.author ? `${w.author} · ` : ""}
-                    {w.chapterCount} 章节 · {w.paragraphCount.toLocaleString("zh-CN")} 段
+
+                  {isSyncing && prog && (
+                    <div className="ns-kb-progress-wrap">
+                      <div className="ns-kb-progress-bar">
+                        <div className="ns-kb-progress-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="ns-muted-text ns-ellipsis">
+                        {prog.currentFile
+                          ? `正在索引 (${prog.processedFiles}/${prog.totalFiles})：${prog.currentFile}`
+                          : prog.message ?? "正在同步…"}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="ns-kb-mount-scopes">
+                    <label className="ns-checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={mount.enabledByDefault}
+                        onChange={(e) => void handleToggleDefault(mount, e.target.checked)}
+                      />
+                      <span>全局默认启用</span>
+                    </label>
+
+                    {activeBook && (
+                      <div className="ns-kb-book-scope">
+                        <span className="ns-muted-text">《{activeBook.title}》独立开关：</span>
+                        <select
+                          aria-label={`${mount.name} 本书启用策略`}
+                          className="ns-select-compact"
+                          value={bookMode}
+                          onChange={(e) =>
+                            void handleBookScopeChange(
+                              mount,
+                              e.target.value as "inherit" | "enable" | "disable"
+                            )
+                          }
+                        >
+                          <option value="inherit">跟随全局（{mount.enabledByDefault ? "启用" : "停用"}）</option>
+                          <option value="enable">仅本书强制启用</option>
+                          <option value="disable">仅本书停用</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                 </div>
-                {w.source === "local" && (
-                  <button
-                    type="button"
-                    className="ns-icon-btn"
-                    title="从参考书架删除"
-                    onClick={() => void handleDeleteWork(w.workId)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
 
-      <div className="ns-ref-section">
-        <div className="ns-ref-section-head">
-          <span>快速检索测试（支持繁简互查，如「龍淵劍」命中「龙渊剑」）</span>
-        </div>
-        <div className="ns-ref-search-bar">
-          <input
-            type="text"
-            className="ns-input"
-            placeholder="输入人物、招式、场景关键词测试检索…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void handleSearch();
-            }}
-          />
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact ns-btn-primary"
-            disabled={searching || !query.trim()}
-            onClick={() => void handleSearch()}
-          >
-            <Search size={12} />
-            <span>{searching ? "检索中…" : "检索"}</span>
-          </button>
-        </div>
-
-        {searchNote && <div className="ns-ref-search-note">{searchNote}</div>}
-
-        {searchHits.length > 0 && (
-          <div className="ns-ref-hits-list">
-            {searchHits.map((hit) => (
-              <div key={hit.hitId} className="ns-ref-hit-card">
-                <div className="ns-ref-hit-head">
-                  <span className="ns-ref-hit-book">《{hit.workTitle}》</span>
-                  <span className="ns-ref-hit-chap">{hit.chapterTitle}</span>
-                  <span className="ns-badge">
-                    {hit.source === "external" ? "外部" : "本地"} · #{hit.startOrdinal}-{hit.endOrdinal}
-                  </span>
-                </div>
-                <div className="ns-ref-hit-snippet">{hit.snippet}</div>
-                <div className="ns-ref-hit-actions">
-                  <button
-                    type="button"
-                    className="ns-btn ns-btn-compact"
-                    disabled={!hit.volumeId}
-                    onClick={() => handleOpenHit(hit)}
-                  >
-                    <span>精读前后文</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <LegacyReferenceSection />
     </div>
   );
 }

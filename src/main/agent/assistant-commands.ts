@@ -4,6 +4,7 @@ import type {
   AssistantFileChange,
   AssistantMessage,
   AssistantRuntimeState,
+  KbCitation,
   ReferenceSearchResult
 } from "../../shared/types";
 import { formatHistoryMessages, parseCompactPayload } from "./assistant-context";
@@ -224,6 +225,22 @@ async function compactAssistantThread(
     fileChange = deps.recordCheckpoint(entry, logSnap, `会话压缩归档 · ${parsed.logTitle}`);
   }
 
+  // Preserve KB citation provenance across compaction (preferring explicit tool_read evidence)
+  const citationMap = new Map<string, KbCitation>();
+  for (const msg of thread.messages) {
+    if (!msg.kbCitations?.length) continue;
+    for (const cit of msg.kbCitations) {
+      const key = `${cit.docId}:${cit.paragraphStart}-${cit.paragraphEnd}`;
+      const existing = citationMap.get(key);
+      if (!existing || (cit.source === "tool_read" && existing.source !== "tool_read")) {
+        citationMap.set(key, { ...cit });
+      }
+    }
+  }
+  const preservedCitations = Array.from(citationMap.values())
+    .sort((a, b) => (a.source === "tool_read" ? 0 : 1) - (b.source === "tool_read" ? 0 : 1))
+    .slice(0, 12);
+
   await deps.closeEntryAcp(entry);
   thread.acpSessionId = null;
   thread.compactedSummary = parsed.summary;
@@ -234,7 +251,8 @@ async function compactAssistantThread(
       role: "system",
       text: parsed.summary,
       createdAt: new Date().toISOString(),
-      ...(fileChange ? { fileChanges: [fileChange] } : {})
+      ...(fileChange ? { fileChanges: [fileChange] } : {}),
+      ...(preservedCitations.length > 0 ? { kbCitations: preservedCitations } : {})
     }
   ];
   entry.store.saveThread(thread);

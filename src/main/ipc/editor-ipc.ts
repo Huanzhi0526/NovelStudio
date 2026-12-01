@@ -25,11 +25,13 @@ import {
   ExpansionContractError,
   runExpansionGeneration
 } from "../llm/expansion-contract";
+import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface EditorIpcDeps {
   getWorkspaceRootForSender: (senderId: number) => string | null;
   statsDir: string;
+  kbStore?: KnowledgeBaseStore | null;
   broadcastExpansionChunk?: (event: ExpansionStreamEvent) => void;
 }
 
@@ -201,7 +203,45 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: ExpansionGenerateRequest): Promise<IpcResult<ExpansionGenerateResponse>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return runExpansionGeneration(payload, deps.broadcastExpansionChunk);
+        // Never trust renderer-supplied "写作技巧卡" content; always resolve kbCardDocIds in main with book scope enforcement
+        const sanitizedBookMaterials = (Array.isArray(payload?.materials) ? payload.materials : []).filter(
+          (m) => m?.type !== "写作技巧卡"
+        );
+        const resolvedKbCards: ExpansionGenerateRequest["materials"] = [];
+        const docIds = Array.isArray(payload?.kbCardDocIds)
+          ? Array.from(
+              new Set(
+                payload.kbCardDocIds
+                  .filter((id): id is string => typeof id === "string" && id.trim().length > 0 && id.length <= 128)
+                  .map((id) => id.trim())
+              )
+            ).slice(0, 3)
+          : [];
+        if (docIds.length > 0 && deps.kbStore) {
+          const authorizedBookRoot =
+            payload?.bookRoot?.trim() || payload?.bookId?.trim()
+              ? resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload).bookRoot
+              : null;
+          for (const docId of docIds) {
+            const doc = deps.kbStore.readDoc(docId, {
+              bookKey: authorizedBookRoot,
+              enforceBookScope: true
+            });
+            if (doc.docKind !== "note") continue;
+            resolvedKbCards.push({
+              type: "写作技巧卡",
+              title: `${doc.title} (${doc.mountName})`,
+              text: doc.content
+            });
+          }
+        }
+        return runExpansionGeneration(
+          {
+            ...payload,
+            materials: [...sanitizedBookMaterials, ...resolvedKbCards]
+          },
+          deps.broadcastExpansionChunk
+        );
       })
   );
 

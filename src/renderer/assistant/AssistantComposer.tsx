@@ -3,6 +3,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Library,
   Paperclip,
   Send,
   Slash,
@@ -15,6 +16,7 @@ import type { AssistantActiveDocument, AssistantRuntimeState } from "../../share
 import { ChannelModelPicker } from "../components/ChannelModelPicker";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 interface SlashCommandDef {
@@ -40,6 +42,7 @@ export interface AssistantComposerProps {
     mentions: string[];
     attachments: Array<{ relPath: string; startLine: number; endLine: number; text: string }>;
     activeDocument?: AssistantActiveDocument;
+    kbPriorityEnabled: boolean;
   }) => Promise<boolean>;
   onStop: () => Promise<void>;
 }
@@ -57,6 +60,10 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const appSettings = useSettingsStore((s) => s.appSettings);
+  const setKbPriorityEnabled = useSettingsStore((s) => s.setKbPriorityEnabled);
+  const kbPriorityEnabled = appSettings?.kbPriorityEnabled !== false;
+  const activeKbCount = runtime?.activeKbCount ?? 0;
 
   const [includeActiveDoc, setIncludeActiveDoc] = useState(true);
   const [mentions, setMentions] = useState<string[]>([]);
@@ -210,6 +217,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       text,
       mentions: usedMentions,
       attachments: payloadAttachments,
+      kbPriorityEnabled,
       ...(activeDocument ? { activeDocument } : {})
     });
     if (ok) {
@@ -317,8 +325,27 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         </>
       )}
 
-      {hasUsableActiveDoc && activeRelPath && (
-        <div className="ns-asst-active-doc-bar">
+      <div className="ns-asst-active-doc-bar">
+        <button
+          type="button"
+          className={`ns-asst-kb-priority-pill ${kbPriorityEnabled ? "is-active" : ""}`}
+          aria-pressed={kbPriorityEnabled}
+          onClick={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
+          title={
+            kbPriorityEnabled
+              ? `已开启知识库优先（当前生效 ${activeKbCount} 库）：回答优先遵循与引用本地知识库方法论和卡片（点击关闭）`
+              : "已暂停知识库优先预检索（点击开启）"
+          }
+        >
+          <Library size={11} />
+          <span>
+            {kbPriorityEnabled
+              ? `知识库优先 · ${activeKbCount}库`
+              : "知识库优先 · 已关"}
+          </span>
+        </button>
+
+        {hasUsableActiveDoc && activeRelPath && (
           <button
             type="button"
             className={`ns-asst-active-doc-chip ${includeActiveDoc ? "is-active" : ""}`}
@@ -336,8 +363,8 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
               {activeDocBuffer?.dirty ? " · 未保存" : ""}
             </span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="ns-asst-input-wrap">
         {popupKind === "slash" && slashCandidates.length > 0 && (

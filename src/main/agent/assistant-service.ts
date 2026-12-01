@@ -14,10 +14,15 @@ import {
   type AssistantStreamEvent,
   type FileWriteSnapshot,
   type HarnessId,
+  type KbCitation,
   type ResolvedHarnessId
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
+import {
+  buildKbDirectoryMapPrompt,
+  retrieveKbPriorityContext
+} from "../reference/kb-first-retriever";
 import { evaluateAcpPermission } from "./assistant-acp-runner";
 import { handleAssistantSlashCommand } from "./assistant-commands";
 import {
@@ -101,6 +106,7 @@ export class AssistantService {
       partialThought: "",
       liveToolSteps: [],
       liveFileChanges: [],
+      liveKbCitations: [],
       pendingPermissions: new Map(),
       lastError: null,
       pendingScopeSync: false
@@ -184,6 +190,10 @@ export class AssistantService {
         ? info.target.providerId ?? settings.activeProviderId
         : settings.activeProviderId;
 
+    const activeKbCount = this.opts.kbStore
+      ? this.opts.kbStore.listMounts(entry.bookKey).filter((m) => m.effectiveEnabled).length
+      : 0;
+
     return {
       bookKey: entry.bookKey,
       bookId: entry.bookId,
@@ -210,6 +220,7 @@ export class AssistantService {
       activeTarget: info.target,
       activeChannelLabel: info.channelLabel,
       ...(info.cliProtocol ? { activeCliProtocol: info.cliProtocol } : {}),
+      activeKbCount,
       lastError: entry.lastError,
       pendingScopeSync: entry.pendingScopeSync
     };
@@ -370,10 +381,62 @@ export class AssistantService {
     return fileChange;
   }
 
+  private recordKbCitation(entry: BookEntry, citation: KbCitation): void {
+    const isToolRead = citation.source === "tool_read";
+    const exactIdx = entry.liveKbCitations.findIndex(
+      (c) =>
+        c.docId === citation.docId &&
+        c.paragraphStart === citation.paragraphStart &&
+        c.paragraphEnd === citation.paragraphEnd
+    );
+    if (exactIdx >= 0) {
+      const existing = entry.liveKbCitations[exactIdx];
+      if (isToolRead || existing.source !== "tool_read") {
+        entry.liveKbCitations[exactIdx] = {
+          ...existing,
+          ...citation,
+          source: isToolRead ? "tool_read" : existing.source ?? citation.source
+        };
+      }
+      return;
+    }
+
+    if (isToolRead) {
+      // Upgrade an auto-retrieved placeholder for the same document (for notes, or same-doc first read)
+      const autoIdx = entry.liveKbCitations.findIndex(
+        (c) => c.docId === citation.docId && c.source !== "tool_read"
+      );
+      if (autoIdx >= 0) {
+        entry.liveKbCitations[autoIdx] = citation;
+        return;
+      }
+      if (entry.liveKbCitations.length >= 10) {
+        const evictIdx = entry.liveKbCitations.findIndex((c) => c.source !== "tool_read");
+        if (evictIdx >= 0) {
+          entry.liveKbCitations.splice(evictIdx, 1);
+        } else {
+          return;
+        }
+      }
+      entry.liveKbCitations.push(citation);
+      return;
+    }
+
+    if (
+      !entry.liveKbCitations.some((c) => c.docId === citation.docId) &&
+      entry.liveKbCitations.length < 8
+    ) {
+      entry.liveKbCitations.push(citation);
+    }
+  }
+
   private createToolContext(entry: BookEntry): ToolExecutionContext {
     return {
       adapter: entry.adapter,
       referenceProvider: this.opts.referenceProvider,
+      kbProvider: this.opts.kbStore ?? null,
+      kbBookKey: entry.bookKey,
+      onKbCitation: (citation) => this.recordKbCitation(entry, citation),
       isWebSearchEnabled: () => this.opts.settingsStore.load().webSearchEnabled,
       onWriteSnapshot: (snapshot, summary) => ({
         changeId: this.recordWriteCheckpoint(entry, snapshot, summary).changeId
@@ -442,41 +505,12 @@ export class AssistantService {
     this.activeBookKey = entry.bookKey;
     if (entry.busy) throw new Error("当前作品助手正在生成回复，请等待完成或点击停止");
 
-    if (payload.threadId && payload.threadId !== entry.store.getActiveThread().id) {
-      await this.closeEntryAcp(entry);
-      entry.store.selectThread(payload.threadId);
-    }
-
     const cleanText = String(payload.text ?? "").trim();
     if (!cleanText || cleanText.length > 16_000) {
       throw new Error("请输入 1 至 16000 字的消息内容");
     }
 
-    if (cleanText.startsWith("/")) {
-      const slashHandled = await handleAssistantSlashCommand(
-        {
-          providerManager: this.opts.providerManager,
-          skillsManager: this.opts.skillsManager,
-          resolveHarness: () => this.resolveActiveHarness(),
-          createToolContext: (e) => this.createToolContext(e),
-          buildRuntimeState: (e) => this.buildRuntimeState(e),
-          closeEntryAcp: (e) => this.closeEntryAcp(e),
-          newThread: (e) => {
-            void this.closeEntryAcp(e);
-            e.store.createThread();
-            const st = this.buildRuntimeState(e);
-            this.emit({ bookKey: e.bookKey, type: "snapshot", state: st });
-            return st;
-          },
-          emit: (ev) => this.emit(ev),
-          recordCheckpoint: (e, snap, sum) => this.recordWriteCheckpoint(e, snap, sum)
-        },
-        entry,
-        cleanText
-      );
-      if (slashHandled) return slashHandled;
-    }
-
+    // Acquire turn guard BEFORE any await (thread switch / ACP shutdown / slash command)
     const requestId = payload.requestId?.trim() || randomUUID();
     const controller = new AbortController();
     entry.busy = true;
@@ -487,7 +521,57 @@ export class AssistantService {
     entry.partialThought = "";
     entry.liveToolSteps = [];
     entry.liveFileChanges = [];
+    entry.liveKbCitations = [];
     entry.lastError = null;
+
+    let slashCompleted = false;
+    try {
+      if (payload.threadId && payload.threadId !== entry.store.getActiveThread().id) {
+        await this.closeEntryAcp(entry);
+        entry.store.selectThread(payload.threadId);
+      }
+
+      if (cleanText.startsWith("/")) {
+        const slashHandled = await handleAssistantSlashCommand(
+          {
+            providerManager: this.opts.providerManager,
+            skillsManager: this.opts.skillsManager,
+            resolveHarness: () => this.resolveActiveHarness(),
+            createToolContext: (e) => this.createToolContext(e),
+            buildRuntimeState: (e) => ({ ...this.buildRuntimeState(e), busy: false, requestId: null }),
+            closeEntryAcp: (e) => this.closeEntryAcp(e),
+            newThread: (e) => {
+              void this.closeEntryAcp(e);
+              e.store.createThread();
+              const st = { ...this.buildRuntimeState(e), busy: false, requestId: null };
+              this.emit({ bookKey: e.bookKey, type: "snapshot", state: st });
+              return st;
+            },
+            emit: (ev) => this.emit(ev),
+            recordCheckpoint: (e, snap, sum) => this.recordWriteCheckpoint(e, snap, sum)
+          },
+          entry,
+          cleanText
+        );
+        if (slashHandled) {
+          slashCompleted = true;
+          return slashHandled;
+        }
+      }
+    } catch (err) {
+      entry.busy = false;
+      entry.requestId = null;
+      entry.turnController = null;
+      entry.activity = "";
+      throw err;
+    } finally {
+      if (slashCompleted) {
+        entry.busy = false;
+        entry.requestId = null;
+        entry.turnController = null;
+        entry.activity = "";
+      }
+    }
 
     const thread = entry.store.getActiveThread();
     const userMsg: AssistantMessage = {
@@ -520,12 +604,48 @@ export class AssistantService {
         .listSkills(entry.bookKey)
         .skills.filter((s) => s.effectiveEnabled);
 
+      const currentSettings = this.opts.settingsStore.load();
+      const kbPriorityEnabled =
+        payload.kbPriorityEnabled ?? (currentSettings.kbPriorityEnabled !== false);
+      let kbDirectoryMap = "";
+      let kbContextBlock = "";
+      let activeKbStamp = "off";
+
+      if (kbPriorityEnabled && this.opts.kbStore) {
+        const activeMounts = this.opts.kbStore
+          .listMounts(entry.bookKey)
+          .filter((m) => m.effectiveEnabled);
+        if (activeMounts.length > 0) {
+          activeKbStamp = activeMounts.map((m) => `${m.id}:${m.lastSyncedAt ?? ""}`).join("|");
+          kbDirectoryMap = buildKbDirectoryMapPrompt(this.opts.kbStore, entry.bookKey);
+          const retrieval = retrieveKbPriorityContext(this.opts.kbStore, cleanText, {
+            bookKey: entry.bookKey
+          });
+          kbContextBlock = retrieval.contextBlock;
+          for (const cit of retrieval.citations) {
+            this.recordKbCitation(entry, cit);
+          }
+        }
+      }
+
+      const kbPolicyHash = createHash("sha256")
+        .update(JSON.stringify({ kbPriorityEnabled, kbDirectoryMap }))
+        .digest("hex")
+        .slice(0, 16);
+
       const systemPrompt = buildBookSystemPrompt({
         bookTitle: entry.bookTitle,
         adapter: entry.adapter,
-        enabledSkills
+        enabledSkills,
+        hasActiveKb: Boolean(kbDirectoryMap),
+        kbPriorityEnabled
       });
-      const userPrompt = buildUserTurnPrompt(entry.adapter, payload);
+      const userPrompt = buildUserTurnPrompt(
+        entry.adapter,
+        payload,
+        kbContextBlock,
+        kbDirectoryMap
+      );
       const resolvedTarget = this.resolveAssistantTarget();
 
       const historyMsgs = formatHistoryMessages(thread.messages.slice(0, -1), thread.compactedSummary);
@@ -588,7 +708,10 @@ export class AssistantService {
           args: instance.customConfig?.args ?? null,
           envVars: instance.customConfig?.envVars ?? null,
           modelId: requestedModel,
-          cwd: entry.store.sessionDir
+          cwd: entry.store.sessionDir,
+          kbPriorityEnabled,
+          activeKbStamp,
+          kbPolicyHash
         });
 
         if (entry.acpClient && entry.acpLaunchFingerprint !== launchFingerprint) {
@@ -691,7 +814,8 @@ export class AssistantService {
         createdAt: new Date().toISOString(),
         ...(result.thought.trim() ? { thought: result.thought.trim() } : {}),
         ...(entry.liveToolSteps.length > 0 ? { toolSteps: [...entry.liveToolSteps] } : {}),
-        ...(entry.liveFileChanges.length > 0 ? { fileChanges: [...entry.liveFileChanges] } : {})
+        ...(entry.liveFileChanges.length > 0 ? { fileChanges: [...entry.liveFileChanges] } : {}),
+        ...(entry.liveKbCitations.length > 0 ? { kbCitations: [...entry.liveKbCitations] } : {})
       });
       entry.store.saveThread(thread);
     } catch (err) {
@@ -710,7 +834,8 @@ export class AssistantService {
           createdAt: new Date().toISOString(),
           ...(entry.partialThought.trim() ? { thought: entry.partialThought.trim() } : {}),
           ...(entry.liveToolSteps.length > 0 ? { toolSteps: [...entry.liveToolSteps] } : {}),
-          ...(entry.liveFileChanges.length > 0 ? { fileChanges: [...entry.liveFileChanges] } : {})
+          ...(entry.liveFileChanges.length > 0 ? { fileChanges: [...entry.liveFileChanges] } : {}),
+          ...(entry.liveKbCitations.length > 0 ? { kbCitations: [...entry.liveKbCitations] } : {})
         });
         entry.store.saveThread(thread);
       }
@@ -724,6 +849,7 @@ export class AssistantService {
       entry.partialThought = "";
       entry.liveToolSteps = [];
       entry.liveFileChanges = [];
+      entry.liveKbCitations = [];
       entry.pendingScopeSync = false;
       for (const p of entry.pendingPermissions.values()) p.resolve({ outcome: "cancelled" });
       entry.pendingPermissions.clear();
