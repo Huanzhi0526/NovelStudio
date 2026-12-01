@@ -24,6 +24,11 @@
 novel-studio-app/
 ├── .github/workflows/       # GitHub Actions CI（三端门禁）与 Release（v* 四目标发版）
 ├── build/                   # 应用图标矢量源 icon.svg 与 512×512 RGBA PNG icon.png
+├── docs/                    # 项目工程与迭代文档中心（详见第 4 节文档规范）
+│   ├── plans/               # 版本开发方案（按目标开发版本命名：v0.1.0.md、v0.2.0.md ...）
+│   ├── feedback/            # 版本使用反馈与迭代需求（按被测版本命名：v0.1.0.md ...）
+│   ├── adr/                 # 跨版本重大架构决策记录（NNNN-topic.md）
+│   └── releases/            # 各版本发布说明与跨平台验收摘要（v0.1.0.md ...）
 ├── electron-builder.yml     # 跨平台打包配置（Linux AppImage/deb、Windows NSIS、macOS DMG）
 ├── resources/bin/           # 打包时注入的开源 opencode 二进制（.gitignore 忽略）
 ├── scripts/
@@ -55,7 +60,30 @@ novel-studio-app/
 └── tests/                   # 21 套 Vitest 自动化测试（os.tmpdir() 隔离 + 全仓卫生门禁）
 ```
 
-## 4. 常用开发与验证命令
+## 4. 文档存放与版本迭代流转规范
+
+为保证跨会话协作、需求追溯与工程质量闭环，项目文档按职责严格分层存放，禁止在根目录随意散落零散方案或反馈文件：
+
+1. **版本开发方案（`docs/plans/`）**
+   - **命名规范**：以**即将开发的目标版本号**命名，格式为 `v<major>.<minor>.<patch>.md`（如初始方案 `docs/plans/v0.1.0.md`，规划 0.2.0 版本时落盘为 `docs/plans/v0.2.0.md`）。
+   - **职责边界**：记录目标版本的产品范围、架构设计、模块拆分、风险评估、里程碑施工计划与发布验收标准。
+2. **版本使用反馈与需求汇总（`docs/feedback/`）**
+   - **命名规范**：以**实际试用/被测的版本号**命名，格式为 `v<major>.<minor>.<patch>.md`（如试用 `0.1.0` 后的反馈与下一版待办需求统一归档为 `docs/feedback/v0.1.0.md`）。
+   - **职责边界**：集中记录真实试用缺陷（P0–P3 复现步骤）、用户体验痛点与面向下一版的功能/架构需求；**仅陈述问题、需求与验收关注点，不混写具体施工方案**，保持需求输入与工程方案解耦。
+   - **迭代前置红线**：**每次开启新版本迭代规划前，规划者必须先完整阅读上一版本的 `docs/feedback/v<prev>.md`（以及 `AGENTS.md` 与 `HANDOFF.md`），梳理全部待改进项与需求优先级后，再起草新版本的 `docs/plans/v<next>.md`**。
+3. **架构决策记录（`docs/adr/`）**
+   - **命名规范**：`NNNN-short-kebab-title.md`（见 `docs/adr/README.md`）。
+   - **职责边界**：沉淀跨版本长期生效的重大技术选型与架构取舍（如替换内置 Agent Harness、重构本地知识库索引或安全边界），避免后续会话重复推翻关键决定；局部修复与常规 UI 改动不写 ADR。
+4. **版本发布记录（`docs/releases/`）**
+   - **命名规范**：以**已发布的版本号**命名，格式为 `v<major>.<minor>.<patch>.md`（如 `docs/releases/v0.1.0.md`）。
+   - **职责边界**：沉淀面向用户的版本变更说明、跨平台门禁与构建校验摘要，作为 GitHub Release Notes 的单一事实来源。
+5. **根目录常驻文档各司其职**
+   - `README.md`：对外项目主页（核心特性、快捷键、开发构建与发版指南）。
+   - `AGENTS.md`：长期有效的工程红线、目录职责、文档流转准则与验证命令（不堆砌阶段流水账）。
+   - `HANDOFF.md`：滚动维护的当前阶段交接台账（当前所处版本、近期已完成事项、验证结果与下一步交接入口）。
+   - *注：公开仓库内所有 `docs/` 文件同样严守「零私料、零个人路径、零密钥」红线；外层工作区 `../novel-studio-handoff/` 仅作项目启动期历史只读参考，不再作为活跃文档入口。*
+
+## 5. 常用开发与验证命令
 在 `novel-studio-app/` 目录下执行：
 - 安装依赖：`npm install`
 - 许可证合规扫描：`npm run check-licenses`

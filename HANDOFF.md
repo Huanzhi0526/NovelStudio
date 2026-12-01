@@ -3,10 +3,12 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0 ~ Milestone 6 全量开发、Opus 5.5 前端体验优化、Codex GPT 6.2 Sol 三轮验收闭环，以及基于 `electron-updater` 的跨平台应用内更新。
-- **首版发布排障**：首次 CI（`46580661722`）与 Release（`46580666812`）的 Linux 任务通过。Windows 和 macOS 测试在大小写不敏感卷创建仅大小写不同的硬链接时遇到 `EEXIST`，Windows 的内置 OpenCode 测试还将 `.cmd` 当作打包二进制。测试现按实际卷行为验证重命名，并为 Windows 内置探测使用 `.exe`。
-- **本地验证**：许可证扫描（611 个包）、类型检查、92 项测试、生产构建与 Linux 目录打包通过。确认包内 `resources/app-update.yml` 指向本仓库，OpenCode 归档通过固定 SHA-256 并成功运行 `--version`。
-- **后续发版方式**：更新 `package.json` 的 `version` 后推送 `vX.Y.Z` 标签。Release 在对应架构的 runner 上构建四个目标并执行 OpenCode 冒烟。发布前验证 Windows 和 Linux 更新清单的版本、制品大小与 SHA-512，并检查 NSIS blockmap。Windows NSIS 和 Linux AppImage 支持应用内安装更新，macOS DMG 和 Linux deb 通过发布页下载安装。
+- **当前已发布版本**：`v0.1.0`（已完成 Milestone 0 ~ Milestone 6 全量开发、前端体验打磨、三轮验收闭环、应用内自动更新与四目标构建发版；详见 [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md)）。
+- **文档体系已规范化（2026-12-01）**：已建立 `docs/{plans,feedback,adr,releases}/` 文档分层与命名规范（详见 [`AGENTS.md`](AGENTS.md) 第 4 节与 [`docs/README.md`](docs/README.md)），首版开发方案已清洗归档至 [`docs/plans/v0.1.0.md`](docs/plans/v0.1.0.md)。
+- **下一阶段待办（`v0.2.0` 规划前置）**：`v0.1.0` 试用反馈（Windows 实测缺陷 P0–P3、6 项普通作者体验痛点）与作者核心演进需求（内置 Harness 切 Pi、通用本地知识库零侵入兼容与知识库优先输出、外部 CLI 模型选择异常修复、AI 扩写与创作助手解耦独立）已完整整理至 **[`docs/feedback/v0.1.0.md`](docs/feedback/v0.1.0.md)**。**下一会话规划 `v0.2.0` 时请先完整阅读该文件，再起草 `docs/plans/v0.2.0.md` 并施工。**
+- **首版发布排障备注**：首次 CI（`46580661722`）与 Release（`46580666812`）的 Linux 任务通过。Windows 和 macOS 测试在大小写不敏感卷创建仅大小写不同的硬链接时遇到 `EEXIST`，Windows 的内置 OpenCode 测试还将 `.cmd` 当作打包二进制。测试现按实际卷行为验证重命名，并为 Windows 内置探测使用 `.exe`。
+- **本地验证基准**：许可证扫描（611 个包）、类型检查、92 项测试、生产构建与 Linux 目录打包通过。确认包内 `resources/app-update.yml` 指向本仓库，OpenCode 归档通过固定 SHA-256 并成功运行 `--version`。
+- **后续发版方式**：更新 `package.json` 的 `version` 后推送 `vX.Y.Z` 标签。Release 在对应架构的 runner 上构建四个目标并执行冒烟检查。发布前验证 Windows 和 Linux 更新清单的版本、制品大小与 SHA-512，并检查 NSIS blockmap。Windows NSIS 和 Linux AppImage 支持应用内安装更新，macOS DMG 和 Linux deb 通过发布页下载安装。
 
 ## 已完成里程碑记录
 

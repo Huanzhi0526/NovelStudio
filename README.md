@@ -101,6 +101,7 @@ npm run package:mac     # macOS arm64 / x64 DMG 镜像
 novel-studio-app/
 ├── .github/workflows/       # GitHub Actions CI（三端门禁）与 Release（v* 标签自动发版）
 ├── build/                   # 应用图标矢量源（icon.svg）与生成脚本产出的 512×512 PNG（icon.png）
+├── docs/                    # 项目文档中心（plans 版本方案 / feedback 使用反馈 / adr 架构决策 / releases 发布记录）
 ├── electron-builder.yml     # 跨平台打包配置（AppImage/deb、NSIS、DMG）
 ├── resources/bin/           # 打包时注入的内置 opencode 二进制目录（仅保留 .gitkeep）
 ├── scripts/
