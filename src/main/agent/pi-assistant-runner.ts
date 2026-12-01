@@ -1,11 +1,11 @@
 import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
-import type { AssistantToolStep } from "../../shared/types";
+import type { AssistantToolStep, ReasoningEffortLevel } from "../../shared/types";
 import {
   createPiModelFromConnection,
-  createPiStreamFn
+  createPiStreamFn,
+  type PiModelConnectionInput
 } from "../llm/pi-model-factory";
-import type { ResolvedProviderConnection } from "../llm/provider-presets";
 import {
   BOOK_MCP_TOOLS,
   executeBookMcpTool,
@@ -25,7 +25,8 @@ const EMPTY_USAGE: Usage = {
 };
 
 export interface PiAssistantTurnOptions {
-  connection: ResolvedProviderConnection;
+  connection: PiModelConnectionInput;
+  reasoningEffort?: ReasoningEffortLevel;
   systemPrompt: string;
   historyMessages: Array<{ role: "user" | "assistant"; content: string }>;
   userPrompt: string;
@@ -121,10 +122,10 @@ export async function runPiAssistantTurn(opts: PiAssistantTurnOptions): Promise<
   text: string;
   thought: string;
 }> {
-  const { connection, systemPrompt, historyMessages, userPrompt, toolContext, signal } = opts;
+  const { connection, reasoningEffort, systemPrompt, historyMessages, userPrompt, toolContext, signal } = opts;
   signal.throwIfAborted();
 
-  const resolved = createPiModelFromConnection(connection);
+  const resolved = createPiModelFromConnection(connection, reasoningEffort);
   const maxToolRounds = Math.max(1, opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS);
   const tools = opts.disableTools ? [] : buildSandboxedBookAgentTools(toolContext);
   const baseTime = Date.now() - (historyMessages.length + 1) * 1000;
@@ -252,16 +253,18 @@ export async function runPiAssistantTurn(opts: PiAssistantTurnOptions): Promise<
 
   signal.throwIfAborted();
 
+  const displayName = connection.name || connection.preset?.name || "API 接口";
+
   if (terminalError !== null) {
     const errInfo = terminalError as { stopReason: "error" | "aborted"; errorMessage?: string };
     if (errInfo.stopReason === "aborted") {
       throw new Error(errInfo.errorMessage || "本轮对话已中止");
     }
-    throw formatPiRunnerError(errInfo.errorMessage ?? "", connection.preset.name);
+    throw formatPiRunnerError(errInfo.errorMessage ?? "", displayName);
   }
 
   if (agent.state.errorMessage) {
-    throw formatPiRunnerError(agent.state.errorMessage, connection.preset.name);
+    throw formatPiRunnerError(agent.state.errorMessage, displayName);
   }
 
   return { text: totalText, thought: totalThought };

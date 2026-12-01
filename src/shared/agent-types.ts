@@ -67,11 +67,67 @@ export type CliProtocol = "acp-stdio" | "headless-cli";
 
 export type AiChannelSlot = "assistant" | "expansion";
 
+export type ReasoningEffortLevel = "default" | "off" | "low" | "medium" | "high" | "xhigh";
+
+export type ApiProtocolKind = "openai" | "anthropic" | "gemini" | "ollama";
+
+export interface ApiConnectionConfig {
+  id: string;
+  name: string;
+  protocol: ApiProtocolKind;
+  baseUrl: string;
+  enabledModels: string[];
+  defaultModel: string;
+  apiKeyOptional?: boolean;
+}
+
+export interface ApiConnectionState extends ApiConnectionConfig {
+  hasApiKey: boolean;
+  maskedApiKey: string | null;
+}
+
+export interface ApiConnectionSavePayload {
+  id?: string;
+  name: string;
+  protocol: ApiProtocolKind;
+  baseUrl: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+  enabledModels: string[];
+  defaultModel: string;
+  apiKeyOptional?: boolean;
+  applyTo?: "assistant" | "expansion" | "both" | "none";
+}
+
+export interface ApiFetchModelsResult {
+  models: string[];
+  message?: string;
+}
+
+export interface ApiConnectionTestResult {
+  ok: boolean;
+  connectionId?: string;
+  model: string;
+  latencyMs: number;
+  message: string;
+  errorCode?: string;
+}
+
+export interface NormalizedModelOption {
+  id: string;
+  name: string;
+  description?: string;
+  supportedEfforts?: ReasoningEffortLevel[];
+  variantIdByEffort?: Partial<Record<ReasoningEffortLevel, string>>;
+}
+
 export interface AiChannelTarget {
   kind: "builtin-pi" | "external-cli";
+  connectionId?: string;
   providerId?: ProviderPresetId;
   cliInstanceId?: string;
   modelId: string;
+  reasoningEffort?: ReasoningEffortLevel;
   options?: Record<string, string | boolean>;
 }
 

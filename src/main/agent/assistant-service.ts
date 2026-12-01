@@ -161,18 +161,29 @@ export class AssistantService {
       };
     }
 
-    const providerId = target.providerId ?? fallbackProvider;
-    const conn = this.opts.providerManager.resolveConnection(providerId, target.modelId);
+    const connIdOrProvider = target.connectionId ?? target.providerId ?? fallbackProvider;
+    const conn = this.opts.apiConnectionManager
+      ? this.opts.apiConnectionManager.resolveConnection(connIdOrProvider, target.modelId)
+      : this.opts.providerManager.resolveConnection(target.providerId ?? fallbackProvider, target.modelId);
+    const connName = "name" in conn ? conn.name : conn.preset.name;
+    const resolvedConnectionId =
+      target.connectionId ?? ("id" in conn ? conn.id : undefined);
+    const resolvedProviderId =
+      "preset" in conn && conn.preset
+        ? conn.preset.id
+        : target.providerId;
     return {
       target: {
         kind: "builtin-pi",
-        providerId: conn.preset.id,
+        ...(resolvedConnectionId ? { connectionId: resolvedConnectionId } : {}),
+        ...(resolvedProviderId ? { providerId: resolvedProviderId } : {}),
         modelId: conn.model,
+        ...(target.reasoningEffort ? { reasoningEffort: target.reasoningEffort } : {}),
         ...(target.options ? { options: target.options } : {})
       },
       selectedHarness: "builtin-pi",
       resolvedHarness: "builtin-pi",
-      channelLabel: `内置 Pi · ${conn.preset.name}`,
+      channelLabel: connName,
       modelLabel: conn.model
     };
   }
@@ -651,13 +662,20 @@ export class AssistantService {
       const historyMsgs = formatHistoryMessages(thread.messages.slice(0, -1), thread.compactedSummary);
       let result: { text: string; thought: string };
       if (resolvedTarget.target.kind === "builtin-pi") {
-        const conn = this.opts.providerManager.resolveConnection(
-          resolvedTarget.target.providerId,
-          resolvedTarget.target.modelId
-        );
-        entry.activity = `正在调用内置 Pi 引擎 (${conn.preset.name} / ${conn.model})…`;
+        const conn = this.opts.apiConnectionManager
+          ? this.opts.apiConnectionManager.resolveConnection(
+              resolvedTarget.target.connectionId ?? resolvedTarget.target.providerId,
+              resolvedTarget.target.modelId
+            )
+          : this.opts.providerManager.resolveConnection(
+              resolvedTarget.target.providerId,
+              resolvedTarget.target.modelId
+            );
+        const connName = "name" in conn ? conn.name : conn.preset.name;
+        entry.activity = `正在调用 ${connName} (${conn.model})…`;
         result = await runPiAssistantTurn({
           connection: conn,
+          reasoningEffort: resolvedTarget.target.reasoningEffort,
           systemPrompt,
           historyMessages: historyMsgs,
           userPrompt,
@@ -702,12 +720,14 @@ export class AssistantService {
         }
 
         const requestedModel = resolvedTarget.target.modelId?.trim() || CLI_DEFAULT_MODEL_ID;
+        const requestedEffort = resolvedTarget.target.reasoningEffort;
         const launchFingerprint = JSON.stringify({
           id: instance.id,
           commandPath: instance.commandPath,
           args: instance.customConfig?.args ?? null,
           envVars: instance.customConfig?.envVars ?? null,
           modelId: requestedModel,
+          reasoningEffort: requestedEffort ?? "default",
           cwd: entry.store.sessionDir,
           kbPriorityEnabled,
           activeKbStamp,
@@ -723,10 +743,15 @@ export class AssistantService {
         if (instance.id === "opencode-system") {
           const explicitOpencodeModel =
             requestedModel !== CLI_DEFAULT_MODEL_ID ? requestedModel : undefined;
-          const conn = this.opts.providerManager.resolveConnection(undefined, explicitOpencodeModel);
+          const conn = this.opts.apiConnectionManager
+            ? this.opts.apiConnectionManager.resolveConnection(undefined, explicitOpencodeModel)
+            : this.opts.providerManager.resolveConnection(undefined, explicitOpencodeModel);
+          const connProtocol = conn.protocol === "anthropic" ? "anthropic" : "openai";
+          const connProviderId =
+            "preset" in conn && conn.preset ? conn.preset.id : "openai";
           opencodeEnvVars = this.opts.harnessRegistry.writeIsolatedOpencodeConfig({
-            providerId: conn.preset.id,
-            protocol: conn.protocol,
+            providerId: connProviderId,
+            protocol: connProtocol,
             baseUrl: conn.baseUrl,
             model: conn.model,
             hasApiKey: conn.hasApiKey,
@@ -745,6 +770,7 @@ export class AssistantService {
         const driverRes = await driver.runChatTurn({
           instance,
           modelId: requestedModel,
+          reasoningEffort: requestedEffort,
           systemPrompt,
           historyMessages: historyMsgs,
           userPrompt,

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
 import type { AssistantActiveDocument, AssistantRuntimeState } from "../../shared/types";
-import { ChannelModelPicker } from "../components/ChannelModelPicker";
+import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
@@ -417,7 +417,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         />
 
         <div className="ns-asst-composer-bar">
-          <ChannelModelPicker
+          <ChannelTargetControls
             slot="assistant"
             compact
             placement="up"

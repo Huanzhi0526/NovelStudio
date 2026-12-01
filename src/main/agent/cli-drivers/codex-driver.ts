@@ -8,6 +8,7 @@ import {
   type CliModelOption,
   type CliProbeResult
 } from "../../../shared/types";
+import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
 import { mergeModelOptions } from "./acp-generic-driver";
 import { streamCliProcess } from "./subprocess-runner";
 import {
@@ -249,9 +250,18 @@ export class CodexCliDriver implements CliDriver {
       'mcp_servers.novel_studio.bearer_token_env_var="NOVEL_STUDIO_CODEX_MCP_TOKEN"'
     ];
 
-    const explicitModel = input.modelId?.trim();
+    const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
+      "codex",
+      input.instance.probe.models,
+      input.modelId,
+      input.reasoningEffort
+    );
+    const explicitModel = effectiveModelId?.trim();
     if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
       args.push("-m", explicitModel);
+    }
+    if (effectiveEffort && effectiveEffort !== "off") {
+      args.push("-c", `model_reasoning_effort=${effectiveEffort}`);
     }
 
     const prompt = formatExternalCliPrompt({
@@ -296,9 +306,18 @@ export class CodexCliDriver implements CliDriver {
       "-c",
       "mcp_servers={}"
     ];
-    const explicitModel = input.modelId?.trim();
+    const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
+      "codex",
+      input.instance.probe.models,
+      input.modelId,
+      input.reasoningEffort
+    );
+    const explicitModel = effectiveModelId?.trim();
     if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
       args.push("-m", explicitModel);
+    }
+    if (effectiveEffort && effectiveEffort !== "off") {
+      args.push("-c", `model_reasoning_effort=${effectiveEffort}`);
     }
 
     const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;

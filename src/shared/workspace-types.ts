@@ -1,5 +1,6 @@
 import type {
   AiChannelTarget,
+  ApiConnectionConfig,
   CustomCliConfig,
   ExpansionGlobalPreferences,
   HarnessId,
@@ -59,6 +60,7 @@ export interface AppSettings {
   recentWorkspaces: RecentWorkspaceEntry[];
   activeProviderId: ProviderPresetId;
   providerConfigs: Partial<Record<ProviderPresetId, ProviderCustomConfig>>;
+  apiConnections?: ApiConnectionConfig[];
   activeHarnessId: HarnessId;
   assistantTarget?: AiChannelTarget;
   expansionTarget?: AiChannelTarget;

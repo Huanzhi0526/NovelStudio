@@ -8,6 +8,7 @@ import {
   type CliModelOption,
   type CliProbeResult
 } from "../../../shared/types";
+import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
 import { AcpClient, type AcpPermissionParams, type AcpSessionUpdate } from "../acp-client";
 import { checkAcpManuscriptGuard } from "./acp-permission-guard";
 import {
@@ -296,6 +297,7 @@ export class AcpGenericDriver implements CliDriver {
     let client = input.existingClient ?? null;
     let sessionId = input.existingSessionId ?? null;
     let reusedSession = false;
+    let sessionConfigOptions: AcpSessionMetadata["configOptions"] = [];
 
     if (client && client.isRunning && sessionId) {
       reusedSession = true;
@@ -325,6 +327,7 @@ export class AcpGenericDriver implements CliDriver {
         await client.initialize(input.signal);
         const created = await client.newSession({ cwd: input.cwd, mcpServers, signal: input.signal });
         sessionId = created.sessionId;
+        sessionConfigOptions = extractAcpSessionMetadata(created.raw).configOptions;
         input.onAcpClientCreated?.(client, sessionId);
       } catch (err) {
         await client.close();
@@ -333,14 +336,33 @@ export class AcpGenericDriver implements CliDriver {
       }
     }
 
-    const explicitModel = input.modelId?.trim();
+    const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
+      input.instance.id,
+      input.instance.probe.models,
+      input.modelId,
+      input.reasoningEffort
+    );
+    const explicitModel = effectiveModelId?.trim();
     if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
       try {
         await client.setModel(sessionId, explicitModel, input.signal);
       } catch (err) {
         if (!isUnsupportedRpcMethodError(err)) {
           const detail = err instanceof Error ? err.message : String(err);
-          throw new Error(`外部 CLI（${input.instance.name}）拒绝切换模型「${explicitModel}」：${detail}`);
+          throw new Error(`外部工具（${input.instance.name}）拒绝切换模型「${explicitModel}」：${detail}`);
+        }
+      }
+    }
+
+    if (effectiveEffort && effectiveEffort !== "off") {
+      const effortOpt = sessionConfigOptions.find((o) =>
+        /^(?:reasoning_effort|effort|thinking_level|thinking)$/i.test(o.id)
+      );
+      if (effortOpt) {
+        try {
+          await client.setConfigOption(sessionId, effortOpt.id, effectiveEffort, input.signal);
+        } catch {
+          // ignore if CLI does not support runtime effort config option
         }
       }
     }
@@ -389,12 +411,20 @@ export class AcpGenericDriver implements CliDriver {
 
     try {
       await client.initialize(input.signal);
-      const { sessionId } = await client.newSession({
+      const created = await client.newSession({
         cwd: input.scratchCwd,
         mcpServers: [],
         signal: input.signal
       });
-      const explicitModel = input.modelId?.trim();
+      const { sessionId, raw } = created;
+      const sessionConfigOptions = extractAcpSessionMetadata(raw).configOptions;
+      const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
+        input.instance.id,
+        input.instance.probe.models,
+        input.modelId,
+        input.reasoningEffort
+      );
+      const explicitModel = effectiveModelId?.trim();
       let appliedModel: string | undefined;
       if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
         try {
@@ -403,7 +433,19 @@ export class AcpGenericDriver implements CliDriver {
         } catch (err) {
           if (!isUnsupportedRpcMethodError(err)) {
             const detail = err instanceof Error ? err.message : String(err);
-            throw new Error(`外部 CLI（${input.instance.name}）拒绝切换模型「${explicitModel}」：${detail}`);
+            throw new Error(`外部工具（${input.instance.name}）拒绝切换模型「${explicitModel}」：${detail}`);
+          }
+        }
+      }
+      if (effectiveEffort && effectiveEffort !== "off") {
+        const effortOpt = sessionConfigOptions.find((o) =>
+          /^(?:reasoning_effort|effort|thinking_level|thinking)$/i.test(o.id)
+        );
+        if (effortOpt) {
+          try {
+            await client.setConfigOption(sessionId, effortOpt.id, effectiveEffort, input.signal);
+          } catch {
+            // ignore unsupported effort option
           }
         }
       }

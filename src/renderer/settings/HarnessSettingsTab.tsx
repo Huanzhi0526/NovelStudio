@@ -16,7 +16,7 @@ import {
   type CliInstanceInfo,
   type CustomCliConfig
 } from "../../shared/types";
-import { ChannelModelPicker } from "../components/ChannelModelPicker";
+import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { useSettingsStore } from "../stores/settings-store";
 import { CustomCliEditor } from "./CustomCliEditor";
 
@@ -61,23 +61,19 @@ export function HarnessSettingsTab() {
       <div className="ns-settings-form-card">
         <div className="ns-settings-form-head">
           <div>
-            <h4>双模块独立通道配置</h4>
-            <p>
-              底层共享 API 密钥池与本机 CLI 注册表；「创作助手」与「AI 原位扩写」分别独立记忆所选渠道与模型，互不覆盖。
-            </p>
+            <h4>默认模型分配</h4>
+            <p>为创作助手与正文扩写分别设置默认使用的接口、模型与思考强度。</p>
           </div>
         </div>
 
-        <div className="ns-field-row-2">
-          <div className="ns-field">
-            <span className="ns-field-label">创作助手默认通道</span>
-            <ChannelModelPicker slot="assistant" placement="down" />
-          </div>
+        <div className="ns-field">
+          <span className="ns-field-label">创作助手</span>
+          <ChannelTargetControls slot="assistant" placement="down" />
+        </div>
 
-          <div className="ns-field">
-            <span className="ns-field-label">AI 原位扩写默认通道</span>
-            <ChannelModelPicker slot="expansion" placement="down" />
-          </div>
+        <div className="ns-field">
+          <span className="ns-field-label">正文扩写</span>
+          <ChannelTargetControls slot="expansion" placement="down" />
         </div>
 
         <div
@@ -97,8 +93,8 @@ export function HarnessSettingsTab() {
 
       <div className="ns-settings-toolbar" style={{ marginTop: 4 }}>
         <div>
-          <h4>本机与自定义外部 CLI 注册表</h4>
-          <p>支持自动探测本机 CLI 与用户导入自定义 ACP / headless CLI（如 CodeBuddy、Kiro）。</p>
+          <h4>本机 AI 工具</h4>
+          <p>自动识别本机已登录的常用工具，也可添加其他自定义工具。</p>
         </div>
         <div style={{ display: "inline-flex", gap: 6 }}>
           <button
@@ -107,7 +103,7 @@ export function HarnessSettingsTab() {
             onClick={() => void refreshClis(true)}
           >
             <RefreshCw size={12} />
-            <span>重新扫描</span>
+            <span>重新检测</span>
           </button>
           <button
             type="button"
@@ -118,7 +114,7 @@ export function HarnessSettingsTab() {
             }}
           >
             <Plus size={12} />
-            <span>添加自定义 CLI</span>
+            <span>添加工具</span>
           </button>
         </div>
       </div>
@@ -173,7 +169,6 @@ export function HarnessSettingsTab() {
                 <span className="ns-harness-title">
                   <Terminal size={13} />
                   <span>{cli.name}</span>
-                  <span className="ns-badge">{cli.protocol}</span>
                   {cli.source === "custom" && <span className="ns-badge is-accent">自定义</span>}
                 </span>
                 <div style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -184,13 +179,6 @@ export function HarnessSettingsTab() {
               </div>
 
               <div className="ns-harness-desc">{cli.description}</div>
-
-              {cli.commandPath && (
-                <div className="ns-harness-path">
-                  {cli.commandPath}
-                  {cli.probe.version ? ` · ${cli.probe.version}` : ""}
-                </div>
-              )}
 
               {status === "auth_required" && cli.probe.authHint && (
                 <div className="ns-channel-auth-hint">
@@ -217,7 +205,7 @@ export function HarnessSettingsTab() {
                   ) : (
                     <RefreshCw size={11} />
                   )}
-                  <span>检测连接与模型</span>
+                  <span>刷新模型</span>
                 </button>
 
                 <button
@@ -226,7 +214,7 @@ export function HarnessSettingsTab() {
                   disabled={!cli.available}
                   onClick={() => applyCliToSlot("assistant", cli)}
                 >
-                  设为助手通道
+                  用于创作助手
                 </button>
 
                 <button
@@ -235,7 +223,7 @@ export function HarnessSettingsTab() {
                   disabled={!cli.available}
                   onClick={() => applyCliToSlot("expansion", cli)}
                 >
-                  设为扩写通道
+                  用于正文扩写
                 </button>
 
                 {cli.source === "custom" && cli.customConfig && (

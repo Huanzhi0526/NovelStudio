@@ -1,13 +1,15 @@
 import type {
   AssistantToolStep,
   CliInstanceInfo,
-  CliProbeResult
+  CliProbeResult,
+  ReasoningEffortLevel
 } from "../../../shared/types";
 import type { AcpClient, AcpPermissionOutcome, AcpPermissionParams } from "../acp-client";
 
 export interface CliDriverTurnInput {
   instance: CliInstanceInfo;
   modelId: string;
+  reasoningEffort?: ReasoningEffortLevel;
   systemPrompt: string;
   historyMessages?: Array<{ role: "user" | "assistant"; content: string }>;
   userPrompt: string;
@@ -30,6 +32,7 @@ export interface CliDriverTurnInput {
 export interface CliDriverExpansionInput {
   instance: CliInstanceInfo;
   modelId: string;
+  reasoningEffort?: ReasoningEffortLevel;
   systemPrompt: string;
   userPayloadJson: string;
   scratchCwd: string;

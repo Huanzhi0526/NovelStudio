@@ -21,6 +21,7 @@ import {
   deriveLegacyChannelTarget,
   isValidProviderId,
   normalizeHarnessId,
+  sanitizeApiConnections,
   sanitizeChannelTarget,
   sanitizeCustomClis,
   sanitizeExpansionPrefs,
@@ -107,13 +108,17 @@ export class AppSettingsStore {
       ? raw.activeProviderId
       : "deepseek";
     const providerConfigs = sanitizeProviderConfigs(raw.providerConfigs);
+    const hasApiConnectionsField = Array.isArray(raw.apiConnections);
+    const apiConnections = hasApiConnectionsField
+      ? sanitizeApiConnections(raw.apiConnections)
+      : undefined;
     const activeHarnessId = normalizeHarnessId(raw.activeHarnessId);
 
     const assistantTarget =
-      sanitizeChannelTarget(raw.assistantTarget, activeProviderId, providerConfigs) ??
+      sanitizeChannelTarget(raw.assistantTarget, activeProviderId, providerConfigs, apiConnections) ??
       deriveLegacyChannelTarget("assistant", activeHarnessId, activeProviderId, providerConfigs);
     const expansionTarget =
-      sanitizeChannelTarget(raw.expansionTarget, activeProviderId, providerConfigs) ??
+      sanitizeChannelTarget(raw.expansionTarget, activeProviderId, providerConfigs, apiConnections) ??
       deriveLegacyChannelTarget("expansion", activeHarnessId, activeProviderId, providerConfigs);
 
     const assistantModelByChannel = sanitizeModelByChannel(
@@ -141,6 +146,7 @@ export class AppSettingsStore {
       recentWorkspaces: sanitizeRecentEntries(raw.recentWorkspaces),
       activeProviderId,
       providerConfigs,
+      ...(hasApiConnectionsField ? { apiConnections } : {}),
       activeHarnessId,
       assistantTarget,
       expansionTarget,
@@ -223,7 +229,12 @@ export class AppSettingsStore {
   setChannelTarget(slot: AiChannelSlot, rawTarget: AiChannelTarget): AppSettings {
     const current = this.load();
     const fallbackProvider = current.activeProviderId ?? "deepseek";
-    const sanitized = sanitizeChannelTarget(rawTarget, fallbackProvider, current.providerConfigs);
+    const sanitized = sanitizeChannelTarget(
+      rawTarget,
+      fallbackProvider,
+      current.providerConfigs,
+      current.apiConnections
+    );
     if (!sanitized) {
       throw new Error(`无效的通道目标配置（${slot}）`);
     }
@@ -235,11 +246,21 @@ export class AppSettingsStore {
     // If caller didn't pass an explicit modelId (or passed empty), recall ONLY this slot's own remembered model
     let effectiveModel = rawTarget.modelId?.trim();
     if (!effectiveModel) {
+      const matchedConn = sanitized.kind === "builtin-pi"
+        ? current.apiConnections?.find(
+            (c) => c.id === (sanitized.connectionId ?? sanitized.providerId)
+          )
+        : undefined;
       effectiveModel =
         existingMap[channelKey] ||
         (sanitized.kind === "builtin-pi"
-          ? current.providerConfigs[sanitized.providerId ?? fallbackProvider]?.model?.trim() ||
-            getDefaultModelForProvider(sanitized.providerId ?? fallbackProvider)
+          ? matchedConn?.defaultModel ||
+            matchedConn?.enabledModels[0] ||
+            (sanitized.providerId
+              ? current.providerConfigs[sanitized.providerId]?.model?.trim() ||
+                getDefaultModelForProvider(sanitized.providerId)
+              : current.providerConfigs[fallbackProvider]?.model?.trim() ||
+                getDefaultModelForProvider(fallbackProvider))
           : CLI_DEFAULT_MODEL_ID);
     }
 

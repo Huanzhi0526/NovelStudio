@@ -3,14 +3,14 @@ import { ModalShell } from "../layout/ModalShell";
 import { useSettingsStore, type SettingsTabId } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
 import { AboutUpdateTab } from "./AboutUpdateTab";
+import { ApiConnectionsTab } from "./ApiConnectionsTab";
 import { EditorExpansionTab } from "./EditorExpansionTab";
 import { HarnessSettingsTab } from "./HarnessSettingsTab";
-import { ProviderWizardTab } from "./ProviderWizardTab";
 import { ReferenceShelfTab } from "./ReferenceShelfTab";
 import { SkillsManagerTab } from "./SkillsManagerTab";
 
 const TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: typeof KeyRound }> = [
-  { id: "providers", label: "模型与密钥", icon: KeyRound },
+  { id: "providers", label: "API 接口", icon: KeyRound },
   { id: "harnesses", label: "AI 引擎", icon: Cpu },
   { id: "skills", label: "技能包", icon: Puzzle },
   { id: "editor", label: "编辑器", icon: SlidersHorizontal },
@@ -71,7 +71,7 @@ export function SettingsModal() {
       )}
 
       <div className="ns-settings-modal-body">
-        {activeTab === "providers" && <ProviderWizardTab />}
+        {activeTab === "providers" && <ApiConnectionsTab />}
         {activeTab === "harnesses" && <HarnessSettingsTab />}
         {activeTab === "skills" && <SkillsManagerTab />}
         {activeTab === "editor" && <EditorExpansionTab />}

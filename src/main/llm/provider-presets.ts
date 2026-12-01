@@ -283,6 +283,39 @@ export class ProviderManager {
       });
     }
 
+    if (Array.isArray(current.apiConnections)) {
+      const apiConnSecretKey = `api-conn:${preset.id}:apiKey`;
+      if (payload.clearApiKey) {
+        this.vault.delete(apiConnSecretKey);
+      } else if (typeof payload.apiKey === "string" && payload.apiKey.trim()) {
+        this.vault.set(apiConnSecretKey, payload.apiKey.trim());
+      }
+      const nextConns = [...current.apiConnections];
+      const existingIdx = nextConns.findIndex((c) => c.id === preset.id);
+      const protocol =
+        preset.id === "anthropic"
+          ? "anthropic"
+          : preset.id === "gemini"
+            ? "gemini"
+            : preset.id === "ollama"
+              ? "ollama"
+              : "openai";
+      const prevModels = existingIdx >= 0 ? nextConns[existingIdx].enabledModels : [];
+      const enabledModels = Array.from(new Set([effectiveModel, ...prevModels].filter(Boolean)));
+      const syncedConn = {
+        id: preset.id,
+        name: preset.name,
+        protocol,
+        baseUrl: nextBaseUrl || preset.defaultBaseUrl,
+        enabledModels,
+        defaultModel: effectiveModel,
+        ...(preset.apiKeyOptional || protocol === "ollama" ? { apiKeyOptional: true } : {})
+      } as const;
+      if (existingIdx >= 0) nextConns[existingIdx] = { ...syncedConn };
+      else nextConns.push({ ...syncedConn });
+      this.settingsStore.update({ apiConnections: nextConns });
+    }
+
     return this.listProfiles();
   }
 

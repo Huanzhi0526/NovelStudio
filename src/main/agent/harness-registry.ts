@@ -149,56 +149,56 @@ export class HarnessRegistry {
     const list: HarnessDetectionInfo[] = [
       {
         id: "builtin-pi",
-        name: "内置 Pi 创作引擎（零外部二进制）",
+        name: "内置写作引擎",
         available: true,
         commandPath: null,
         source: "builtin-pi",
-        description: "主进程内置纯 TypeScript Pi 创作引擎，直接驱动 16 项受控沙盒工具与流式思考/回复，无需外部 CLI 或二进制。",
+        description: "内置纯本地写作引擎，支持流式对话与作品辅助工具。",
         supportsAcp: false
       },
       {
         id: "opencode-system",
-        name: "OpenCode（本机 CLI）",
+        name: "OpenCode",
         available: Boolean(systemOpencode),
         commandPath: systemOpencode,
         source: "system",
-        description: "复用本机已安装的全局 opencode acp。",
+        description: "连接本机已安装的 OpenCode。",
         supportsAcp: true
       },
       {
         id: "gemini",
-        name: "Gemini CLI",
+        name: "Gemini",
         available: Boolean(geminiPath),
         commandPath: geminiPath,
         source: "system",
-        description: "本机 Google Gemini CLI（gemini --acp）。",
+        description: "连接本机已登录的 Gemini 服务。",
         supportsAcp: true
       },
       {
         id: "claude",
-        name: "Claude Code CLI",
+        name: "Claude Code",
         available: Boolean(claudePath),
         commandPath: claudePath,
         source: "system",
-        description: "探测本机 Claude Code CLI（claude）。",
+        description: "连接本机已登录的 Claude 服务。",
         supportsAcp: true
       },
       {
         id: "codex",
-        name: "Codex CLI",
+        name: "Codex",
         available: Boolean(codexPath),
         commandPath: codexPath,
         source: "system",
-        description: "探测本机 OpenAI Codex CLI（codex）。",
+        description: "连接本机已登录的 OpenAI Codex。",
         supportsAcp: true
       },
       {
         id: "agy",
-        name: "Antigravity CLI (agy)",
+        name: "Antigravity",
         available: Boolean(agyPath),
         commandPath: agyPath,
         source: "system",
-        description: "本机 agy acp --sandbox --include-default-customizations=false。",
+        description: "连接本机已登录的 Antigravity 服务。",
         supportsAcp: true
       }
     ];

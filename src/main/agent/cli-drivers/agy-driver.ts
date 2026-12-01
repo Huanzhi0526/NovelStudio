@@ -5,6 +5,7 @@ import {
   type CliModelOption,
   type CliProbeResult
 } from "../../../shared/types";
+import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
 import {
   AcpGenericDriver,
   isAcpAuthError,
@@ -17,6 +18,7 @@ import {
 } from "./types";
 
 const AGY_AUTH_HINT = "请在终端运行 agy 完成登录后重试";
+const MAX_AGY_CLI_PROMPT_CHARS = 6_000;
 
 export function parseAgyModelsOutput(stdout: string): CliModelOption[] {
   const trimmed = stdout.trim();
@@ -167,19 +169,34 @@ export class AgyCliDriver extends AcpGenericDriver {
     }
     mkdirSync(input.scratchCwd, { recursive: true });
 
+    const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;
+    if (prompt.length > MAX_AGY_CLI_PROMPT_CHARS) {
+      return super.runExpansion(input);
+    }
+
+    const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
+      "agy",
+      input.instance.probe.models,
+      input.modelId,
+      input.reasoningEffort
+    );
+    const explicitModel = effectiveModelId?.trim();
+    const modelArgs =
+      explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID ? ["--model", explicitModel] : [];
+    const effortArgs =
+      effectiveEffort && effectiveEffort !== "off" ? ["--effort", effectiveEffort] : [];
+
     const args = [
-      "-p",
       "--output-format",
       "stream-json",
       "--sandbox",
-      "--include-default-customizations=false"
+      "--disable-slash-commands",
+      ...modelArgs,
+      ...effortArgs,
+      "-p",
+      prompt
     ];
-    const explicitModel = input.modelId?.trim();
-    if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
-      args.push("--model", explicitModel);
-    }
 
-    const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;
     let deltaText = "";
     let lastSnapshotText = "";
     let plainFallback = "";
@@ -188,7 +205,6 @@ export class AgyCliDriver extends AcpGenericDriver {
     const res = await streamCliProcess(input.instance.commandPath, args, {
       cwd: input.scratchCwd,
       env: buildExternalCliEnv(process.env, input.instance.customConfig?.envVars),
-      stdinText: prompt,
       signal: input.signal,
       timeoutMs: 90_000,
       onStdoutLine: (line) => {

@@ -3,6 +3,11 @@ import type {
   ActiveHarnessConfig,
   AiChannelSlot,
   AiChannelTarget,
+  ApiConnectionSavePayload,
+  ApiConnectionState,
+  ApiConnectionTestResult,
+  ApiFetchModelsResult,
+  ApiProtocolKind,
   AppSettings,
   CliInstanceInfo,
   CliProbeResult,
@@ -22,15 +27,21 @@ export interface SettingsStoreState {
   modalOpen: boolean;
   activeTab: SettingsTabId;
   loading: boolean;
+  channelsLoaded: boolean;
   appSettings: AppSettings | null;
   providers: ProviderProfileState[];
+  apiConnections: ApiConnectionState[];
   harnesses: ActiveHarnessConfig | null;
   clis: CliInstanceInfo[];
   probingCliIds: Record<string, boolean>;
   skillsOverview: SkillsOverviewState | null;
   testingProvider: boolean;
   savingProvider: boolean;
+  fetchingApiModels: boolean;
+  testingApiConnection: boolean;
+  savingApiConnection: boolean;
   lastTestResult: ProviderTestResult | null;
+  lastApiTestResult: ApiConnectionTestResult | null;
   errorMessage: string | null;
 
   openModal(tab?: SettingsTabId, bookKey?: string): Promise<void>;
@@ -40,6 +51,16 @@ export interface SettingsStoreState {
   ensureChannelsLoaded(): Promise<void>;
   saveProvider(payload: ProviderSavePayload): Promise<boolean>;
   testAndSaveProvider(payload: ProviderSavePayload): Promise<ProviderTestResult>;
+  saveApiConnection(payload: ApiConnectionSavePayload): Promise<boolean>;
+  deleteApiConnection(id: string): Promise<boolean>;
+  fetchApiModels(payload: {
+    id?: string;
+    protocol: ApiProtocolKind;
+    baseUrl: string;
+    apiKey?: string;
+    apiKeyOptional?: boolean;
+  }): Promise<{ ok: true; data: ApiFetchModelsResult } | { ok: false; error: string }>;
+  testAndSaveApiConnection(payload: ApiConnectionSavePayload): Promise<ApiConnectionTestResult>;
   refreshHarnesses(): Promise<void>;
   setActiveHarness(harnessId: HarnessId): Promise<void>;
   setChannelTarget(slot: AiChannelSlot, target: AiChannelTarget): Promise<void>;
@@ -67,15 +88,21 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   modalOpen: false,
   activeTab: "providers",
   loading: false,
+  channelsLoaded: false,
   appSettings: null,
   providers: [],
+  apiConnections: [],
   harnesses: null,
   clis: [],
   probingCliIds: {},
   skillsOverview: null,
   testingProvider: false,
   savingProvider: false,
+  fetchingApiModels: false,
+  testingApiConnection: false,
+  savingApiConnection: false,
   lastTestResult: null,
+  lastApiTestResult: null,
   errorMessage: null,
 
   openModal: async (tab, bookKey) => {
@@ -83,30 +110,41 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       modalOpen: true,
       ...(tab ? { activeTab: tab } : {}),
       lastTestResult: null,
+      lastApiTestResult: null,
       errorMessage: null
     });
     await get().loadAll(bookKey);
   },
 
-  closeModal: () => set({ modalOpen: false, lastTestResult: null, errorMessage: null }),
+  closeModal: () =>
+    set({
+      modalOpen: false,
+      lastTestResult: null,
+      lastApiTestResult: null,
+      errorMessage: null
+    }),
 
-  setActiveTab: (activeTab) => set({ activeTab, lastTestResult: null, errorMessage: null }),
+  setActiveTab: (activeTab) =>
+    set({ activeTab, lastTestResult: null, lastApiTestResult: null, errorMessage: null }),
 
   loadAll: async (bookKey) => {
     const api = window.novelApi;
     if (!api) return;
     set({ loading: true });
-    const [appRes, provRes, harnessRes, clisRes, skillsRes] = await Promise.all([
+    const [appRes, provRes, connRes, harnessRes, clisRes, skillsRes] = await Promise.all([
       api.settings.getApp(),
       api.settings.getProviders(),
+      api.settings.listApiConnections(),
       api.settings.getHarnesses(),
       api.settings.listClis(false),
       api.skills.list(bookKey)
     ]);
     set({
       loading: false,
+      channelsLoaded: true,
       ...(appRes.ok ? { appSettings: appRes.data } : {}),
       ...(provRes.ok ? { providers: provRes.data } : {}),
+      ...(connRes.ok ? { apiConnections: connRes.data } : {}),
       ...(harnessRes.ok ? { harnesses: harnessRes.data } : {}),
       ...(clisRes.ok ? { clis: clisRes.data } : {}),
       ...(skillsRes.ok ? { skillsOverview: skillsRes.data } : {})
@@ -117,15 +155,18 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     const api = window.novelApi;
     if (!api) return;
     const state = get();
-    if (state.appSettings && state.providers.length > 0 && state.clis.length > 0) return;
-    const [appRes, provRes, clisRes] = await Promise.all([
+    if (state.channelsLoaded && state.appSettings && state.clis.length > 0) return;
+    const [appRes, provRes, connRes, clisRes] = await Promise.all([
       api.settings.getApp(),
       api.settings.getProviders(),
+      api.settings.listApiConnections(),
       api.settings.listClis(false)
     ]);
     set({
+      channelsLoaded: true,
       ...(appRes.ok ? { appSettings: appRes.data } : {}),
       ...(provRes.ok ? { providers: provRes.data } : {}),
+      ...(connRes.ok ? { apiConnections: connRes.data } : {}),
       ...(clisRes.ok ? { clis: clisRes.data } : {})
     });
   },
@@ -184,6 +225,109 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     set({ testingProvider: false, lastTestResult: testRes.data });
     if (testRes.data.ok) {
       await get().saveProvider({ ...payload, setActive: payload.setActive ?? false });
+    }
+    return testRes.data;
+  },
+
+  saveApiConnection: async (payload) => {
+    const api = window.novelApi;
+    if (!api) return false;
+    set({ savingApiConnection: true, errorMessage: null });
+    const res = await api.settings.saveApiConnection(payload);
+    if (!res.ok) {
+      set({ savingApiConnection: false, errorMessage: res.error });
+      return false;
+    }
+    const [appRes, harnessRes] = await Promise.all([
+      api.settings.getApp(),
+      api.settings.getHarnesses()
+    ]);
+    set({
+      savingApiConnection: false,
+      apiConnections: res.data,
+      ...(appRes.ok ? { appSettings: appRes.data } : {}),
+      ...(harnessRes.ok ? { harnesses: harnessRes.data } : {})
+    });
+    if (appRes.ok) {
+      useWorkspaceStore.setState({ settings: appRes.data });
+    }
+    return true;
+  },
+
+  deleteApiConnection: async (id) => {
+    const api = window.novelApi;
+    if (!api) return false;
+    set({ savingApiConnection: true, errorMessage: null });
+    const res = await api.settings.deleteApiConnection(id);
+    if (!res.ok) {
+      set({ savingApiConnection: false, errorMessage: res.error });
+      return false;
+    }
+    const [appRes, harnessRes] = await Promise.all([
+      api.settings.getApp(),
+      api.settings.getHarnesses()
+    ]);
+    set({
+      savingApiConnection: false,
+      apiConnections: res.data,
+      ...(appRes.ok ? { appSettings: appRes.data } : {}),
+      ...(harnessRes.ok ? { harnesses: harnessRes.data } : {})
+    });
+    if (appRes.ok) {
+      useWorkspaceStore.setState({ settings: appRes.data });
+    }
+    return true;
+  },
+
+  fetchApiModels: async (payload) => {
+    const api = window.novelApi;
+    if (!api) {
+      return { ok: false, error: "当前不在桌面环境，无法获取模型列表。" };
+    }
+    set({ fetchingApiModels: true, errorMessage: null });
+    const res = await api.settings.fetchApiModels(payload);
+    set({ fetchingApiModels: false });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    return { ok: true, data: res.data };
+  },
+
+  testAndSaveApiConnection: async (payload) => {
+    const api = window.novelApi;
+    if (!api) {
+      return {
+        ok: false,
+        connectionId: payload.id,
+        model: payload.defaultModel ?? "",
+        latencyMs: 0,
+        message: "当前不在桌面环境，无法测试连接。"
+      };
+    }
+    set({ testingApiConnection: true, lastApiTestResult: null, errorMessage: null });
+    const testRes = await api.settings.testApiConnection({
+      id: payload.id,
+      name: payload.name,
+      protocol: payload.protocol,
+      baseUrl: payload.baseUrl,
+      apiKey: payload.apiKey,
+      model: payload.defaultModel || payload.enabledModels[0] || "",
+      apiKeyOptional: payload.apiKeyOptional
+    });
+    if (!testRes.ok) {
+      const fail: ApiConnectionTestResult = {
+        ok: false,
+        connectionId: payload.id,
+        model: payload.defaultModel ?? "",
+        latencyMs: 0,
+        message: testRes.error
+      };
+      set({ testingApiConnection: false, lastApiTestResult: fail });
+      return fail;
+    }
+    set({ testingApiConnection: false, lastApiTestResult: testRes.data });
+    if (testRes.data.ok) {
+      await get().saveApiConnection(payload);
     }
     return testRes.data;
   },

@@ -8,6 +8,7 @@ import {
   type CliModelOption,
   type CliProbeResult
 } from "../../../shared/types";
+import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
 import { mergeModelOptions } from "./acp-generic-driver";
 import { streamCliProcess } from "./subprocess-runner";
 import {
@@ -286,9 +287,18 @@ export class ClaudeCliDriver implements CliDriver {
       "--disallowedTools",
       "Write,Edit,MultiEdit,NotebookEdit,Bash"
     ];
-    const explicitModel = input.modelId?.trim();
+    const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
+      "claude",
+      input.instance.probe.models,
+      input.modelId,
+      input.reasoningEffort
+    );
+    const explicitModel = effectiveModelId?.trim();
     if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
       args.push("--model", explicitModel);
+    }
+    if (effectiveEffort && effectiveEffort !== "off") {
+      args.push("--effort", effectiveEffort === "xhigh" ? "high" : effectiveEffort);
     }
 
     const prompt = formatExternalCliPrompt({
@@ -338,9 +348,18 @@ export class ClaudeCliDriver implements CliDriver {
       "--strict-mcp-config",
       "--no-session-persistence"
     ];
-    const explicitModel = input.modelId?.trim();
+    const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
+      "claude",
+      input.instance.probe.models,
+      input.modelId,
+      input.reasoningEffort
+    );
+    const explicitModel = effectiveModelId?.trim();
     if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
       args.push("--model", explicitModel);
+    }
+    if (effectiveEffort && effectiveEffort !== "off") {
+      args.push("--effort", effectiveEffort === "xhigh" ? "high" : effectiveEffort);
     }
 
     const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;

@@ -13,6 +13,7 @@ import type {
   ResolvedHarnessId
 } from "../../shared/types";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
+import type { ApiConnectionManager } from "../llm/api-connection-manager";
 import type { ProviderManager } from "../llm/provider-presets";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
@@ -62,6 +63,7 @@ export interface AssistantServiceOptions {
   userDataDir: string;
   settingsStore: AppSettingsStore;
   providerManager: ProviderManager;
+  apiConnectionManager?: ApiConnectionManager;
   harnessRegistry: HarnessRegistry;
   cliRegistry?: CliRegistry;
   skillsManager: SkillsManager;

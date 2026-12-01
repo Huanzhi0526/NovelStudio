@@ -26,6 +26,7 @@ import { registerSettingsIpcHandlers } from "./ipc/settings-ipc";
 import { registerUpdaterIpcHandlers } from "./ipc/updater-ipc";
 import { WorkspaceRuntimeController } from "./ipc/workspace-ipc";
 import { registerExpansionEngine } from "./llm/expansion-contract";
+import { ApiConnectionManager } from "./llm/api-connection-manager";
 import { ProviderManager } from "./llm/provider-presets";
 import { StatelessExpansionRunner } from "./llm/stateless-expansion-runner";
 import { KnowledgeBaseStore } from "./reference/kb-mount-manager";
@@ -435,6 +436,8 @@ app.whenReady().then(() => {
     safeStorage
   });
   const providerManager = new ProviderManager(secretVault, settingsStore);
+  const apiConnectionManager = new ApiConnectionManager(secretVault, settingsStore);
+  apiConnectionManager.ensureMigrated();
   const harnessRegistry = new HarnessRegistry({ userDataDir });
   const cliRegistry = new CliRegistry({ settingsStore });
   const skillsManager = new SkillsManager(join(userDataDir, "skills"));
@@ -468,6 +471,7 @@ app.whenReady().then(() => {
     userDataDir,
     settingsStore,
     providerManager,
+    apiConnectionManager,
     harnessRegistry,
     cliRegistry,
     skillsManager,
@@ -500,6 +504,7 @@ app.whenReady().then(() => {
   const expansionRunner = new StatelessExpansionRunner({
     settingsStore,
     providerManager,
+    apiConnectionManager,
     cliRegistry,
     harnessRegistry,
     userDataDir
@@ -740,6 +745,7 @@ app.whenReady().then(() => {
   registerSettingsIpcHandlers({
     settingsStore,
     providerManager,
+    apiConnectionManager,
     harnessRegistry,
     cliRegistry,
     skillsManager,

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { normalizeContext } from "@earendil-works/pi-ai";
+import { normalizeContext, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import {
   getDefaultModelForProvider,
   type AiChannelTarget,
@@ -12,6 +12,7 @@ import { trimRepeatedContext } from "../../shared/materials-rank";
 import type { CliRegistry } from "../agent/cli-drivers/cli-registry";
 import type { HarnessRegistry } from "../agent/harness-registry";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
+import type { ApiConnectionManager } from "./api-connection-manager";
 import { buildExpansionPayload, EXPANSION_SYSTEM_PROMPT } from "./direct-expansion";
 import { ExpansionContractError, type ExpansionChunkCallback } from "./expansion-contract";
 import { createPiModelFromConnection, createPiStreamFn } from "./pi-model-factory";
@@ -20,6 +21,7 @@ import { isValidEndpointBaseUrl, type ProviderManager } from "./provider-presets
 export interface StatelessExpansionRunnerOptions {
   settingsStore: AppSettingsStore;
   providerManager: ProviderManager;
+  apiConnectionManager?: ApiConnectionManager;
   cliRegistry: CliRegistry;
   harnessRegistry?: HarnessRegistry;
   userDataDir: string;
@@ -54,6 +56,7 @@ function mapPiExpansionError(raw: string, providerName: string): ExpansionContra
 export class StatelessExpansionRunner {
   private readonly settingsStore: AppSettingsStore;
   private readonly providerManager: ProviderManager;
+  private readonly apiConnectionManager?: ApiConnectionManager;
   private readonly cliRegistry: CliRegistry;
   private readonly harnessRegistry?: HarnessRegistry;
   private readonly scratchDir: string;
@@ -63,6 +66,7 @@ export class StatelessExpansionRunner {
   constructor(options: StatelessExpansionRunnerOptions) {
     this.settingsStore = options.settingsStore;
     this.providerManager = options.providerManager;
+    this.apiConnectionManager = options.apiConnectionManager;
     this.cliRegistry = options.cliRegistry;
     this.harnessRegistry = options.harnessRegistry;
     this.scratchDir = join(resolve(options.userDataDir), "expansion-scratch");
@@ -123,13 +127,17 @@ export class StatelessExpansionRunner {
       const requestScratchDir = mkdtempSync(join(this.scratchDir, "req-"));
       let opencodeEnvVars: Record<string, string> | undefined;
       if (instance.id === "opencode-system" && this.harnessRegistry) {
-        const conn = this.providerManager.resolveConnection(
-          fallbackProvider,
-          target.modelId && target.modelId !== "__cli_default__" ? target.modelId : undefined
-        );
+        const explicitModel =
+          target.modelId && target.modelId !== "__cli_default__" ? target.modelId : undefined;
+        const conn = this.apiConnectionManager
+          ? this.apiConnectionManager.resolveConnection(undefined, explicitModel)
+          : this.providerManager.resolveConnection(fallbackProvider, explicitModel);
+        const connProtocol = conn.protocol === "anthropic" ? "anthropic" : "openai";
+        const connProviderId =
+          "preset" in conn && conn.preset ? conn.preset.id : "openai";
         opencodeEnvVars = this.harnessRegistry.writeIsolatedOpencodeConfig({
-          providerId: conn.preset.id,
-          protocol: conn.protocol,
+          providerId: connProviderId,
+          protocol: connProtocol,
           baseUrl: conn.baseUrl,
           model: conn.model,
           hasApiKey: conn.hasApiKey,
@@ -143,6 +151,7 @@ export class StatelessExpansionRunner {
         const res = await driver.runExpansion({
           instance,
           modelId: target.modelId,
+          reasoningEffort: target.reasoningEffort,
           systemPrompt: EXPANSION_SYSTEM_PROMPT,
           userPayloadJson: userJson,
           scratchCwd: requestScratchDir,
@@ -173,21 +182,28 @@ export class StatelessExpansionRunner {
         }
       }
     } else {
-      const providerId = target.providerId ?? fallbackProvider;
-      const conn = this.providerManager.resolveConnection(providerId, target.modelId);
-      if (!conn.hasApiKey && !conn.preset.apiKeyOptional) {
+      const connIdOrProvider = target.connectionId ?? target.providerId ?? fallbackProvider;
+      const conn = this.apiConnectionManager
+        ? this.apiConnectionManager.resolveConnection(connIdOrProvider, target.modelId)
+        : this.providerManager.resolveConnection(target.providerId ?? fallbackProvider, target.modelId);
+      const connName = "name" in conn ? conn.name : conn.preset.name;
+      const apiKeyOptional = Boolean(
+        "apiKeyOptional" in conn ? conn.apiKeyOptional : conn.preset.apiKeyOptional
+      );
+      if (!conn.hasApiKey && !apiKeyOptional) {
         throw new ExpansionContractError(
           "EXPAND_NOT_CONFIGURED",
-          `扩写通道 ${conn.preset.name} 尚未配置 API Key，请在「设置 → 模型与密钥」配置，或在扩写通道中切换为已就绪的本机 CLI。`
+          `扩写通道 ${connName} 尚未配置 API 密钥，请在「设置 → API 接口」配置，或在扩写通道中切换为其他可用通道。`
         );
       }
       if (!isValidEndpointBaseUrl(conn.baseUrl)) {
-        throw new ExpansionContractError("EXPAND_CONFIG_INVALID", "当前模型平台的 Base URL 无效。");
+        throw new ExpansionContractError("EXPAND_CONFIG_INVALID", "当前 API 接口地址无效。");
       }
 
-      const resolved = createPiModelFromConnection(conn);
+      const resolved = createPiModelFromConnection(conn, target.reasoningEffort);
       // Avoid burning tight expansion token budgets on chain-of-thought reasoning
-      const effectiveMaxTokens = resolved.model.reasoning ? Math.max(maxTokens, 4096) : maxTokens;
+      const effectiveMaxTokens =
+        resolved.thinkingLevel !== "off" ? Math.max(maxTokens, 4096) : maxTokens;
       const transcript = normalizeContext({
         systemPrompt: EXPANSION_SYSTEM_PROMPT,
         messages: [{ role: "user", content: userJson, timestamp: Date.now() }]
@@ -197,6 +213,9 @@ export class StatelessExpansionRunner {
         const eventStream = await this.streamFn(resolved.model, transcript, {
           apiKey: resolved.apiKey,
           maxTokens: effectiveMaxTokens,
+          ...(resolved.thinkingLevel !== "off"
+            ? { reasoning: resolved.thinkingLevel as SimpleStreamOptions["reasoning"] }
+            : {}),
           signal: combinedSignal
         });
 
@@ -214,7 +233,7 @@ export class StatelessExpansionRunner {
               if (signal.aborted) throw new ExpansionContractError("CANCELLED", "扩写请求已取消");
               throw new ExpansionContractError("EXPAND_TIMEOUT", "扩写请求超时，请检查网络后重试。");
             }
-            throw mapPiExpansionError(msg, conn.preset.name);
+            throw mapPiExpansionError(msg, connName);
           }
         }
         if (signal.aborted) {
@@ -231,11 +250,11 @@ export class StatelessExpansionRunner {
           throw new ExpansionContractError("EXPAND_TIMEOUT", "扩写请求超时，请检查网络后重试。");
         }
         if (err instanceof ExpansionContractError) throw err;
-        throw mapPiExpansionError(err instanceof Error ? err.message : String(err), conn.preset.name);
+        throw mapPiExpansionError(err instanceof Error ? err.message : String(err), connName);
       }
 
       usedModel = conn.model;
-      usedProvider = conn.preset.id;
+      usedProvider = "id" in conn ? conn.id : conn.preset.id;
     }
 
     const normalized = rawText.replace(/\r\n?/g, "\n").trim();

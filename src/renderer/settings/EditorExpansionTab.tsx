@@ -1,5 +1,5 @@
 import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
-import { ChannelModelPicker } from "../components/ChannelModelPicker";
+import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { useEditorPrefsStore, EDITOR_COMFORT_PRESETS, type EditorComfortPreset } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -68,32 +68,32 @@ export function EditorExpansionTab() {
       <div className="ns-settings-form-card">
         <div className="ns-settings-form-head">
           <div>
-            <h4>Alt+E 原位括号扩写规则</h4>
-            <p>控制扩写独立通道、正文括号识别语法、默认篇幅与设定召回策略。</p>
+            <h4>正文括号扩写</h4>
+            <p>框选（…）可在浮动栏直接点「AI 扩写」，或输入（（…））按 Alt+E 触发。</p>
           </div>
         </div>
 
         <div className="ns-field">
-          <span className="ns-field-label">AI 原位扩写默认通道（完全独立于创作助手）</span>
-          <ChannelModelPicker slot="expansion" placement="down" />
+          <span className="ns-field-label">扩写默认通道</span>
+          <ChannelTargetControls slot="expansion" placement="down" />
         </div>
 
         <div className="ns-field-row-2">
           <label className="ns-field">
-            <span className="ns-field-label">扩写括号识别语法</span>
+            <span className="ns-field-label">Alt+E 识别方式</span>
             <select
               className="ns-input"
               value={expansionSyntax}
               onChange={(e) => setExpansionSyntax(e.target.value as ExpansionTriggerSyntax)}
             >
-              <option value="prefixed">前缀括号（推荐防误触，如 (AI: 描写动作)）</option>
-              <option value="double">双括号（如 ((描写动作))）</option>
-              <option value="paren">普通括号（如 (描写动作)）</option>
+              <option value="double">双括号（（…））（默认）</option>
+              <option value="prefixed">前缀括号（AI: …）</option>
+              <option value="paren">单括号（…）</option>
             </select>
           </label>
 
           <label className="ns-field">
-            <span className="ns-field-label">前缀触发词（仅前缀模式生效）</span>
+            <span className="ns-field-label">前缀触发词</span>
             <input
               type="text"
               className="ns-input"

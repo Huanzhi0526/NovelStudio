@@ -28,12 +28,15 @@ export function findExpansionTargetInView(
   if (!empty) {
     const start = Math.max(0, from - 2);
     const end = Math.min(state.doc.length, to + 2);
-    const match = expansionSelection(
-      state.sliceDoc(start, end),
-      from - start,
-      to - start,
-      syntaxOptions
-    );
+    const slice = state.sliceDoc(start, end);
+    const match =
+      expansionSelection(slice, from - start, to - start, syntaxOptions) ??
+      (syntaxOptions?.syntax === "double"
+        ? expansionSelection(slice, from - start, to - start, {
+            syntax: "prefixed",
+            prefix: syntaxOptions.prefix ?? "AI"
+          })
+        : null);
     if (!match) return null;
     const absFrom = match.from + start;
     const absTo = match.to + start;
@@ -47,7 +50,14 @@ export function findExpansionTargetInView(
   }
 
   const line = state.doc.lineAt(from);
-  const match = enclosingExpansionPair(line.text, from - line.from, syntaxOptions);
+  const match =
+    enclosingExpansionPair(line.text, from - line.from, syntaxOptions) ??
+    (syntaxOptions?.syntax === "double"
+      ? enclosingExpansionPair(line.text, from - line.from, {
+          syntax: "prefixed",
+          prefix: syntaxOptions.prefix ?? "AI"
+        })
+      : null);
   if (!match) return null;
   const absFrom = line.from + match.from;
   const absTo = line.from + match.to;

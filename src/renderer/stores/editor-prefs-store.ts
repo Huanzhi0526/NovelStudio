@@ -39,7 +39,7 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
   const fallback: PersistedGlobalPrefs = {
     livePreview: true,
     editorComfort: "standard",
-    expansionSyntax: "prefixed",
+    expansionSyntax: "double",
     expansionPrefix: "AI",
     expansionQuickMode: true,
     expansionDefaultLength: "default",

@@ -543,7 +543,7 @@ console.log(JSON.stringify({ type: "content_block_delta", delta: { type: "text_d
     );
     expect(piOut.text).toBe("PI_EXPAND(gpt-4o)");
 
-    // 2. Switch expansionTarget to agy -> runs agy -p --output-format stream-json --model ... in scratch dir
+    // 2. Switch expansionTarget to agy -> runs agy --output-format stream-json ... -p <prompt> in scratch dir
     store.setChannelTarget("expansion", {
       kind: "external-cli",
       cliInstanceId: "agy",
@@ -565,7 +565,7 @@ console.log(JSON.stringify({ type: "content_block_delta", delta: { type: "text_d
       new AbortController().signal
     );
     expect(agyOut.text).toContain(
-      "AGY_EXPAND:-p --output-format stream-json --sandbox --include-default-customizations=false --model gemini-2.5-pro"
+      "AGY_EXPAND:--output-format stream-json --sandbox --disable-slash-commands --model gemini-2.5-pro -p "
     );
     expect(existsSync(join(dir, "expansion-scratch"))).toBe(true);
     // Assistant target stayed untouched

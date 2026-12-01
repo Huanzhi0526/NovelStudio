@@ -10,11 +10,13 @@ import type {
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ProviderPresetId, ProviderProtocol } from "../../shared/types";
-import {
-  isValidEndpointBaseUrl,
-  type ResolvedProviderConnection
-} from "./provider-presets";
+import type {
+  ApiProtocolKind,
+  ProviderPresetId,
+  ProviderProtocol,
+  ReasoningEffortLevel
+} from "../../shared/types";
+import { isValidEndpointBaseUrl } from "./provider-presets";
 
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 8_192;
@@ -54,7 +56,10 @@ function getAnthropicApi(): ProviderStreams {
  * Normalizes user-entered or preset base URLs to match the root path expected by
  * Pi's OpenAI Completions SDK (`.../chat/completions`) and Anthropic Messages SDK (`.../v1/messages`).
  */
-export function normalizePiBaseUrl(baseUrl: string, protocol: ProviderProtocol): string {
+export function normalizePiBaseUrl(
+  baseUrl: string,
+  protocol: ApiProtocolKind | ProviderProtocol
+): string {
   const trimmed = baseUrl.trim();
   if (!isValidEndpointBaseUrl(trimmed)) {
     throw new Error(`模型平台 Base URL 无效: ${baseUrl}`);
@@ -88,11 +93,11 @@ export function isReasoningModelId(modelId: string): boolean {
 }
 
 function resolveOpenAiCompat(
-  presetId: ProviderPresetId,
+  idOrProvider: string,
   normalizedBaseUrl: string
 ): OpenAICompletionsCompat | undefined {
   const hostname = new URL(normalizedBaseUrl).hostname.toLowerCase();
-  if (presetId === "openai" && hostname === "api.openai.com") {
+  if (idOrProvider === "openai" && hostname === "api.openai.com") {
     return undefined;
   }
 
@@ -103,18 +108,34 @@ function resolveOpenAiCompat(
     supportsStrictMode: false
   };
 
-  if (presetId === "deepseek" || hostname.includes("deepseek.com")) {
+  if (idOrProvider === "deepseek" || hostname.includes("deepseek.com")) {
     compat.thinkingFormat = "deepseek";
     compat.requiresReasoningContentOnAssistantMessages = true;
-  } else if (presetId === "zhipu" || hostname.includes("bigmodel.cn")) {
+  } else if (idOrProvider === "zhipu" || hostname.includes("bigmodel.cn")) {
     compat.thinkingFormat = "zai";
-  } else if (presetId === "dashscope" || hostname.includes("dashscope.aliyuncs.com")) {
+  } else if (idOrProvider === "dashscope" || hostname.includes("dashscope.aliyuncs.com")) {
     compat.thinkingFormat = "qwen";
-  } else if (presetId === "openrouter" || hostname.includes("openrouter.ai")) {
+  } else if (idOrProvider === "openrouter" || hostname.includes("openrouter.ai")) {
     compat.thinkingFormat = "openrouter";
   }
 
   return compat;
+}
+
+export interface PiModelConnectionInput {
+  id?: string;
+  name?: string;
+  preset?: {
+    id: ProviderPresetId;
+    name: string;
+    apiKeyOptional?: boolean;
+  };
+  protocol: ApiProtocolKind | ProviderProtocol;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  hasApiKey: boolean;
+  apiKeyOptional?: boolean;
 }
 
 export interface PiResolvedModelConfig {
@@ -123,28 +144,61 @@ export interface PiResolvedModelConfig {
   thinkingLevel: ThinkingLevel;
 }
 
+export function resolvePiThinkingLevel(
+  modelId: string,
+  reasoningEffort?: ReasoningEffortLevel
+): { reasoning: boolean; thinkingLevel: ThinkingLevel } {
+  if (reasoningEffort && reasoningEffort !== "default") {
+    if (reasoningEffort === "off") {
+      return { reasoning: false, thinkingLevel: "off" };
+    }
+    return { reasoning: true, thinkingLevel: reasoningEffort };
+  }
+  const reasoning = isReasoningModelId(modelId);
+  return {
+    reasoning,
+    thinkingLevel: reasoning ? "medium" : "off"
+  };
+}
+
 /**
- * Converts a resolved Novel Studio provider connection into a Pi SDK `Model` + auth + thinking config.
+ * Converts a resolved Novel Studio API / provider connection into a Pi SDK `Model` + auth + thinking config.
  */
 export function createPiModelFromConnection(
-  connection: ResolvedProviderConnection
+  connection: PiModelConnectionInput,
+  reasoningEffort?: ReasoningEffortLevel
 ): PiResolvedModelConfig {
-  if (!connection.hasApiKey && !connection.preset.apiKeyOptional) {
+  const connId = connection.id || connection.preset?.id || "custom";
+  const displayName = connection.name || connection.preset?.name || "API 接口";
+  const apiKeyOptional =
+    Boolean(connection.apiKeyOptional ?? connection.preset?.apiKeyOptional) ||
+    connection.protocol === "ollama";
+
+  if (!connection.hasApiKey && !apiKeyOptional) {
     throw new Error(
-      `尚未配置 ${connection.preset.name} 的 API Key，请点击左下角设置图标打开向导配置后重试。`
+      `尚未配置 ${displayName} 的 API 密钥，请在「设置 → API 接口」填写后重试。`
     );
   }
 
   const modelId = connection.model.trim();
   if (!modelId) {
-    throw new Error(`尚未配置 ${connection.preset.name} 的模型名称，请在设置中心填写后重试。`);
+    throw new Error(`尚未配置 ${displayName} 的模型名称，请在设置中心填写后重试。`);
   }
 
   const normalizedBaseUrl = normalizePiBaseUrl(connection.baseUrl, connection.protocol);
-  const piProvider = PI_PROVIDER_ID_MAP[connection.preset.id] ?? connection.preset.id;
-  const reasoning = isReasoningModelId(modelId);
-  const thinkingLevel: ThinkingLevel = reasoning ? "medium" : "off";
-  const apiKey = connection.apiKey.trim() || (connection.preset.apiKeyOptional ? KEY_OPTIONAL_PLACEHOLDER : "");
+  const mappedPresetProvider =
+    connId in PI_PROVIDER_ID_MAP ? PI_PROVIDER_ID_MAP[connId as ProviderPresetId] : undefined;
+  const piProvider =
+    mappedPresetProvider ??
+    (connection.protocol === "gemini"
+      ? "google-openai"
+      : connection.protocol === "ollama"
+        ? "ollama"
+        : connection.protocol === "anthropic"
+          ? "anthropic"
+          : "openai");
+  const { reasoning, thinkingLevel } = resolvePiThinkingLevel(modelId, reasoningEffort);
+  const apiKey = connection.apiKey.trim() || (apiKeyOptional ? KEY_OPTIONAL_PLACEHOLDER : "");
 
   if (connection.protocol === "anthropic") {
     const model: Model<"anthropic-messages"> = {
@@ -172,11 +226,11 @@ export function createPiModelFromConnection(
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow:
-      connection.preset.id === "kimi" || connection.preset.id === "gemini"
+      connId === "kimi" || connId === "gemini" || connection.protocol === "gemini"
         ? 200_000
         : DEFAULT_CONTEXT_WINDOW,
     maxTokens: DEFAULT_MAX_TOKENS,
-    compat: resolveOpenAiCompat(connection.preset.id, normalizedBaseUrl)
+    compat: resolveOpenAiCompat(connId, normalizedBaseUrl)
   };
   return { model, apiKey, thinkingLevel };
 }

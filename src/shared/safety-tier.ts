@@ -29,12 +29,13 @@ export function getDefaultModelForProvider(providerId?: ProviderPresetId): strin
 }
 
 export function makeChannelKey(
-  target: Pick<AiChannelTarget, "kind" | "providerId" | "cliInstanceId">
+  target: Pick<AiChannelTarget, "kind" | "connectionId" | "providerId" | "cliInstanceId">
 ): string {
   if (target.kind === "external-cli") {
     return `external-cli:${target.cliInstanceId?.trim() || "agy"}`;
   }
-  return `builtin-pi:${target.providerId || "deepseek"}`;
+  const connId = target.connectionId?.trim() || target.providerId || "deepseek";
+  return `builtin-pi:${connId}`;
 }
 
 export function getChannelSafetyBadge(

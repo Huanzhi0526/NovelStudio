@@ -3,6 +3,11 @@ import type {
   ActiveHarnessConfig,
   AiChannelSlot,
   AiChannelTarget,
+  ApiConnectionSavePayload,
+  ApiConnectionState,
+  ApiConnectionTestResult,
+  ApiFetchModelsResult,
+  ApiProtocolKind,
   AppSettings,
   CliInstanceInfo,
   CliProbeResult,
@@ -19,6 +24,7 @@ import type {
 import type { CliRegistry } from "../agent/cli-drivers/cli-registry";
 import type { HarnessRegistry } from "../agent/harness-registry";
 import type { SkillsManager } from "../agent/skills-manager";
+import type { ApiConnectionManager } from "../llm/api-connection-manager";
 import type { ProviderManager } from "../llm/provider-presets";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { assertTrustedIpcSender } from "./ipc-guard";
@@ -26,6 +32,7 @@ import { assertTrustedIpcSender } from "./ipc-guard";
 export interface SettingsIpcDeps {
   settingsStore: AppSettingsStore;
   providerManager: ProviderManager;
+  apiConnectionManager?: ApiConnectionManager;
   harnessRegistry: HarnessRegistry;
   cliRegistry?: CliRegistry;
   skillsManager: SkillsManager;
@@ -50,11 +57,15 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
   const buildHarnessConfig = (forceRefresh = false): ActiveHarnessConfig => {
     if (forceRefresh) deps.harnessRegistry.detectAll(true);
     const settings = deps.settingsStore.load();
-    const conn = deps.providerManager.resolveConnection();
-    return deps.harnessRegistry.getActiveConfig(
-      settings.activeHarnessId,
-      conn.hasApiKey || Boolean(conn.preset.apiKeyOptional)
-    );
+    const hasConfigured = deps.apiConnectionManager
+      ? deps.apiConnectionManager
+          .listConnections()
+          .some((c) => c.hasApiKey || Boolean(c.apiKeyOptional))
+      : (() => {
+          const conn = deps.providerManager.resolveConnection();
+          return conn.hasApiKey || Boolean(conn.preset.apiKeyOptional);
+        })();
+    return deps.harnessRegistry.getActiveConfig(settings.activeHarnessId, hasConfigured);
   };
 
   ipcMain.handle("settings:getApp", (event): Promise<IpcResult<AppSettings>> =>
@@ -130,6 +141,88 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         return deps.providerManager.testConnection(payload);
+      })
+  );
+
+  ipcMain.handle("settings:listApiConnections", (event): Promise<IpcResult<ApiConnectionState[]>> =>
+    wrapIpc(() => {
+      assertTrustedIpcSender(event);
+      if (!deps.apiConnectionManager) {
+        throw new Error("API 连接管理器未初始化");
+      }
+      return deps.apiConnectionManager.listConnections();
+    })
+  );
+
+  ipcMain.handle(
+    "settings:saveApiConnection",
+    (event, payload: ApiConnectionSavePayload): Promise<IpcResult<ApiConnectionState[]>> =>
+      wrapIpc(async () => {
+        assertTrustedIpcSender(event);
+        if (!deps.apiConnectionManager) {
+          throw new Error("API 连接管理器未初始化");
+        }
+        const connections = deps.apiConnectionManager.saveConnection(payload);
+        await deps.onConfigChanged?.();
+        return connections;
+      })
+  );
+
+  ipcMain.handle(
+    "settings:deleteApiConnection",
+    (event, id: string): Promise<IpcResult<ApiConnectionState[]>> =>
+      wrapIpc(async () => {
+        assertTrustedIpcSender(event);
+        if (!deps.apiConnectionManager) {
+          throw new Error("API 连接管理器未初始化");
+        }
+        const connections = deps.apiConnectionManager.deleteConnection(String(id ?? ""));
+        await deps.onConfigChanged?.();
+        return connections;
+      })
+  );
+
+  ipcMain.handle(
+    "settings:fetchApiModels",
+    (
+      event,
+      payload: {
+        id?: string;
+        protocol: ApiProtocolKind;
+        baseUrl: string;
+        apiKey?: string;
+        apiKeyOptional?: boolean;
+      }
+    ): Promise<IpcResult<ApiFetchModelsResult>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        if (!deps.apiConnectionManager) {
+          throw new Error("API 连接管理器未初始化");
+        }
+        return deps.apiConnectionManager.fetchModels(payload);
+      })
+  );
+
+  ipcMain.handle(
+    "settings:testApiConnection",
+    (
+      event,
+      payload: {
+        id?: string;
+        name?: string;
+        protocol: ApiProtocolKind;
+        baseUrl: string;
+        apiKey?: string;
+        model?: string;
+        apiKeyOptional?: boolean;
+      }
+    ): Promise<IpcResult<ApiConnectionTestResult>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        if (!deps.apiConnectionManager) {
+          throw new Error("API 连接管理器未初始化");
+        }
+        return deps.apiConnectionManager.testConnection(payload);
       })
   );
 

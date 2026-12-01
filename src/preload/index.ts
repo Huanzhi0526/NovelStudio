@@ -3,6 +3,11 @@ import type {
   ActiveHarnessConfig,
   AiChannelSlot,
   AiChannelTarget,
+  ApiConnectionSavePayload,
+  ApiConnectionState,
+  ApiConnectionTestResult,
+  ApiFetchModelsResult,
+  ApiProtocolKind,
   AppInfo,
   AppSettings,
   AssistantBookScopePayload,
@@ -245,6 +250,25 @@ export interface NovelBridgeApi {
       baseUrl?: string;
       model?: string;
     }): Promise<IpcResult<ProviderTestResult>>;
+    listApiConnections(): Promise<IpcResult<ApiConnectionState[]>>;
+    saveApiConnection(payload: ApiConnectionSavePayload): Promise<IpcResult<ApiConnectionState[]>>;
+    deleteApiConnection(id: string): Promise<IpcResult<ApiConnectionState[]>>;
+    fetchApiModels(payload: {
+      id?: string;
+      protocol: ApiProtocolKind;
+      baseUrl: string;
+      apiKey?: string;
+      apiKeyOptional?: boolean;
+    }): Promise<IpcResult<ApiFetchModelsResult>>;
+    testApiConnection(payload: {
+      id?: string;
+      name?: string;
+      protocol: ApiProtocolKind;
+      baseUrl: string;
+      apiKey?: string;
+      model?: string;
+      apiKeyOptional?: boolean;
+    }): Promise<IpcResult<ApiConnectionTestResult>>;
     getHarnesses(): Promise<IpcResult<ActiveHarnessConfig>>;
     refreshHarnesses(): Promise<IpcResult<ActiveHarnessConfig>>;
     setActiveHarness(harnessId: HarnessId): Promise<IpcResult<ActiveHarnessConfig>>;
@@ -528,6 +552,11 @@ const novelApi: NovelBridgeApi = {
     getProviders: () => ipcRenderer.invoke("settings:getProviders"),
     saveProvider: (payload) => ipcRenderer.invoke("settings:saveProvider", payload),
     testProvider: (payload) => ipcRenderer.invoke("settings:testProvider", payload),
+    listApiConnections: () => ipcRenderer.invoke("settings:listApiConnections"),
+    saveApiConnection: (payload) => ipcRenderer.invoke("settings:saveApiConnection", payload),
+    deleteApiConnection: (id) => ipcRenderer.invoke("settings:deleteApiConnection", id),
+    fetchApiModels: (payload) => ipcRenderer.invoke("settings:fetchApiModels", payload),
+    testApiConnection: (payload) => ipcRenderer.invoke("settings:testApiConnection", payload),
     getHarnesses: () => ipcRenderer.invoke("settings:getHarnesses"),
     refreshHarnesses: () => ipcRenderer.invoke("settings:refreshHarnesses"),
     setActiveHarness: (harnessId) => ipcRenderer.invoke("settings:setActiveHarness", harnessId),

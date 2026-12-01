@@ -26,41 +26,41 @@ interface PresetCliDefinition {
 const PRESET_CLIS: readonly PresetCliDefinition[] = [
   {
     id: "agy",
-    name: "Antigravity CLI (agy)",
+    name: "Antigravity",
     command: "agy",
     envOverrideKey: "NOVEL_STUDIO_AGY_BIN",
     protocol: "acp-stdio",
-    description: "原生 agy ACP 沙盒对话 + stream-json 无状态扩写（支持模型列表与登录态探测）。"
+    description: "连接本机已登录的 Antigravity 服务"
   },
   {
     id: "codex",
-    name: "Codex CLI",
+    name: "Codex",
     command: "codex",
     protocol: "headless-cli",
-    description: "原生 codex exec --json --sandbox read-only 协议（支持独立扩写与模型选择）。",
+    description: "连接本机已登录的 OpenAI Codex",
     curatedModels: CODEX_CURATED_MODELS
   },
   {
     id: "claude",
-    name: "Claude Code CLI",
+    name: "Claude Code",
     command: "claude",
     protocol: "headless-cli",
-    description: "原生 claude -p --output-format stream-json 协议（受控 MCP + 禁用原生写盘工具）。",
+    description: "连接本机已登录的 Claude 服务",
     curatedModels: CLAUDE_CURATED_MODELS
   },
   {
     id: "gemini",
-    name: "Gemini CLI",
+    name: "Gemini",
     command: "gemini",
     protocol: "acp-stdio",
-    description: "本机 Google Gemini CLI（gemini --acp）。"
+    description: "连接本机已登录的 Gemini 服务"
   },
   {
     id: "opencode-system",
-    name: "OpenCode（本机 CLI）",
+    name: "OpenCode",
     command: "opencode",
     protocol: "acp-stdio",
-    description: "复用本机已安装的全局 opencode acp（沙盒隔离配置）。"
+    description: "连接本机已安装的 OpenCode"
   }
 ];
 
@@ -172,7 +172,7 @@ export class CliRegistry {
       models,
       defaultModelId: defaultModel ?? models[0]?.id,
       commandPath,
-      message: models.length > 0 ? `可用 · ${models.length} 个预设模型` : "已检测到可执行文件（可点击探测模型）"
+      message: models.length > 0 ? `可用 · ${models.length} 个模型` : "已连接（可刷新可用模型）"
     };
   }
 
@@ -219,8 +219,7 @@ export class CliRegistry {
         id: cfg.id,
         name: cfg.name,
         description:
-          cfg.description ||
-          `自定义 ${cfg.protocol === "acp-stdio" ? "ACP stdio" : "非交互命令行"} CLI (${cfg.command})`,
+          cfg.description || `自定义本机工具（${cfg.name}）`,
         source: "custom",
         protocol: cfg.protocol,
         command: cfg.command,
