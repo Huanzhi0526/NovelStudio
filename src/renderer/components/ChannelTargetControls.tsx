@@ -354,22 +354,27 @@ export function ChannelTargetControls({
                   ? baseModelId || CLI_DEFAULT_MODEL_ID
                   : baseModelId || ""
               }
-              disabled={disabled}
+              disabled={disabled || showUnconfiguredOption}
               onChange={(e) => handleModelChange(e.target.value)}
             >
-              {currentTarget.kind === "external-cli" && (
+              {showUnconfiguredOption && <option value="">请先添加 API 接口</option>}
+              {!showUnconfiguredOption && currentTarget.kind === "external-cli" && (
                 <option value={CLI_DEFAULT_MODEL_ID}>{defaultCliModelLabel}</option>
               )}
-              {currentTarget.kind === "builtin-pi" &&
+              {!showUnconfiguredOption &&
+                currentTarget.kind === "builtin-pi" &&
                 normalizedModels.length === 0 &&
                 !hasUnknownModelOption && <option value="">请先添加模型</option>}
-              {normalizedModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name || m.id}
-                </option>
-              ))}
-              {hasUnknownModelOption && <option value={baseModelId}>{baseModelId}</option>}
-              <option value={CUSTOM_MODEL_SENTINEL}>手动输入模型…</option>
+              {!showUnconfiguredOption &&
+                normalizedModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name || m.id}
+                  </option>
+                ))}
+              {!showUnconfiguredOption && hasUnknownModelOption && (
+                <option value={baseModelId}>{baseModelId}</option>
+              )}
+              {!showUnconfiguredOption && <option value={CUSTOM_MODEL_SENTINEL}>手动输入模型…</option>}
             </select>
 
             {currentTarget.kind === "external-cli" && activeCli && (

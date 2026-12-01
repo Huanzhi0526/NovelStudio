@@ -19,6 +19,9 @@ import {
 } from "./book-sandbox-fs";
 
 const FORESHADOWS_REL_PATH = `${BOOK_CONFIG_DIR}/${FORESHADOWS_CONFIG_FILENAME}`;
+const MAX_FORESHADOW_ITEMS = 2_000;
+const MAX_ANCHOR_CHARS = 500;
+const MAX_NOTE_CHARS = 2_000;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -119,10 +122,10 @@ export function validateForeshadowStore(input: unknown): BookForeshadowStore {
     );
   }
   const updatedAt = assertValidString(input.updatedAt, "updatedAt");
-  if (!Array.isArray(input.items)) {
+  if (!Array.isArray(input.items) || input.items.length > MAX_FORESHADOW_ITEMS) {
     throw new BookConfigValidationError(
       "INVALID_FORESHADOW_SCHEMA",
-      "foreshadows.json items must be an array"
+      `foreshadows.json items must be an array with at most ${MAX_FORESHADOW_ITEMS} items`
     );
   }
   return {
@@ -157,7 +160,7 @@ export function upsertBookForeshadow(
   const now = new Date().toISOString();
 
   const relPath = validateLinkedRelPath(input.relPath, "relPath");
-  const anchorText = assertValidString(input.anchorText, "anchorText").trim();
+  const anchorText = assertValidString(input.anchorText, "anchorText").trim().slice(0, MAX_ANCHOR_CHARS);
   const contextBefore =
     input.contextBefore !== undefined
       ? assertValidString(input.contextBefore, "contextBefore", true).slice(-24)
@@ -167,7 +170,9 @@ export function upsertBookForeshadow(
       ? assertValidString(input.contextAfter, "contextAfter", true).slice(0, 24)
       : "";
   const note =
-    input.note !== undefined ? assertValidString(input.note, "note", true).trim() : "";
+    input.note !== undefined
+      ? assertValidString(input.note, "note", true).trim().slice(0, MAX_NOTE_CHARS)
+      : "";
 
   const existingIdx = input.id
     ? current.items.findIndex((it) => it.id === input.id)
@@ -368,8 +373,7 @@ export function syncBookForeshadowLinks(
     return { changed: false };
   }
 
-  const parsed = parseJsonConfigFile(realpathSync(foreshadowAbs), FORESHADOWS_REL_PATH);
-  const current = validateForeshadowStore(parsed);
+  const current = readBookForeshadows(realBookRoot);
   const { store: updated, changed } = remapForeshadowPaths(current, pairs);
   if (!changed) {
     return { changed: false };

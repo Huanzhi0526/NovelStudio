@@ -12,6 +12,7 @@ import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normali
 import { AcpClient, type AcpPermissionParams, type AcpSessionUpdate } from "../acp-client";
 import { checkAcpManuscriptGuard } from "./acp-permission-guard";
 import {
+  assertSafeCliModelId,
   buildExternalCliEnv,
   formatExternalCliPrompt,
   type CliDriver,
@@ -158,6 +159,30 @@ function isUnsupportedRpcMethodError(err: unknown): boolean {
   return /-32601|method not found|unsupported.*method|not implemented/i.test(msg);
 }
 
+const acpClientConfigOptionsCache = new WeakMap<
+  AcpClient,
+  AcpSessionMetadata["configOptions"]
+>();
+
+function resolveAcpEffortConfigValue(
+  option: { id: string; currentValue?: string; values?: string[] },
+  effectiveEffort: string
+): string | null {
+  const values = option.values;
+  if (!values || values.length === 0) {
+    return effectiveEffort === "off" ? null : effectiveEffort;
+  }
+  const exact = values.find((v) => v.toLowerCase() === effectiveEffort.toLowerCase());
+  if (exact) return exact;
+  if (effectiveEffort === "off") {
+    return values.find((v) => /^(?:off|none|disabled)$/i.test(v)) ?? null;
+  }
+  if (effectiveEffort === "xhigh") {
+    return values.find((v) => /^(?:max|high)$/i.test(v)) ?? null;
+  }
+  return null;
+}
+
 export class AcpGenericDriver implements CliDriver {
   private readonly defaultAuthHint: string;
 
@@ -301,6 +326,7 @@ export class AcpGenericDriver implements CliDriver {
 
     if (client && client.isRunning && sessionId) {
       reusedSession = true;
+      sessionConfigOptions = acpClientConfigOptionsCache.get(client) ?? [];
       client.setHandlers({
         onUpdate: (_sid, upd) =>
           forwardAcpUpdate(upd, stepsById, input.onDelta, input.onThought, input.onToolStep),
@@ -317,7 +343,6 @@ export class AcpGenericDriver implements CliDriver {
         cwd: input.cwd,
         env: spec.env,
         useExactEnv: true,
-        stripEnvPrefixes: spec.stripPrefixes,
         onUpdate: (_sid, upd) =>
           forwardAcpUpdate(upd, stepsById, input.onDelta, input.onThought, input.onToolStep),
         onPermissionRequest: guardedPermission
@@ -328,6 +353,7 @@ export class AcpGenericDriver implements CliDriver {
         const created = await client.newSession({ cwd: input.cwd, mcpServers, signal: input.signal });
         sessionId = created.sessionId;
         sessionConfigOptions = extractAcpSessionMetadata(created.raw).configOptions;
+        acpClientConfigOptionsCache.set(client, sessionConfigOptions);
         input.onAcpClientCreated?.(client, sessionId);
       } catch (err) {
         await client.close();
@@ -342,8 +368,11 @@ export class AcpGenericDriver implements CliDriver {
       input.modelId,
       input.reasoningEffort
     );
-    const explicitModel = effectiveModelId?.trim();
-    if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
+    const explicitModel =
+      effectiveModelId && effectiveModelId !== CLI_DEFAULT_MODEL_ID
+        ? assertSafeCliModelId(effectiveModelId)
+        : "";
+    if (explicitModel) {
       try {
         await client.setModel(sessionId, explicitModel, input.signal);
       } catch (err) {
@@ -354,13 +383,16 @@ export class AcpGenericDriver implements CliDriver {
       }
     }
 
-    if (effectiveEffort && effectiveEffort !== "off") {
+    if (effectiveEffort) {
       const effortOpt = sessionConfigOptions.find((o) =>
-        /^(?:reasoning_effort|effort|thinking_level|thinking)$/i.test(o.id)
+        /^(?:reasoning_effort|effort|thinking_level|thought_level|thinking)$/i.test(o.id)
       );
-      if (effortOpt) {
+      const mappedValue = effortOpt
+        ? resolveAcpEffortConfigValue(effortOpt, effectiveEffort)
+        : null;
+      if (effortOpt && mappedValue) {
         try {
-          await client.setConfigOption(sessionId, effortOpt.id, effectiveEffort, input.signal);
+          await client.setConfigOption(sessionId, effortOpt.id, mappedValue, input.signal);
         } catch {
           // ignore if CLI does not support runtime effort config option
         }
@@ -400,7 +432,6 @@ export class AcpGenericDriver implements CliDriver {
       cwd: input.scratchCwd,
       env: spec.env,
       useExactEnv: true,
-      stripEnvPrefixes: spec.stripPrefixes,
       onUpdate: (_sid, upd) => {
         if (upd.sessionUpdate === "agent_message_chunk" && typeof upd.content?.text === "string") {
           input.onChunk(upd.content.text);
@@ -424,9 +455,12 @@ export class AcpGenericDriver implements CliDriver {
         input.modelId,
         input.reasoningEffort
       );
-      const explicitModel = effectiveModelId?.trim();
+      const explicitModel =
+        effectiveModelId && effectiveModelId !== CLI_DEFAULT_MODEL_ID
+          ? assertSafeCliModelId(effectiveModelId)
+          : "";
       let appliedModel: string | undefined;
-      if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
+      if (explicitModel) {
         try {
           await client.setModel(sessionId, explicitModel, input.signal);
           appliedModel = explicitModel;
@@ -437,13 +471,16 @@ export class AcpGenericDriver implements CliDriver {
           }
         }
       }
-      if (effectiveEffort && effectiveEffort !== "off") {
+      if (effectiveEffort) {
         const effortOpt = sessionConfigOptions.find((o) =>
-          /^(?:reasoning_effort|effort|thinking_level|thinking)$/i.test(o.id)
+          /^(?:reasoning_effort|effort|thinking_level|thought_level|thinking)$/i.test(o.id)
         );
-        if (effortOpt) {
+        const mappedValue = effortOpt
+          ? resolveAcpEffortConfigValue(effortOpt, effectiveEffort)
+          : null;
+        if (effortOpt && mappedValue) {
           try {
-            await client.setConfigOption(sessionId, effortOpt.id, effectiveEffort, input.signal);
+            await client.setConfigOption(sessionId, effortOpt.id, mappedValue, input.signal);
           } catch {
             // ignore unsupported effort option
           }

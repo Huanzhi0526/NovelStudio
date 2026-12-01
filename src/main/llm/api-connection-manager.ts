@@ -12,7 +12,7 @@ import type { SecretVault } from "../secret-vault";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { isValidApiProtocolKind, isValidProviderId } from "../workspace/settings-migration";
 import { fetchRemoteApiModels, testRemoteApiConnection } from "./api-connection-http";
-import type { PiModelConnectionInput } from "./pi-model-factory";
+import { normalizePiBaseUrl, type PiModelConnectionInput } from "./pi-model-factory";
 import {
   getProviderPreset,
   isValidEndpointBaseUrl,
@@ -20,6 +20,24 @@ import {
   PROVIDER_PRESETS,
   secretKeyForProvider
 } from "./provider-presets";
+
+const VALID_CONNECTION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/;
+
+function isSameBoundEndpoint(
+  saved: Pick<ApiConnectionConfig, "protocol" | "baseUrl">,
+  incomingProtocol: ApiProtocolKind,
+  incomingBaseUrl: string
+): boolean {
+  if (saved.protocol !== incomingProtocol) return false;
+  try {
+    return (
+      normalizePiBaseUrl(saved.baseUrl, saved.protocol) ===
+      normalizePiBaseUrl(incomingBaseUrl, incomingProtocol)
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function secretKeyForApiConnection(id: string): string {
   return `api-conn:${id}:apiKey`;
@@ -177,7 +195,7 @@ export class ApiConnectionManager {
       };
     }
 
-    if (requestedId && isValidProviderId(requestedId)) {
+    if (requestedId && isValidProviderId(requestedId) && !Array.isArray(settings.apiConnections)) {
       const preset = getProviderPreset(requestedId);
       const legacyKey = this.vault.get(secretKeyForProvider(requestedId))?.trim() ?? "";
       const custom = settings.providerConfigs[requestedId];
@@ -221,22 +239,30 @@ export class ApiConnectionManager {
     const baseUrl = payload.baseUrl.trim();
     if (!isValidEndpointBaseUrl(baseUrl)) {
       throw new Error(
-        "接口地址无效（远程服务须使用 HTTPS，本地服务可使用 http://127.0.0.1 或 localhost）。"
+        "接口地址无效（远程服务须使用 HTTPS，本地服务可使用 http://127.0.0.1 或 localhost，且不可包含查询参数）。"
       );
     }
     const protocol: ApiProtocolKind = isValidApiProtocolKind(payload.protocol)
       ? payload.protocol
       : "openai";
-    const id = payload.id?.trim() || randomUUID();
+    const providedId = payload.id?.trim();
+    if (providedId && !VALID_CONNECTION_ID_RE.test(providedId)) {
+      throw new Error("API 接口标识格式无效。");
+    }
+    const id = providedId || randomUUID();
     const secretKey = secretKeyForApiConnection(id);
+    const existingIdx = configs.findIndex((c) => c.id === id);
+    const existingConn = existingIdx >= 0 ? configs[existingIdx] : undefined;
+    const explicitKey = typeof payload.apiKey === "string" ? payload.apiKey.trim() : "";
 
-    if (payload.clearApiKey) {
-      this.vault.delete(secretKey);
-      if (isValidProviderId(id)) {
-        this.vault.delete(secretKeyForProvider(id));
-      }
-    } else if (typeof payload.apiKey === "string" && payload.apiKey.trim()) {
-      this.vault.set(secretKey, payload.apiKey.trim());
+    if (
+      existingConn &&
+      !payload.clearApiKey &&
+      !explicitKey &&
+      Boolean(this.getStoredApiKey(id)) &&
+      !isSameBoundEndpoint(existingConn, protocol, baseUrl)
+    ) {
+      throw new Error("修改接口地址或协议后，请重新填写 API 密钥（或先清除旧密钥）。");
     }
 
     const enabledModels = Array.from(
@@ -265,11 +291,20 @@ export class ApiConnectionManager {
       ...(apiKeyOptional ? { apiKeyOptional: true } : {})
     };
 
-    const idx = configs.findIndex((c) => c.id === id);
-    if (idx >= 0) configs[idx] = nextConfig;
+    if (existingIdx >= 0) configs[existingIdx] = nextConfig;
     else configs.push(nextConfig);
 
+    // Persist validated configuration before mutating encrypted vault entries
     this.settingsStore.update({ apiConnections: configs });
+
+    if (payload.clearApiKey) {
+      this.vault.delete(secretKey);
+      if (isValidProviderId(id)) {
+        this.vault.delete(secretKeyForProvider(id));
+      }
+    } else if (explicitKey) {
+      this.vault.set(secretKey, explicitKey);
+    }
 
     const applyTo = payload.applyTo ?? "none";
     const targetPayload = {
@@ -291,11 +326,6 @@ export class ApiConnectionManager {
   deleteConnection(id: string): ApiConnectionState[] {
     const cleanId = id.trim();
     const configs = this.ensureMigrated().filter((c) => c.id !== cleanId);
-    this.vault.delete(secretKeyForApiConnection(cleanId));
-    if (isValidProviderId(cleanId)) {
-      this.vault.delete(secretKeyForProvider(cleanId));
-    }
-
     const current = this.settingsStore.load();
     const fallbackConn = configs[0];
     const isTargetingDeleted = (target?: {
@@ -314,19 +344,64 @@ export class ApiConnectionManager {
             ...(isValidProviderId(fallbackConn.id) ? { providerId: fallbackConn.id } : {}),
             modelId: fallbackConn.defaultModel || fallbackConn.enabledModels[0] || ""
           }
-        : undefined;
+        : {
+            kind: "builtin-pi" as const,
+            modelId: ""
+          };
+
+    const nextProviderConfigs = { ...current.providerConfigs };
+    if (isValidProviderId(cleanId)) {
+      delete nextProviderConfigs[cleanId];
+    }
 
     this.settingsStore.update({
       apiConnections: configs,
-      ...(isTargetingDeleted(current.assistantTarget) && buildFallbackTarget()
+      providerConfigs: nextProviderConfigs,
+      ...(isTargetingDeleted(current.assistantTarget)
         ? { assistantTarget: buildFallbackTarget() }
         : {}),
-      ...(isTargetingDeleted(current.expansionTarget) && buildFallbackTarget()
+      ...(isTargetingDeleted(current.expansionTarget)
         ? { expansionTarget: buildFallbackTarget() }
         : {})
     });
 
+    this.vault.delete(secretKeyForApiConnection(cleanId));
+    if (isValidProviderId(cleanId)) {
+      this.vault.delete(secretKeyForProvider(cleanId));
+    }
+
     return this.listConnections();
+  }
+
+  private resolveKeyForEndpointRequest(payload: {
+    id?: string;
+    protocol: ApiProtocolKind;
+    baseUrl: string;
+    apiKey?: string;
+  }): { apiKey: string; mismatchError?: string } {
+    const explicitKey = payload.apiKey?.trim() ?? "";
+    if (explicitKey) {
+      return { apiKey: explicitKey };
+    }
+    const cleanId = payload.id?.trim();
+    if (!cleanId) {
+      return { apiKey: "" };
+    }
+    const saved = this.ensureMigrated().find((c) => c.id === cleanId);
+    const storedKey = this.getStoredApiKey(cleanId);
+    if (!saved || !storedKey) {
+      return { apiKey: "" };
+    }
+    const protocol: ApiProtocolKind = isValidApiProtocolKind(payload.protocol)
+      ? payload.protocol
+      : "openai";
+    if (!isSameBoundEndpoint(saved, protocol, payload.baseUrl.trim())) {
+      return {
+        apiKey: "",
+        mismatchError: "修改接口地址或协议后，请重新填写 API 密钥后再获取模型或测试连接。"
+      };
+    }
+    return { apiKey: storedKey };
   }
 
   async fetchModels(payload: {
@@ -336,11 +411,14 @@ export class ApiConnectionManager {
     apiKey?: string;
     apiKeyOptional?: boolean;
   }): Promise<ApiFetchModelsResult> {
-    const apiKey = payload.apiKey?.trim() || (payload.id ? this.getStoredApiKey(payload.id) : "");
+    const resolvedKey = this.resolveKeyForEndpointRequest(payload);
+    if (resolvedKey.mismatchError) {
+      throw new Error(resolvedKey.mismatchError);
+    }
     return fetchRemoteApiModels({
       protocol: payload.protocol,
       baseUrl: payload.baseUrl,
-      apiKey,
+      apiKey: resolvedKey.apiKey,
       apiKeyOptional: payload.apiKeyOptional
     });
   }
@@ -357,13 +435,23 @@ export class ApiConnectionManager {
     },
     timeoutMs = 15_000
   ): Promise<ApiConnectionTestResult> {
-    const apiKey = payload.apiKey?.trim() || (payload.id ? this.getStoredApiKey(payload.id) : "");
+    const resolvedKey = this.resolveKeyForEndpointRequest(payload);
+    if (resolvedKey.mismatchError) {
+      return {
+        ok: false,
+        connectionId: payload.id,
+        model: payload.model?.trim() ?? "",
+        latencyMs: 0,
+        errorCode: "KEY_REENTRY_REQUIRED",
+        message: resolvedKey.mismatchError
+      };
+    }
     return testRemoteApiConnection(
       {
         connectionId: payload.id,
         protocol: payload.protocol,
         baseUrl: payload.baseUrl,
-        apiKey,
+        apiKey: resolvedKey.apiKey,
         model: payload.model ?? "",
         apiKeyOptional: payload.apiKeyOptional
       },

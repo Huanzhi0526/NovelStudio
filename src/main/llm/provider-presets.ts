@@ -160,6 +160,7 @@ export function isValidEndpointBaseUrl(baseUrl: string): boolean {
   try {
     const parsed = new URL(trimmed);
     if (parsed.username || parsed.password) return false;
+    if (parsed.search || parsed.hash) return false;
     if (parsed.protocol === "https:") return true;
     if (parsed.protocol === "http:") {
       const host = parsed.hostname.toLowerCase();
@@ -334,7 +335,21 @@ export class ProviderManager {
 
     const baseUrl = payload.baseUrl?.trim() || current.baseUrl;
     const model = payload.model?.trim() || current.model;
-    const apiKey = payload.apiKey?.trim() || current.apiKey;
+    const explicitKey = payload.apiKey?.trim() ?? "";
+    const endpointChanged =
+      Boolean(payload.baseUrl?.trim()) &&
+      baseUrl.replace(/\/+$/, "") !== current.baseUrl.replace(/\/+$/, "");
+    if (!explicitKey && endpointChanged && current.hasApiKey) {
+      return {
+        ok: false,
+        providerId: preset.id,
+        model,
+        latencyMs: Date.now() - started,
+        errorCode: "KEY_REENTRY_REQUIRED",
+        message: "修改接口地址后，请重新填写 API 密钥再测试连接。"
+      };
+    }
+    const apiKey = explicitKey || current.apiKey;
 
     if (!isValidEndpointBaseUrl(baseUrl)) {
       return {
@@ -377,6 +392,7 @@ export class ProviderManager {
       if (preset.protocol === "anthropic") {
         response = await fetch(endpoint, {
           method: "POST",
+          redirect: "error",
           headers: {
             "content-type": "application/json",
             "x-api-key": apiKey,
@@ -399,6 +415,7 @@ export class ProviderManager {
         }
         response = await fetch(endpoint, {
           method: "POST",
+          redirect: "error",
           headers,
           body: JSON.stringify({
             model,

@@ -86,8 +86,8 @@ const colorMarkPlugin = ViewPlugin.fromClass(
   }
 );
 
-export function colorMarkExtension(): Extension {
-  return colorMarkPlugin;
+export function colorMarkExtension(enabled = true): Extension {
+  return enabled ? colorMarkPlugin : [];
 }
 
 /**

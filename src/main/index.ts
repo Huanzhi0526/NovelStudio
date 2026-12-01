@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_ID, APP_NAME, APP_VERSION_FALLBACK, MANUSCRIPT_DIR_NAME } from "../shared/brand";
+import {
+  APP_ID,
+  APP_NAME,
+  APP_USER_DATA_DIR_NAME,
+  APP_VERSION_FALLBACK,
+  MANUSCRIPT_DIR_NAME
+} from "../shared/brand";
 import { stripDocExtension } from "../shared/doc-templates";
 import type { AppInfo, IpcResult, WorkspaceRenamedPair } from "../shared/types";
 import { AssistantService } from "./agent/assistant-service";
@@ -139,6 +145,21 @@ function removeWindowFromPopoutMap(win: BrowserWindow): void {
 function broadcastToWindows(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  }
+}
+
+function broadcastToWorkspaceWindows(workspaceRoot: string, channel: string, payload: unknown): void {
+  const targetCanonical = canonicalizePath(workspaceRoot);
+  const targetNorm = process.platform === "win32" ? targetCanonical.toLowerCase() : targetCanonical;
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    const senderRoot = getWorkspaceRootForSender(win.webContents.id);
+    if (!senderRoot) continue;
+    const senderCanonical = canonicalizePath(senderRoot);
+    const senderNorm = process.platform === "win32" ? senderCanonical.toLowerCase() : senderCanonical;
+    if (senderNorm === targetNorm) {
       win.webContents.send(channel, payload);
     }
   }
@@ -421,6 +442,9 @@ function openBoardPopoutWindow(payload?: {
 }
 
 app.setName(APP_NAME);
+// Pin userData to the v0.1.0/v0.2.0 directory ("Novel Studio") so upgrading to "矢车菊"
+// preserves settings.json, encrypted secrets.vault, drafts, reference shelf, and KB SQLite databases.
+app.setPath("userData", join(app.getPath("appData"), APP_USER_DATA_DIR_NAME));
 if (process.platform === "win32") {
   app.setAppUserModelId(APP_ID);
 }
@@ -527,23 +551,31 @@ app.whenReady().then(() => {
         const newParts = newRelPath.split("/").filter(Boolean);
 
         if (mode === "single-book") {
-          const synced = syncBookBoardLinks(workspaceRoot, [{ from: oldRelPath, to: newRelPath }]);
-          if (synced.changed && synced.board) {
-            broadcastToWindows("board:changed", {
-              bookId: ".",
-              bookRoot: canonicalizePath(workspaceRoot),
-              board: synced.board
-            });
+          try {
+            const synced = syncBookBoardLinks(workspaceRoot, [{ from: oldRelPath, to: newRelPath }]);
+            if (synced.changed && synced.board) {
+              broadcastToWorkspaceWindows(workspaceRoot, "board:changed", {
+                bookId: ".",
+                bookRoot: canonicalizePath(workspaceRoot),
+                board: synced.board
+              });
+            }
+          } catch (err) {
+            console.error("[NovelStudio] onEntryRenamed board sync failed:", err);
           }
-          const syncedForeshadows = syncBookForeshadowLinks(workspaceRoot, [
-            { from: oldRelPath, to: newRelPath }
-          ]);
-          if (syncedForeshadows.changed && syncedForeshadows.store) {
-            broadcastToWindows("foreshadow:changed", {
-              bookId: ".",
-              bookRoot: canonicalizePath(workspaceRoot),
-              store: syncedForeshadows.store
-            });
+          try {
+            const syncedForeshadows = syncBookForeshadowLinks(workspaceRoot, [
+              { from: oldRelPath, to: newRelPath }
+            ]);
+            if (syncedForeshadows.changed && syncedForeshadows.store) {
+              broadcastToWorkspaceWindows(workspaceRoot, "foreshadow:changed", {
+                bookId: ".",
+                bookRoot: canonicalizePath(workspaceRoot),
+                store: syncedForeshadows.store
+              });
+            }
+          } catch (err) {
+            console.error("[NovelStudio] onEntryRenamed foreshadow sync failed:", err);
           }
           if (timeMachineService && oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
             timeMachineService.migratePathPrefix(workspaceRoot, oldRelPath, newRelPath);
@@ -575,23 +607,31 @@ app.whenReady().then(() => {
           if (existsSync(bookRoot)) {
             const bookFrom = oldParts.slice(1).join("/");
             const bookTo = newParts.slice(1).join("/");
-            const synced = syncBookBoardLinks(bookRoot, [{ from: bookFrom, to: bookTo }]);
-            if (synced.changed && synced.board) {
-              broadcastToWindows("board:changed", {
-                bookId: oldParts[0],
-                bookRoot: canonicalizePath(bookRoot),
-                board: synced.board
-              });
+            try {
+              const synced = syncBookBoardLinks(bookRoot, [{ from: bookFrom, to: bookTo }]);
+              if (synced.changed && synced.board) {
+                broadcastToWorkspaceWindows(workspaceRoot, "board:changed", {
+                  bookId: oldParts[0],
+                  bookRoot: canonicalizePath(bookRoot),
+                  board: synced.board
+                });
+              }
+            } catch (err) {
+              console.error("[NovelStudio] onEntryRenamed board sync failed:", err);
             }
-            const syncedForeshadows = syncBookForeshadowLinks(bookRoot, [
-              { from: bookFrom, to: bookTo }
-            ]);
-            if (syncedForeshadows.changed && syncedForeshadows.store) {
-              broadcastToWindows("foreshadow:changed", {
-                bookId: oldParts[0],
-                bookRoot: canonicalizePath(bookRoot),
-                store: syncedForeshadows.store
-              });
+            try {
+              const syncedForeshadows = syncBookForeshadowLinks(bookRoot, [
+                { from: bookFrom, to: bookTo }
+              ]);
+              if (syncedForeshadows.changed && syncedForeshadows.store) {
+                broadcastToWorkspaceWindows(workspaceRoot, "foreshadow:changed", {
+                  bookId: oldParts[0],
+                  bookRoot: canonicalizePath(bookRoot),
+                  store: syncedForeshadows.store
+                });
+              }
+            } catch (err) {
+              console.error("[NovelStudio] onEntryRenamed foreshadow sync failed:", err);
             }
             if (timeMachineService && oldParts.length >= 3 && oldParts[1] === MANUSCRIPT_DIR_NAME) {
               timeMachineService.migratePathPrefix(bookRoot, oldRelPath, newRelPath);
@@ -647,45 +687,41 @@ app.whenReady().then(() => {
         pairs
       });
     },
-    onChaptersNormalized: ({ bookRoot, dirRelPath, renamed }) => {
+    onChaptersNormalized: ({ workspaceRoot, bookRoot, dirRelPath, renamed }) => {
       if (renamed.length === 0) return;
 
       const boardPairs: WorkspaceRenamedPair[] = renamed.map((item) => ({
         from: dirRelPath === "." ? item.from : `${dirRelPath}/${item.from}`,
         to: dirRelPath === "." ? item.to : `${dirRelPath}/${item.to}`
       }));
+      const canonicalBook = canonicalizePath(bookRoot);
+      const mode = detectWorkspaceMode(workspaceRoot);
+      const bookId = mode === "single-book" ? "." : basename(canonicalBook);
+
       try {
         const synced = syncBookBoardLinks(bookRoot, boardPairs);
         if (synced.changed && synced.board) {
-          const activeRoot = runtimeController?.getActiveRoot();
-          const canonicalBook = canonicalizePath(bookRoot);
-          const mode = activeRoot ? detectWorkspaceMode(activeRoot) : "single-book";
-          const bookId = mode === "single-book" ? "." : basename(canonicalBook);
-          broadcastToWindows("board:changed", {
+          broadcastToWorkspaceWindows(workspaceRoot, "board:changed", {
             bookId,
             bookRoot: canonicalBook,
             board: synced.board
           });
         }
-      } catch {
-        // ignore board link sync failure
+      } catch (err) {
+        console.error("[NovelStudio] onChaptersNormalized board sync failed:", err);
       }
 
       try {
         const syncedForeshadows = syncBookForeshadowLinks(bookRoot, boardPairs);
         if (syncedForeshadows.changed && syncedForeshadows.store) {
-          const activeRoot = runtimeController?.getActiveRoot();
-          const canonicalBook = canonicalizePath(bookRoot);
-          const mode = activeRoot ? detectWorkspaceMode(activeRoot) : "single-book";
-          const bookId = mode === "single-book" ? "." : basename(canonicalBook);
-          broadcastToWindows("foreshadow:changed", {
+          broadcastToWorkspaceWindows(workspaceRoot, "foreshadow:changed", {
             bookId,
             bookRoot: canonicalBook,
             store: syncedForeshadows.store
           });
         }
-      } catch {
-        // ignore foreshadow link sync failure
+      } catch (err) {
+        console.error("[NovelStudio] onChaptersNormalized foreshadow sync failed:", err);
       }
 
       if (!timeMachineService) return;
@@ -739,7 +775,8 @@ app.whenReady().then(() => {
 
   registerForeshadowIpcHandlers({
     getWorkspaceRootForSender,
-    broadcastForeshadowChanged: (event) => broadcastToWindows("foreshadow:changed", event)
+    broadcastForeshadowChanged: (workspaceRoot, event) =>
+      broadcastToWorkspaceWindows(workspaceRoot, "foreshadow:changed", event)
   });
 
   registerSettingsIpcHandlers({

@@ -13,12 +13,11 @@ import { BookConfigValidationError } from "../book/book-config-schema";
 import {
   buildBookIndex,
   listBookMaterialsList,
-  resolveBookExpansionMaterials,
-  resolveBookRootFromSnapshotBook
+  resolveBookExpansionMaterials
 } from "../book/book-index";
-import { isSameOrInside, SandboxError } from "../book/book-sandbox-fs";
+import { SandboxError } from "../book/book-sandbox-fs";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
-import { detectWorkspaceMode, resolveExistingDir } from "../book/workspace-scope";
+import { listWorkspaceBooks, resolveExistingDir } from "../book/workspace-scope";
 import { getBookWritingStats } from "../book/writing-stats";
 import {
   cancelExpansionGeneration,
@@ -62,6 +61,10 @@ export function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
     .catch((err) => toIpcError<T>(err));
 }
 
+function sameCanonicalPath(a: string, b: string): boolean {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 export function resolveScopedBook(
   getActiveRoot: () => string | null,
   payload?: BookScopePayload
@@ -77,29 +80,59 @@ export function resolveScopedBook(
     throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
   }
   const workspaceRoot = resolveExistingDir(active, "工作区根目录");
-  const mode = detectWorkspaceMode(workspaceRoot);
-  const bookId = payload?.bookId?.trim() || ".";
+  const { mode, books } = listWorkspaceBooks(workspaceRoot);
+  const requestedBookId = payload?.bookId?.trim() || "";
+  const requestedBookRootRaw = payload?.bookRoot?.trim() || "";
+  const requestedBookRoot = requestedBookRootRaw
+    ? resolveExistingDir(requestedBookRootRaw, "作品根目录")
+    : null;
 
-  let bookRoot: string;
-  if (payload?.bookRoot?.trim()) {
-    bookRoot = resolveExistingDir(payload.bookRoot.trim(), "作品根目录");
-    if (!isSameOrInside(workspaceRoot, bookRoot)) {
-      throw new SandboxError("PATH_TRAVERSAL", "作品目录越界，不在当前工作区内");
+  if (mode === "single-book") {
+    if (requestedBookId && requestedBookId !== ".") {
+      throw new SandboxError("BOOK_NOT_FOUND", `单书工作区不存在作品标识: ${requestedBookId}`);
     }
-  } else {
-    bookRoot = resolveBookRootFromSnapshotBook(workspaceRoot, bookId);
+    if (requestedBookRoot && !sameCanonicalPath(requestedBookRoot, workspaceRoot)) {
+      throw new SandboxError("PATH_TRAVERSAL", "单书模式下作品目录必须为当前工作区根目录");
+    }
+    return {
+      workspaceRoot,
+      bookRoot: workspaceRoot,
+      bookId: ".",
+      mode,
+      vaultDir: null
+    };
   }
 
-  if (mode === "vault" && bookRoot === workspaceRoot) {
+  let matched =
+    requestedBookId && requestedBookId !== "."
+      ? books.find((b) => b.id === requestedBookId)
+      : undefined;
+
+  if (requestedBookId && requestedBookId !== "." && !matched) {
+    throw new SandboxError("BOOK_NOT_FOUND", `当前工作区不存在合法作品: ${requestedBookId}`);
+  }
+
+  if (requestedBookRoot) {
+    const byRoot = books.find((b) => sameCanonicalPath(b.bookRoot, requestedBookRoot));
+    if (!byRoot) {
+      throw new SandboxError("PATH_TRAVERSAL", "作品目录必须为当前书库中已注册的顶层作品目录");
+    }
+    if (matched && !sameCanonicalPath(matched.bookRoot, byRoot.bookRoot)) {
+      throw new SandboxError("PATH_TRAVERSAL", "传入的 bookId 与 bookRoot 不匹配");
+    }
+    matched = byRoot;
+  }
+
+  if (!matched) {
     throw new SandboxError("NO_BOOK_SELECTED", "当前多书总书库尚未选择具体作品目录");
   }
 
   return {
     workspaceRoot,
-    bookRoot,
-    bookId,
+    bookRoot: matched.bookRoot,
+    bookId: matched.id,
     mode,
-    vaultDir: mode === "vault" ? workspaceRoot : null
+    vaultDir: workspaceRoot
   };
 }
 

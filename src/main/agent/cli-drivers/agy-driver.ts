@@ -13,12 +13,13 @@ import {
 } from "./acp-generic-driver";
 import { streamCliProcess } from "./subprocess-runner";
 import {
+  assertSafeCliModelId,
   buildExternalCliEnv,
   type CliDriverExpansionInput
 } from "./types";
 
 const AGY_AUTH_HINT = "请在终端运行 agy 完成登录后重试";
-const MAX_AGY_CLI_PROMPT_CHARS = 6_000;
+const MAX_AGY_CLI_PROMPT_CHARS = 4_000;
 
 export function parseAgyModelsOutput(stdout: string): CliModelOption[] {
   const trimmed = stdout.trim();
@@ -180,9 +181,11 @@ export class AgyCliDriver extends AcpGenericDriver {
       input.modelId,
       input.reasoningEffort
     );
-    const explicitModel = effectiveModelId?.trim();
-    const modelArgs =
-      explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID ? ["--model", explicitModel] : [];
+    const explicitModel =
+      effectiveModelId && effectiveModelId !== CLI_DEFAULT_MODEL_ID
+        ? assertSafeCliModelId(effectiveModelId)
+        : "";
+    const modelArgs = explicitModel ? ["--model", explicitModel] : [];
     const effortArgs =
       effectiveEffort && effectiveEffort !== "off" ? ["--effort", effectiveEffort] : [];
 

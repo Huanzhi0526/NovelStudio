@@ -100,6 +100,7 @@ export function listWorkspaceBooks(workspaceRoot: string): {
 
   for (const entry of entries) {
     if (isIgnoredVaultFolder(entry.name)) continue;
+    if (entry.isSymbolicLink()) continue;
     const candidate = join(realRoot, entry.name);
     let realBook: string;
     try {

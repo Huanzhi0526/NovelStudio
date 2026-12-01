@@ -23,10 +23,11 @@ export interface ApplyInlineColorResult {
   changed: boolean;
 }
 
-const HEADING_PREFIX_RE = /^[ \t]*(#{1,6})(?:[ \t]+|$)/;
-const INNERMOST_COLOR_SPAN_RE =
-  /<span\s+data-ns-color="(?:red|orange|yellow|green|blue|purple)">((?:(?!<span\s+data-ns-color=)[\s\S])*?)<\/span>/g;
-const COLOR_OPEN_TAG_RE = /<span\s+data-ns-color="(red|orange|yellow|green|blue|purple)">/g;
+const HEADING_PREFIX_RE = /^[ ]{0,3}(#{1,6})(?:[ \t]+|$)/;
+const HEADING_VISUAL_PREFIX_RE = /^([ ]{0,3}#{1,6}[ \t]+)/;
+const FENCE_RE = /^[ ]{0,3}(`{3,}|~{3,})/;
+const SPAN_TAG_EVENT_RE =
+  /<span(?:\s+data-ns-color="(red|orange|yellow|green|blue|purple)"|\s[^>]*)?>|<\/span>/gi;
 const COLOR_CLOSE_TAG = "</span>";
 
 const BRACKET_CLOSE_FOR: Record<string, string> = {
@@ -73,11 +74,33 @@ export function computeHeadingFoldRange(
   if (!Array.isArray(lines) || headingLineIndex < 0 || headingLineIndex >= lines.length) {
     return null;
   }
+
+  let activeFence: { char: "`" | "~"; len: number } | null = null;
+  const updateFence = (line: string) => {
+    const m = FENCE_RE.exec(line);
+    if (!m) return;
+    const seq = m[1];
+    const ch = seq[0] as "`" | "~";
+    if (!activeFence) {
+      activeFence = { char: ch, len: seq.length };
+    } else if (activeFence.char === ch && seq.length >= activeFence.len && line.trim().length === seq.length) {
+      activeFence = null;
+    }
+  };
+
+  for (let i = 0; i <= headingLineIndex; i++) {
+    updateFence(lines[i]);
+  }
+  if (activeFence) return null;
+
   const level = getLineHeadingLevel(lines[headingLineIndex]);
   if (level === 0) return null;
 
   let toLine = lines.length - 1;
   for (let i = headingLineIndex + 1; i < lines.length; i++) {
+    const prevFence = activeFence;
+    updateFence(lines[i]);
+    if (prevFence || activeFence) continue;
     const nextLevel = getLineHeadingLevel(lines[i]);
     if (nextLevel > 0 && nextLevel <= level) {
       toLine = i - 1;
@@ -92,17 +115,88 @@ export function computeHeadingFoldRange(
 }
 
 /**
- * Repeatedly strips controlled `<span data-ns-color="...">...</span>` markup,
- * preserving inner text and preventing nested tag leftovers.
+ * Finds all balanced controlled `<span data-ns-color="...">...</span>` pairs in `text`,
+ * respecting nested plain `<span>...</span>` tags so inner plain spans never mis-pair closing tags.
+ */
+function findBalancedColorSpans(text: string): Array<{
+  openFrom: number;
+  openTo: number;
+  closeFrom: number;
+  closeTo: number;
+  color: EditorMarkColor;
+}> {
+  const paired: Array<{
+    openFrom: number;
+    openTo: number;
+    closeFrom: number;
+    closeTo: number;
+    color: EditorMarkColor;
+  }> = [];
+  const stack: Array<
+    | { kind: "color"; pos: number; end: number; color: EditorMarkColor }
+    | { kind: "other" }
+  > = [];
+
+  SPAN_TAG_EVENT_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = SPAN_TAG_EVENT_RE.exec(text)) !== null) {
+    const raw = m[0];
+    if (raw.startsWith("</")) {
+      const top = stack.pop();
+      if (top && top.kind === "color") {
+        paired.push({
+          openFrom: top.pos,
+          openTo: top.end,
+          closeFrom: m.index,
+          closeTo: m.index + raw.length,
+          color: top.color
+        });
+      }
+      continue;
+    }
+    const color = m[1] as EditorMarkColor | undefined;
+    if (color && raw.startsWith("<span ")) {
+      stack.push({
+        kind: "color",
+        pos: m.index,
+        end: m.index + raw.length,
+        color
+      });
+    } else {
+      stack.push({ kind: "other" });
+    }
+  }
+
+  paired.sort((a, b) => a.openFrom - b.openFrom);
+  return paired;
+}
+
+/**
+ * Strips only controlled `<span data-ns-color="...">...</span>` open/close tag pairs,
+ * preserving inner text and any nested plain `<span>...</span>` tags intact.
  */
 export function stripInlineColorTags(text: string): string {
   if (!text || typeof text !== "string") return "";
-  let out = text;
-  let prev = "";
-  while (out !== prev) {
-    prev = out;
-    out = out.replace(INNERMOST_COLOR_SPAN_RE, "$1");
+  if (!text.includes("data-ns-color=")) return text;
+
+  const spans = findBalancedColorSpans(text);
+  if (spans.length === 0) return text;
+
+  const removals: Array<{ from: number; to: number }> = [];
+  for (const s of spans) {
+    removals.push({ from: s.openFrom, to: s.openTo });
+    removals.push({ from: s.closeFrom, to: s.closeTo });
   }
+  removals.sort((a, b) => a.from - b.from);
+
+  let out = "";
+  let cursor = 0;
+  for (const r of removals) {
+    if (r.from < cursor) continue;
+    out += text.slice(cursor, r.from);
+    cursor = r.to;
+  }
+  out += text.slice(cursor);
   return out;
 }
 
@@ -133,64 +227,8 @@ export function findLineColorTagRanges(lineText: string): Array<{
   closeTo: number;
   color: EditorMarkColor;
 }> {
-  const events: Array<
-    | { pos: number; end: number; kind: "open"; color: EditorMarkColor }
-    | { pos: number; end: number; kind: "close" }
-  > = [];
-
-  COLOR_OPEN_TAG_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = COLOR_OPEN_TAG_RE.exec(lineText)) !== null) {
-    events.push({
-      pos: m.index,
-      end: m.index + m[0].length,
-      kind: "open",
-      color: m[1] as EditorMarkColor
-    });
-  }
-
-  let closeSearch = 0;
-  while ((closeSearch = lineText.indexOf(COLOR_CLOSE_TAG, closeSearch)) !== -1) {
-    events.push({
-      pos: closeSearch,
-      end: closeSearch + COLOR_CLOSE_TAG.length,
-      kind: "close"
-    });
-    closeSearch += COLOR_CLOSE_TAG.length;
-  }
-
-  events.sort((a, b) => a.pos - b.pos);
-
-  const paired: Array<{
-    openFrom: number;
-    openTo: number;
-    closeFrom: number;
-    closeTo: number;
-    color: EditorMarkColor;
-  }> = [];
-  const stack: Array<{ pos: number; end: number; color: EditorMarkColor }> = [];
-  let minAllowedPos = 0;
-
-  for (const ev of events) {
-    if (ev.pos < minAllowedPos) continue;
-    if (ev.kind === "open") {
-      stack.push({ pos: ev.pos, end: ev.end, color: ev.color });
-      minAllowedPos = ev.end;
-    } else if (stack.length > 0) {
-      const opener = stack.pop()!;
-      paired.push({
-        openFrom: opener.pos,
-        openTo: opener.end,
-        closeFrom: ev.pos,
-        closeTo: ev.end,
-        color: opener.color
-      });
-      minAllowedPos = ev.end;
-    }
-  }
-
-  paired.sort((a, b) => a.openFrom - b.openFrom);
-  return paired;
+  if (!lineText || !lineText.includes("data-ns-color=")) return [];
+  return findBalancedColorSpans(lineText);
 }
 
 function tokenizeLineWithColorTags(lineText: string): {
@@ -335,6 +373,17 @@ export function applyInlineColorToRange(
   }
 
   const lines = safeDoc.split("\n");
+  let frontmatterEndLine = -1;
+  if (lines.length >= 2 && lines[0].trim() === "---") {
+    const maxScan = Math.min(lines.length, 80);
+    for (let k = 1; k < maxScan; k++) {
+      if (lines[k].trim() === "---") {
+        frontmatterEndLine = k;
+        break;
+      }
+    }
+  }
+
   const rebuiltLines: string[] = [];
   let lineStartOffset = 0;
   let newDocOffset = 0;
@@ -347,16 +396,29 @@ export function applyInlineColorToRange(
     const lineEndOffset = lineStartOffset + lineText.length;
 
     const intersects = start < lineEndOffset && end > lineStartOffset;
-    if (!intersects || lineText.length === 0) {
+    if (!intersects || lineText.length === 0 || i <= frontmatterEndLine) {
       rebuiltLines.push(lineText);
       newDocOffset += lineText.length + (i < lines.length - 1 ? 1 : 0);
       lineStartOffset = lineEndOffset + 1;
       continue;
     }
 
-    const localStart = Math.max(0, start - lineStartOffset);
-    const localEnd = Math.min(lineText.length, end - lineStartOffset);
-    const { visChars, rawToVis } = tokenizeLineWithColorTags(lineText);
+    const headingPrefixMatch = HEADING_VISUAL_PREFIX_RE.exec(lineText);
+    const prefix = headingPrefixMatch ? headingPrefixMatch[1] : "";
+    const bodyText = prefix ? lineText.slice(prefix.length) : lineText;
+    const rawLocalStart = Math.max(0, start - lineStartOffset);
+    const rawLocalEnd = Math.min(lineText.length, end - lineStartOffset);
+    const localStart = Math.max(0, rawLocalStart - prefix.length);
+    const localEnd = Math.max(0, rawLocalEnd - prefix.length);
+
+    if (bodyText.length === 0 || localStart >= localEnd) {
+      rebuiltLines.push(lineText);
+      newDocOffset += lineText.length + (i < lines.length - 1 ? 1 : 0);
+      lineStartOffset = lineEndOffset + 1;
+      continue;
+    }
+
+    const { visChars, rawToVis } = tokenizeLineWithColorTags(bodyText);
     const visStart = rawToVis(localStart);
     const visEnd = rawToVis(localEnd);
 
@@ -367,15 +429,16 @@ export function applyInlineColorToRange(
     }
 
     const built = buildLineFromVisChars(visChars, visStart, visEnd);
-    rebuiltLines.push(built.text);
+    const fullRebuiltLine = prefix + built.text;
+    rebuiltLines.push(fullRebuiltLine);
 
     if (!recordedFirst) {
-      outFrom = newDocOffset + built.newSelFrom;
+      outFrom = newDocOffset + prefix.length + built.newSelFrom;
       recordedFirst = true;
     }
-    outTo = newDocOffset + built.newSelTo;
+    outTo = newDocOffset + prefix.length + built.newSelTo;
 
-    newDocOffset += built.text.length + (i < lines.length - 1 ? 1 : 0);
+    newDocOffset += fullRebuiltLine.length + (i < lines.length - 1 ? 1 : 0);
     lineStartOffset = lineEndOffset + 1;
   }
 

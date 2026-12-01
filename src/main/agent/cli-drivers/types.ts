@@ -81,6 +81,15 @@ export interface CliDriver {
   ): Promise<{ text: string; model?: string; provider?: string }>;
 }
 
+export function assertSafeCliModelId(modelId: string): string {
+  const clean = modelId.trim();
+  if (!clean) return "";
+  if (clean.length > 160 || clean.startsWith("-") || /[\x00-\x1f\x7f\s]/.test(clean)) {
+    throw new Error(`模型名称包含不安全字符或格式无效：${clean.slice(0, 64)}`);
+  }
+  return clean;
+}
+
 const STRIPPED_SECRET_ENV_KEYS = new Set([
   "NOVEL_STUDIO_PROVIDER_KEY",
   "NOVEL_STUDIO_MCP_TOKEN",

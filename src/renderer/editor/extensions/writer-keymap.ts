@@ -7,7 +7,7 @@ import {
 } from "../../../shared/editor-formatting";
 import { getFrontmatterBlockRange } from "./live-preview";
 
-const HEADING_PREFIX_CAPTURE_RE = /^([ \t]*#{1,6}[ \t]+)/;
+const HEADING_PREFIX_CAPTURE_RE = /^([ ]{0,3}#{1,6}[ \t]+)/;
 
 export function getHiddenHeadingPrefixLength(lineText: string): number {
   const match = HEADING_PREFIX_CAPTURE_RE.exec(lineText);
@@ -105,6 +105,19 @@ function handleHeadingArrowLeft(view: EditorView): boolean {
     return true;
   }
 
+  return false;
+}
+
+function handleFrontmatterArrowUp(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty) return false;
+  const fm = getFrontmatterBlockRange(state.doc);
+  if (!fm || fm.closeLineNumber >= state.doc.lines) return false;
+  const line = state.doc.lineAt(sel.head);
+  if (line.number <= fm.closeLineNumber + 1) {
+    return true;
+  }
   return false;
 }
 
@@ -277,6 +290,7 @@ export function writerKeymapExtension(enabled: boolean): Extension {
         { key: "Backspace", run: handleHeadingBackspace },
         { key: "Enter", run: handleHeadingEnter },
         { key: "ArrowLeft", run: handleHeadingArrowLeft },
+        { key: "ArrowUp", run: handleFrontmatterArrowUp },
         { key: "Home", run: handleHeadingHome },
         { key: "Delete", run: handleHeadingDelete }
       ])

@@ -128,6 +128,14 @@ export function SelectionFloatingBar({
       bottom: Math.max(cFrom?.bottom ?? rectBase.bottom, cTo?.bottom ?? rectBase.bottom)
     };
 
+    const scrollRect = view.scrollDOM.getBoundingClientRect();
+    if (
+      scrollRect.height > 0 &&
+      (anchorRect.bottom < scrollRect.top || anchorRect.top > scrollRect.bottom)
+    ) {
+      return null;
+    }
+
     return {
       from: sel.from,
       to: sel.to,

@@ -379,7 +379,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         onSave={() => onSaveRef.current()}
       />
 
-      {isManuscript && buffer.dirty && buffer.savedContent.length === 0 && !hintDismissed && (
+      {isManuscript && !autoSaveEnabled && buffer.dirty && buffer.savedContent.length === 0 && !hintDismissed && (
         <div className="ns-first-edit-hint" role="status">
           <span>
             当前空白章节有未保存内容，请按 <kbd>{formatShortcut("Mod+S")}</kbd> 保存原稿。

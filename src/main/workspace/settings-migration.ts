@@ -363,6 +363,21 @@ export function sanitizeChannelTarget(
       typeof rec.connectionId === "string" && rec.connectionId.trim()
         ? rec.connectionId.trim()
         : undefined;
+    const isExplicitlyUnconfigured =
+      !connectionId &&
+      !isValidProviderId(rec.providerId) &&
+      Array.isArray(apiConnections) &&
+      apiConnections.length === 0 &&
+      typeof rec.modelId === "string" &&
+      rec.modelId.trim() === "";
+    if (isExplicitlyUnconfigured) {
+      return {
+        kind: "builtin-pi",
+        modelId: "",
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(options ? { options } : {})
+      };
+    }
     const providerId = isValidProviderId(rec.providerId)
       ? rec.providerId
       : connectionId

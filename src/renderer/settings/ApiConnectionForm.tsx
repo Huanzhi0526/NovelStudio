@@ -78,6 +78,7 @@ export function ApiConnectionForm({
   const [manualModelInput, setManualModelInput] = useState("");
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
+  void lastApiTestResult;
   const protocolSpec =
     PROTOCOL_OPTIONS.find((p) => p.value === protocol) ?? PROTOCOL_OPTIONS[0];
 
@@ -186,10 +187,14 @@ export function ApiConnectionForm({
     return q ? pool.filter((m) => m.toLowerCase().includes(q)) : pool;
   }, [enabledModels, fetchedModels, modelSearch]);
 
-  const feedbackIsError = notice
-    ? !notice.ok
-    : Boolean(lastApiTestResult && !lastApiTestResult.ok);
-  const feedbackText = notice?.text || lastApiTestResult?.message;
+  const endpointModified = Boolean(
+    editingConn &&
+      (protocol !== editingConn.protocol ||
+        baseUrl.trim().replace(/\/+$/, "") !== editingConn.baseUrl.trim().replace(/\/+$/, ""))
+  );
+
+  const feedbackIsError = Boolean(notice && !notice.ok);
+  const feedbackText = notice?.text ?? null;
 
   return (
     <div className="ns-settings-form-card">
@@ -243,7 +248,9 @@ export function ApiConnectionForm({
         <span className="ns-field-label">
           API 密钥
           {editingConn?.hasApiKey
-            ? `（已保存：${editingConn.maskedApiKey}，留空则沿用）`
+            ? endpointModified
+              ? "（已改地址或协议，请重新填写密钥）"
+              : `（已保存：${editingConn.maskedApiKey}，留空则沿用）`
             : protocol === "ollama"
               ? "（本地服务可选）"
               : ""}

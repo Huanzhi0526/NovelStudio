@@ -125,29 +125,34 @@ export class StatelessExpansionRunner {
 
       mkdirSync(this.scratchDir, { recursive: true });
       const requestScratchDir = mkdtempSync(join(this.scratchDir, "req-"));
-      let opencodeEnvVars: Record<string, string> | undefined;
-      if (instance.id === "opencode-system" && this.harnessRegistry) {
-        const explicitModel =
-          target.modelId && target.modelId !== "__cli_default__" ? target.modelId : undefined;
-        const conn = this.apiConnectionManager
-          ? this.apiConnectionManager.resolveConnection(undefined, explicitModel)
-          : this.providerManager.resolveConnection(fallbackProvider, explicitModel);
-        const connProtocol = conn.protocol === "anthropic" ? "anthropic" : "openai";
-        const connProviderId =
-          "preset" in conn && conn.preset ? conn.preset.id : "openai";
-        opencodeEnvVars = this.harnessRegistry.writeIsolatedOpencodeConfig({
-          providerId: connProviderId,
-          protocol: connProtocol,
-          baseUrl: conn.baseUrl,
-          model: conn.model,
-          hasApiKey: conn.hasApiKey,
-          apiKey: conn.apiKey,
-          mode: "expansion"
-        }).envVars;
-      }
-
       const driver = this.cliRegistry.getDriverForInstance(instance.id);
       try {
+        let opencodeEnvVars: Record<string, string> | undefined;
+        if (instance.id === "opencode-system" && this.harnessRegistry) {
+          const explicitModel =
+            target.modelId && target.modelId !== "__cli_default__" ? target.modelId : undefined;
+          const opencodeConnId =
+            target.connectionId ??
+            (Array.isArray(settings.apiConnections) ? settings.apiConnections[0]?.id : undefined) ??
+            fallbackProvider;
+          const conn = this.apiConnectionManager
+            ? this.apiConnectionManager.resolveConnection(opencodeConnId, explicitModel)
+            : this.providerManager.resolveConnection(fallbackProvider, explicitModel);
+          const connProtocol = conn.protocol === "anthropic" ? "anthropic" : "openai";
+          const connProviderId =
+            "preset" in conn && conn.preset ? conn.preset.id : "openai";
+          opencodeEnvVars = this.harnessRegistry.writeIsolatedOpencodeConfig({
+            providerId: connProviderId,
+            protocol: connProtocol,
+            baseUrl: conn.baseUrl,
+            model: conn.model,
+            hasApiKey: conn.hasApiKey,
+            apiKey: conn.apiKey,
+            mode: "expansion",
+            sandboxRootOverride: join(requestScratchDir, "opencode-sandbox")
+          }).envVars;
+        }
+
         const res = await driver.runExpansion({
           instance,
           modelId: target.modelId,

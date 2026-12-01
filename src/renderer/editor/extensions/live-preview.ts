@@ -93,15 +93,9 @@ export function getFrontmatterBlockRange(doc: Text): FrontmatterBlockRange | nul
 function buildFrontmatterFieldDecorations(doc: Text): DecorationSet {
   const fm = getFrontmatterBlockRange(doc);
   if (!fm || fm.closeLineNumber >= doc.lines) {
-    // Only hide with block replace when there is at least one body line below;
-    // if the file contains only frontmatter, keep an editable line after it or skip block collapse.
-    if (!fm) return Decoration.none;
-    return Decoration.set([
-      Decoration.replace({
-        block: true,
-        widget: new HiddenFrontmatterWidget()
-      }).range(0, fm.to)
-    ]);
+    // Only hide with block replace when there is at least one editable body line below;
+    // if a legacy file contains solely frontmatter, skip block collapse so it stays editable.
+    return Decoration.none;
   }
   return Decoration.set([
     Decoration.replace({

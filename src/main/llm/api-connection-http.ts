@@ -8,6 +8,90 @@ import { normalizePiBaseUrl } from "./pi-model-factory";
 import { isValidEndpointBaseUrl } from "./provider-presets";
 
 const FETCH_MODELS_TIMEOUT_MS = 12_000;
+const MAX_MODELS_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_TEST_RESPONSE_BYTES = 512 * 1024;
+const MAX_ERROR_BODY_BYTES = 8 * 1024;
+const MAX_MODEL_COUNT = 2_000;
+const MAX_MODEL_ID_LEN = 160;
+
+async function readResponseTextWithLimit(
+  response: Response,
+  maxBytes: number
+): Promise<string> {
+  const contentLengthHeader = response.headers?.get?.("content-length");
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      try {
+        await response.body?.cancel?.();
+      } catch {
+        // ignore cancel error
+      }
+      throw new Error(`服务端响应体过大（超过 ${Math.round(maxBytes / 1024)} KB 上限）。`);
+    }
+  }
+
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let totalBytes = 0;
+    let text = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel();
+            throw new Error(`服务端响应体过大（超过 ${Math.round(maxBytes / 1024)} KB 上限）。`);
+          }
+          text += decoder.decode(value, { stream: true });
+        }
+      }
+      text += decoder.decode();
+      return text;
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  // Fallback for lightweight unit-test mock Response objects without ReadableStream body
+  if (typeof response.text === "function") {
+    const raw = await response.text();
+    if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+      throw new Error(`服务端响应体过大（超过 ${Math.round(maxBytes / 1024)} KB 上限）。`);
+    }
+    return raw;
+  }
+  const fallbackJson = await response.json();
+  const serialized = JSON.stringify(fallbackJson);
+  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
+    throw new Error(`服务端响应体过大（超过 ${Math.round(maxBytes / 1024)} KB 上限）。`);
+  }
+  return serialized;
+}
+
+async function readResponseJsonWithLimit(
+  response: Response,
+  maxBytes: number
+): Promise<unknown> {
+  if (!response.body && typeof response.text !== "function" && typeof response.json === "function") {
+    return response.json();
+  }
+  const text = await readResponseTextWithLimit(response, maxBytes);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new Error("服务端返回的内容不是有效的 JSON 格式。");
+  }
+}
+
+function isSafeModelId(candidate: string): boolean {
+  if (!candidate || candidate.length > MAX_MODEL_ID_LEN) return false;
+  if (candidate.startsWith("-")) return false;
+  return !/[\x00-\x1f\x7f]/.test(candidate);
+}
 
 export function extractModelIdsFromResponse(json: unknown, protocol: ApiProtocolKind): string[] {
   if (!json || typeof json !== "object") return [];
@@ -22,8 +106,10 @@ export function extractModelIdsFromResponse(json: unknown, protocol: ApiProtocol
 
   const ids = new Set<string>();
   for (const item of rawList) {
-    if (typeof item === "string" && item.trim()) {
-      ids.add(item.trim());
+    if (ids.size >= MAX_MODEL_COUNT) break;
+    if (typeof item === "string") {
+      const clean = item.trim();
+      if (isSafeModelId(clean)) ids.add(clean);
       continue;
     }
     if (!item || typeof item !== "object") continue;
@@ -34,7 +120,7 @@ export function extractModelIdsFromResponse(json: unknown, protocol: ApiProtocol
       (protocol === "ollama" && typeof obj.model === "string" && obj.model.trim()) ||
       (protocol === "gemini" && typeof obj.name === "string" && obj.name.trim()) ||
       "";
-    if (candidate) {
+    if (isSafeModelId(candidate)) {
       ids.add(candidate);
     }
   }
@@ -42,21 +128,27 @@ export function extractModelIdsFromResponse(json: unknown, protocol: ApiProtocol
 }
 
 export function buildModelsEndpointUrl(baseUrl: string, protocol: ApiProtocolKind): string {
+  const normalized = normalizePiBaseUrl(baseUrl, protocol === "anthropic" ? "anthropic" : protocol);
+  const parsed = new URL(normalized);
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
   if (protocol === "anthropic") {
-    const root = normalizePiBaseUrl(baseUrl, "anthropic");
-    return `${root}/v1/models`;
+    parsed.pathname = `${cleanPath}/v1/models`;
+    return parsed.toString();
   }
-  const normalized = normalizePiBaseUrl(baseUrl, protocol);
-  return normalized.endsWith("/models") ? normalized : `${normalized}/models`;
+  parsed.pathname = cleanPath.endsWith("/models") ? cleanPath : `${cleanPath}/models`;
+  return parsed.toString();
 }
 
 export function buildChatTestEndpointUrl(baseUrl: string, protocol: ApiProtocolKind): string {
+  const normalized = normalizePiBaseUrl(baseUrl, protocol === "anthropic" ? "anthropic" : protocol);
+  const parsed = new URL(normalized);
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
   if (protocol === "anthropic") {
-    const root = normalizePiBaseUrl(baseUrl, "anthropic");
-    return `${root}/v1/messages`;
+    parsed.pathname = `${cleanPath}/v1/messages`;
+    return parsed.toString();
   }
-  const normalized = normalizePiBaseUrl(baseUrl, protocol);
-  return `${normalized}/chat/completions`;
+  parsed.pathname = `${cleanPath}/chat/completions`;
+  return parsed.toString();
 }
 
 async function requestModelsJson(
@@ -64,13 +156,17 @@ async function requestModelsJson(
   headers: Record<string, string>,
   signal: AbortSignal
 ): Promise<unknown> {
-  const response = await fetch(url, { method: "GET", headers, signal });
+  const response = await fetch(url, {
+    method: "GET",
+    redirect: "error",
+    headers,
+    signal
+  });
   if (!response.ok) {
-    let detail = "";
     try {
-      detail = (await response.text()).slice(0, 160);
+      await readResponseTextWithLimit(response, MAX_ERROR_BODY_BYTES);
     } catch {
-      detail = "";
+      // drain or ignore error body without echoing sensitive upstream text
     }
     if (response.status === 401 || response.status === 403) {
       throw new Error("鉴权失败（401/403），请检查 API 密钥是否有效。");
@@ -78,9 +174,9 @@ async function requestModelsJson(
     if (response.status === 404) {
       throw new Error("服务端未提供模型列表接口（HTTP 404），请在下方手动添加模型名称。");
     }
-    throw new Error(`获取模型列表失败（HTTP ${response.status}）${detail ? `: ${detail}` : ""}`);
+    throw new Error(`获取模型列表失败（HTTP ${response.status}），请检查接口地址与密钥。`);
   }
-  return response.json();
+  return readResponseJsonWithLimit(response, MAX_MODELS_RESPONSE_BYTES);
 }
 
 export async function fetchRemoteApiModels(params: {
@@ -237,6 +333,7 @@ export async function testRemoteApiConnection(
     if (protocol === "anthropic") {
       response = await fetch(endpoint, {
         method: "POST",
+        redirect: "error",
         headers: {
           "content-type": "application/json",
           "x-api-key": apiKey,
@@ -259,6 +356,7 @@ export async function testRemoteApiConnection(
       }
       response = await fetch(endpoint, {
         method: "POST",
+        redirect: "error",
         headers,
         body: JSON.stringify({
           model,
@@ -273,11 +371,10 @@ export async function testRemoteApiConnection(
 
     const latencyMs = Date.now() - started;
     if (!response.ok) {
-      let errDetail = "";
       try {
-        errDetail = (await response.text()).slice(0, 180);
+        await readResponseTextWithLimit(response, MAX_ERROR_BODY_BYTES);
       } catch {
-        errDetail = "";
+        // ignore upstream body
       }
       return {
         ok: false,
@@ -290,11 +387,14 @@ export async function testRemoteApiConnection(
             ? "鉴权失败（401/403），请检查 API 密钥是否有效。"
             : response.status === 402
               ? "账户余额不足（HTTP 402）。"
-              : `请求失败（HTTP ${response.status}）${errDetail ? `: ${errDetail}` : ""}`
+              : `请求失败（HTTP ${response.status}），请检查接口地址与模型名称。`
       };
     }
 
-    const data = (await response.json()) as Record<string, unknown>;
+    const data = (await readResponseJsonWithLimit(
+      response,
+      MAX_TEST_RESPONSE_BYTES
+    )) as Record<string, unknown>;
     if (protocol === "anthropic") {
       if (!Array.isArray(data.content)) {
         return {

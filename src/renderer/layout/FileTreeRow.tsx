@@ -24,6 +24,8 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const openFiles = useWorkspaceStore((s) => s.openFiles);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const bookLocked = useWorkspaceStore((s) => s.bookLocked);
+  const setActiveBook = useWorkspaceStore((s) => s.setActiveBook);
 
   const data = node.data;
   const isFolder = data.kind === "folder";
@@ -98,6 +100,10 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
                 if (sibling.id !== node.id && sibling.isOpen) {
                   sibling.close();
                 }
+              }
+              const targetBookId = data.bookId || data.id;
+              if (!bookLocked && snapshot?.books.some((b) => b.id === targetBookId)) {
+                setActiveBook(targetBookId);
               }
             }
             node.open();

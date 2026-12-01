@@ -12,6 +12,7 @@ import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normali
 import { mergeModelOptions } from "./acp-generic-driver";
 import { streamCliProcess } from "./subprocess-runner";
 import {
+  assertSafeCliModelId,
   buildExternalCliEnv,
   formatExternalCliPrompt,
   type CliDriver,
@@ -293,8 +294,11 @@ export class ClaudeCliDriver implements CliDriver {
       input.modelId,
       input.reasoningEffort
     );
-    const explicitModel = effectiveModelId?.trim();
-    if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
+    const explicitModel =
+      effectiveModelId && effectiveModelId !== CLI_DEFAULT_MODEL_ID
+        ? assertSafeCliModelId(effectiveModelId)
+        : "";
+    if (explicitModel) {
       args.push("--model", explicitModel);
     }
     if (effectiveEffort && effectiveEffort !== "off") {
@@ -354,8 +358,11 @@ export class ClaudeCliDriver implements CliDriver {
       input.modelId,
       input.reasoningEffort
     );
-    const explicitModel = effectiveModelId?.trim();
-    if (explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID) {
+    const explicitModel =
+      effectiveModelId && effectiveModelId !== CLI_DEFAULT_MODEL_ID
+        ? assertSafeCliModelId(effectiveModelId)
+        : "";
+    if (explicitModel) {
       args.push("--model", explicitModel);
     }
     if (effectiveEffort && effectiveEffort !== "off") {

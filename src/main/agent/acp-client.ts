@@ -277,7 +277,7 @@ export class AcpClient {
     if (this.child && !this.childExited) return;
     mkdirSync(this.options.cwd, { recursive: true });
     const env = this.options.useExactEnv && this.options.env
-      ? buildAcpChildEnv(this.options.env, undefined, this.options.stripEnvPrefixes)
+      ? { ...this.options.env }
       : buildAcpChildEnv(
           process.env,
           this.options.env,

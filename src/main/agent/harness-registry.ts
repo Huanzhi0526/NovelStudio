@@ -28,6 +28,7 @@ export interface IsolatedOpencodeConfigInput {
   mcpToken?: string;
   mode?: "chat" | "expansion";
   readOnlySkillsDir?: string;
+  sandboxRootOverride?: string;
 }
 
 export interface IsolatedOpencodeConfigResult {
@@ -244,7 +245,9 @@ export class HarnessRegistry {
    */
   writeIsolatedOpencodeConfig(input: IsolatedOpencodeConfigInput): IsolatedOpencodeConfigResult {
     const mode = input.mode ?? "chat";
-    const sandboxRoot = join(this.userDataDir, "opencode-sandbox", mode);
+    const sandboxRoot = input.sandboxRootOverride
+      ? resolve(input.sandboxRootOverride)
+      : join(this.userDataDir, "opencode-sandbox", mode);
     const homeDir = join(sandboxRoot, "home");
     const configDir = join(sandboxRoot, "config");
     const dataDir = join(sandboxRoot, "data");

@@ -18,7 +18,7 @@ import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface ForeshadowIpcDeps {
   getWorkspaceRootForSender: (senderId: number) => string | null;
-  broadcastForeshadowChanged: (event: ForeshadowChangedEvent) => void;
+  broadcastForeshadowChanged: (workspaceRoot: string, event: ForeshadowChangedEvent) => void;
 }
 
 export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
@@ -42,7 +42,7 @@ export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
         assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         const res = upsertBookForeshadow(scoped.bookRoot, payload.input);
-        deps.broadcastForeshadowChanged({
+        deps.broadcastForeshadowChanged(scoped.workspaceRoot, {
           bookId: scoped.bookId,
           bookRoot: scoped.bookRoot,
           store: res.store
@@ -66,7 +66,7 @@ export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
           payload.status,
           payload.resolvedRelPath
         );
-        deps.broadcastForeshadowChanged({
+        deps.broadcastForeshadowChanged(scoped.workspaceRoot, {
           bookId: scoped.bookId,
           bookRoot: scoped.bookRoot,
           store: res.store
@@ -86,7 +86,7 @@ export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         const res = deleteBookForeshadow(scoped.bookRoot, payload.id);
         if (res.deleted) {
-          deps.broadcastForeshadowChanged({
+          deps.broadcastForeshadowChanged(scoped.workspaceRoot, {
             bookId: scoped.bookId,
             bookRoot: scoped.bookRoot,
             store: res.store

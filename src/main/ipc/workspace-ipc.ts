@@ -50,6 +50,7 @@ export interface WorkspaceIpcControllerDeps {
   onEntryRenamed?: (info: { workspaceRoot: string; oldRelPath: string; newRelPath: string }) => void;
   onEntriesBatchRenamed?: (info: { workspaceRoot: string; pairs: WorkspaceRenamedPair[] }) => void;
   onChaptersNormalized?: (info: {
+    workspaceRoot: string;
     bookRoot: string;
     dirRelPath: string;
     renamed: ReadonlyArray<{ from: string; to: string }>;
@@ -417,7 +418,7 @@ export class WorkspaceRuntimeController {
       > =>
         wrapIpc(() => {
           assertTrustedIpcSender(event);
-          const root = this.requireActiveRoot();
+          const root = this.deps.getBoundPopoutRoot?.(event.sender.id) ?? this.requireActiveRoot();
           const result = normalizeChapterPrefixes(root, payload.bookRoot, payload.dirRelPath);
           const realBook = resolveExistingDir(payload.bookRoot, "作品目录");
           const relBook = relative(root, realBook).replace(/\\/g, "/");
@@ -431,6 +432,7 @@ export class WorkspaceRuntimeController {
           }));
           if (result.renamed.length > 0) {
             this.deps.onChaptersNormalized?.({
+              workspaceRoot: root,
               bookRoot: payload.bookRoot,
               dirRelPath: result.dirRelPath,
               renamed: result.renamed
@@ -524,7 +526,7 @@ export class WorkspaceRuntimeController {
       ): Promise<IpcResult<RenameWorkspaceEntryResult & { snapshot: WorkspaceSnapshot }>> =>
         wrapIpc(() => {
           assertTrustedIpcSender(event);
-          const root = this.requireActiveRoot();
+          const root = this.deps.getBoundPopoutRoot?.(event.sender.id) ?? this.requireActiveRoot();
           const res = renameWorkspaceEntry(root, payload.relPath, payload.newName);
           this.deps.onEntryRenamed?.({
             workspaceRoot: root,

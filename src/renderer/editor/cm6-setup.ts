@@ -68,9 +68,11 @@ export function createNovelEditorState(params: {
       bracketMatching(),
       highlightSelectionMatches(),
       createNovelEditorTheme(),
-      compartments.live.of(livePreviewExtension(params.livePreview)),
+      compartments.live.of([
+        livePreviewExtension(params.livePreview),
+        colorMarkExtension(params.livePreview)
+      ]),
       headingFoldExtension(),
-      colorMarkExtension(),
       compartments.indent.of(firstLineIndentExtension(params.firstLineIndent)),
       compartments.typewriter.of(typewriterExtension(params.typewriterMode)),
       compartments.plugins.of(params.pluginExtensions ?? []),
@@ -103,7 +105,10 @@ export function reconfigureNovelEditor(
 ): void {
   view.dispatch({
     effects: [
-      compartments.live.reconfigure(livePreviewExtension(params.livePreview)),
+      compartments.live.reconfigure([
+        livePreviewExtension(params.livePreview),
+        colorMarkExtension(params.livePreview)
+      ]),
       compartments.writerKeymap.reconfigure(writerKeymapExtension(params.livePreview)),
       compartments.indent.reconfigure(firstLineIndentExtension(params.firstLineIndent)),
       compartments.typewriter.reconfigure(typewriterExtension(params.typewriterMode)),
