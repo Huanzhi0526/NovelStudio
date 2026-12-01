@@ -3,8 +3,10 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- `v0.2.0` 已完成全部五个里程碑并正式发布。 [发布说明](docs/releases/v0.2.0.md) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.2.0)
-- **上版已发布基线**：`v0.1.0`（详见 [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md) 与试用反馈 [`docs/feedback/v0.1.0.md`](docs/feedback/v0.1.0.md)）。
+- **正在推进：`v0.3.0`（品牌焕新为「矢车菊 Centaurea」）立项规划已完成**，待按里程碑进入代码施工：
+  - 已完成 `v0.2.0` 试用反馈归档：[`docs/feedback/v0.2.0.md`](docs/feedback/v0.2.0.md)
+  - 已完成 `v0.3.0` 开发方案与架构决策落盘：[`docs/plans/v0.3.0.md`](docs/plans/v0.3.0.md) · [`docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md`](docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md)
+- **当前已发布基线**：`v0.2.0`（[发布说明](docs/releases/v0.2.0.md) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.2.0)）。
 - `v0.2.0` 本地许可证检查（688 个包）、类型检查、测试（28 套 / 122 项）、生产构建和 Linux 目录打包均通过。实测 `app.asar` 启动、Pi 双协议流式回复、SQLite FTS5 检索和 `electron-updater` 加载，确认包内无 `opencode` 二进制。
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性（不再依赖外部 OpenCode 二进制拉取）。
 
@@ -162,3 +164,10 @@
 - [x] Milestone 3：AI 扩写与创作助手双槽位彻底解耦 + 类 T3 Code 多协议外部 CLI 驱动与自定义 CLI 注册表 + 当前打开文档共创感知
 - [x] Milestone 4：外部本地知识库零侵入多文件夹挂载、自适应文档粒度索引、创作助手「知识库优先输出」三层机制与左侧「知识库」工作台入口
 - [x] Milestone 5 已完成四目标打包验证、GitHub Actions CI/Release 和 `v0.2.0` 正式发布。
+
+### v0.3.0（已立项规划，详见 [`docs/plans/v0.3.0.md`](docs/plans/v0.3.0.md) 与 [`docs/feedback/v0.2.0.md`](docs/feedback/v0.2.0.md)）
+- [ ] Milestone 1：品牌更名「矢车菊（Centaurea）」与新图标、6 套精选一体式主题色卡（默认矢车菊蓝）、默认开启自动保存、砍掉新建模板与 `.md` 后缀外露、左侧「书架手风琴卡片模式」
+- [ ] Milestone 2：编辑器插件化解耦边界、全程隐藏 `#`/`##` 与顶部 YAML、四档字号与按字号优先级点击折叠收纳、选中浮动操作栏（字数/6 色/字号/剪切复制/括号浮现 AI 扩写）与零 `.md` 污染伏笔标记
+- [ ] Milestone 3：修复 `Antigravity CLI (agy)` 扩写 `-p` 参数报错、渠道/模型/思考强度三控件独立拆分与防溢出、通用「API 连接管理」（实时拉取 `/v1/models` 取代十平台静态卡片）与创作助手气泡框
+- [ ] Milestone 4：全软件文案去 AI 味/去括号废话专项清扫、GPT + Neon (`xhigh`) 独立交叉审阅修复与自动化回归测试补齐
+- [ ] Milestone 5：全平台构建、更新清单校验与 `v0.3.0` 正式发版验收
