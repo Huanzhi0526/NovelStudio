@@ -21,11 +21,8 @@ export function SkillsManagerTab() {
     <div className="ns-settings-pane">
       <div className="ns-settings-toolbar">
         <div>
-          <h4>开放创作技能包（Skills 容器）</h4>
-          <p>
-            软件出厂保持中立开放。你可随时导入包含标准 <code>SKILL.md</code> 与{" "}
-            <code>references/*.md</code> 的技能文件夹或 <code>.zip</code> 压缩包。
-          </p>
+          <h4>创作技能包</h4>
+          <p>可随时导入自定义写作技巧与风格指令包，支持文件夹或 .zip 压缩包。</p>
         </div>
         <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
           <button
@@ -61,8 +58,7 @@ export function SkillsManagerTab() {
           <Puzzle size={22} style={{ color: "var(--text-muted)" }} />
           <div>暂未导入任何自定义技能包</div>
           <p>
-            点击上方「导入文件夹」或「导入 .zip」添加任意包含 <code>SKILL.md</code>{" "}
-            的技能目录，启用后会自动同步至当前作品会话的 <code>.agents/skills/</code> 并只读放行。
+            点击上方「导入文件夹」或「导入 .zip」添加写作技能包，启用后将自动供当前作品的创作助手使用。
           </p>
         </div>
       ) : (

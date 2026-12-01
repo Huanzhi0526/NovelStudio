@@ -173,7 +173,7 @@ export function SidebarFilesTree() {
     setPromptDialog({
       kind: "input",
       title: "新建作品",
-      placeholder: "输入作品名称（自动初始化正文/大纲/人物/设定）",
+      placeholder: "输入作品名称",
       defaultValue: "",
       confirmLabel: "创建作品",
       onSubmit: async (title) => {

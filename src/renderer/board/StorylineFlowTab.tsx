@@ -367,7 +367,7 @@ function StorylineFlowInner({
         </div>
 
         <div className="ns-flex-spacer" />
-        <span className="ns-board-hint">双击空白处建卡 · 从目录树拖入 .md 图标生成卡片</span>
+        <span className="ns-board-hint">双击空白处建卡 · 从目录树拖入文档即可生成卡片</span>
       </div>
 
       {showLanesPanel && (
@@ -428,9 +428,7 @@ function StorylineFlowInner({
           <div className="ns-flow-empty-overlay">
             <div className="ns-flow-empty-card">
               <h4>开始编排故事线</h4>
-              <p>
-                双击空白处新建卡片，或从左侧目录树拖拽 <code>.md</code> 文件到此生成绑定节点
-              </p>
+              <p>双击空白处新建卡片，或从左侧目录树拖入文档生成关联节点</p>
               <button
                 type="button"
                 className="ns-btn ns-btn-compact ns-btn-primary"

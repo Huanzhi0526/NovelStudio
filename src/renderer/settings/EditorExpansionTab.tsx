@@ -39,7 +39,7 @@ export function EditorExpansionTab() {
         <div className="ns-settings-form-head">
           <div>
             <h4>稿纸排版舒适度</h4>
-            <p>调整中央稿纸的字号、行距、字距与最佳行宽（即时生效）。</p>
+            <p>调整中央稿纸的字号、行距、字距与行宽。</p>
           </div>
         </div>
         <div className="ns-length-chips" role="radiogroup" aria-label="稿纸排版舒适度">
@@ -74,7 +74,7 @@ export function EditorExpansionTab() {
         </div>
 
         <div className="ns-field">
-          <span className="ns-field-label">扩写默认通道</span>
+          <span className="ns-field-label">扩写默认模型</span>
           <ChannelTargetControls slot="expansion" placement="down" />
         </div>
 
@@ -143,9 +143,9 @@ export function EditorExpansionTab() {
 
         <label className="ns-toggle-row">
           <div className="ns-toggle-text">
-            <span className="ns-toggle-title">快速扩写模式（Alt+E 直接流式生成）</span>
+            <span className="ns-toggle-title">快速扩写模式</span>
             <span className="ns-toggle-sub">
-              开启后按 Alt+E 跳过参数弹窗直接生成（仍可用 Alt+Shift+E 打开弹窗微调设定）。
+              开启后按 Alt+E 直接流式生成，仍可用 Alt+Shift+E 打开参数弹窗微调。
             </span>
           </div>
           <input
@@ -159,7 +159,7 @@ export function EditorExpansionTab() {
           <div className="ns-toggle-text">
             <span className="ns-toggle-title">自动关联召回人物与设定卡</span>
             <span className="ns-toggle-sub">
-              扩写时按双链、别名与场景词自动挑选相关设定卡注入上下文（严禁扫入其他正文）。
+              扩写时按双链、别名与场景词自动引入相关设定卡，不会混入其他章节正文。
             </span>
           </div>
           <input

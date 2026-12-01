@@ -148,7 +148,7 @@ export function CanvasNodeInspector({
 }: CanvasNodeInspectorProps) {
   return (
     <div className="ns-inspector-bar">
-      <div className="ns-color-dots" title="节点颜色 (JSON Canvas 1~6)">
+      <div className="ns-color-dots" title="节点颜色">
         <button
           type="button"
           className={`ns-color-dot is-clear ${!node.color ? "is-selected" : ""}`}
@@ -190,7 +190,7 @@ export function CanvasNodeInspector({
                 }
               }}
             >
-              <option value="">快速选择本书 .md…</option>
+              <option value="">选择本书文档…</option>
               {mdChoices.map((ch) => (
                 <option key={ch.bookRelPath} value={ch.bookRelPath}>
                   {ch.label}
@@ -225,7 +225,7 @@ export function CanvasNodeInspector({
       )}
 
       {node.type === "text" && (
-        <span className="ns-board-hint">双击文本卡可直接编辑 Markdown 内容</span>
+        <span className="ns-board-hint">双击文本卡可直接编辑内容</span>
       )}
 
       <div className="ns-flex-spacer" />

@@ -113,7 +113,7 @@ export function ReferenceShelfTab() {
       return;
     }
     setOverview(res.data);
-    setStatusMsg(`已移除知识库挂载「${mount.name}」（原文件夹未做任何改动）。`);
+    setStatusMsg(`已移除知识库「${mount.name}」，原文件夹未受影响。`);
   };
 
   const handleToggleDefault = async (mount: KbMountStatus, enabledByDefault: boolean) => {
@@ -158,11 +158,9 @@ export function ReferenceShelfTab() {
     <div className="ns-settings-pane">
       <div className="ns-settings-toolbar">
         <div>
-          <h4>本地知识库挂载管理（零侵入只读 · FTS5 繁简索引）</h4>
+          <h4>本地知识库管理</h4>
           <p>
-            挂载任意本地文件夹（兼容 Obsidian 笔记库 / 拆书目录，支持 <code>.md</code>、
-            <code>.txt</code>[UTF-8/GB18030]、<code>.epub</code>、<code>.docx</code>、
-            <code>.canvas</code>），索引独立缓存于应用数据目录，对原文件夹 100% 只读零写入。
+            挂载本地参考资料与笔记文件夹（支持文本、电子书、Word 与白板），仅建立本地检索索引，绝不改动原文件。
           </p>
         </div>
         <div style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
@@ -189,8 +187,8 @@ export function ReferenceShelfTab() {
       <div className="ns-kb-safety-note">
         <ShieldCheck size={13} />
         <span>
-          短篇方法论/卡片（≤24k字与 .canvas）自动全篇入库供 AI 完整读取；长篇原著（.epub 与长文）自动切块供分段精读。
-          {overview && ` 当前总计 ${overview.totalDocs} 份（技巧/卡片 ${overview.totalNotes} · 长篇 ${overview.totalLongWorks}）。`}
+          短篇技巧与卡片自动整篇可读，长篇参考书自动分段检索。
+          {overview && ` 当前共 ${overview.totalDocs} 份（技巧/卡片 ${overview.totalNotes} · 长篇 ${overview.totalLongWorks}）。`}
         </span>
       </div>
 

@@ -102,8 +102,8 @@ export function MessageTimeline({
             </div>
             <h4>《{runtime.bookTitle}》创作助手</h4>
             <p>
-              已绑定单书受控沙盒（<code>正文/</code> 严格只读，设定与大纲可自动修改并支持逆序撤回）。输入{" "}
-              <code>/</code> 调用快捷指令，或输入 <code>@</code> 引用本书文档。
+              可阅读全书并协助整理大纲、人物与设定，不会直接修改正文。输入 <code>/</code> 调用快捷指令，输入{" "}
+              <code>@</code> 引用本书文档。
             </p>
             <div className="ns-asst-starter-list">
               {STARTER_PROMPTS.map((p) => (

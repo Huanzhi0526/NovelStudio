@@ -70,7 +70,7 @@ export function BasicMarkdownPane({ relPath }: BasicMarkdownPaneProps) {
               <span>正文保护区</span>
             </span>
           )}
-          {isCanvas && <span className="ns-zone-badge">JSON Canvas 源码</span>}
+          {isCanvas && <span className="ns-zone-badge">白板源码</span>}
         </div>
 
         <div className="ns-editor-subbar-right">

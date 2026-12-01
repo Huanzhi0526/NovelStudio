@@ -141,7 +141,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       id: "act:sync-kb",
       kind: "action",
       title: "同步本地知识库",
-      subtitle: "增量扫描已挂载外部知识库文件夹并更新 FTS5 索引",
+      subtitle: "增量扫描已挂载本地知识库并更新检索索引",
       icon: RefreshCw,
       run: async () => {
         if (!window.novelApi) return;
@@ -174,13 +174,13 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       id: "act:copy-pure-manuscript",
       kind: "action",
       title: "一键复制本章纯净正文",
-      subtitle: "剥离 Markdown 标记、双链括号与未采纳扩写提示后写入剪贴板",
+      subtitle: "清理排版标记、颜色标注、双链与未采纳提示后写入剪贴板",
       shortcut: formatShortcut("Mod+Shift+C"),
       icon: ClipboardCopy,
       run: async () => {
         const handlers = deps.getEditorHandlers();
         if (!handlers) {
-          deps.flashStatus("请先打开一篇 Markdown 正文或设定文档");
+          deps.flashStatus("请先打开一篇正文或设定文档");
           return;
         }
         await handlers.copyPureManuscript();
@@ -196,7 +196,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       run: () => {
         const handlers = deps.getEditorHandlers();
         if (!handlers) {
-          deps.flashStatus("请先打开一篇 Markdown 文档");
+          deps.flashStatus("请先打开一篇文档");
           return;
         }
         handlers.jumpToNextExpansion();
@@ -226,8 +226,8 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
     {
       id: "act:toggle-live-preview",
       kind: "action",
-      title: "切换实时预览 / 源码",
-      subtitle: "切换 CodeMirror 6 Live Preview 语法隐藏与纯源码编辑",
+      title: "切换排版预览 / 源码",
+      subtitle: "在无源码感写作视图与纯文本源码间切换",
       icon: Eye,
       run: () => deps.toggleLivePreview()
     },
@@ -235,7 +235,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       id: "act:toggle-indent",
       kind: "action",
       title: "切换段首空两格",
-      subtitle: "视觉级中文段首缩进（不改动底层 .md 文件内容）",
+      subtitle: "切换中文段落首行空两格显示",
       icon: Pilcrow,
       run: () => deps.toggleFirstLineIndent(activeBook?.id, activeBook?.bookRoot)
     },
@@ -283,8 +283,8 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
     {
       id: "act:open-settings",
       kind: "action",
-      title: "打开模型、Harness 与设置中心",
-      subtitle: "配置十大平台 API Key、本机 CLI、Skills 技能包与扩写规则",
+      title: "打开创作设置中心",
+      subtitle: "管理 API 接口、本机 AI 工具、技能包与写作偏好",
       icon: Settings,
       run: () => deps.openSettingsModal("providers")
     },
@@ -292,7 +292,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       id: "act:open-reference-shelf",
       kind: "action",
       title: "管理本地知识库与参考书架",
-      subtitle: "挂载多文件夹知识库、导入参考书或挂载 reference-v2.sqlite",
+      subtitle: "挂载本地参考资料文件夹或导入参考书",
       icon: Library,
       run: () => deps.openSettingsModal("reference")
     },
@@ -300,7 +300,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       id: "act:check-updates",
       kind: "action",
       title: "检查软件更新与关于信息",
-      subtitle: "检查 GitHub Releases 新版本并在软件内下载安装",
+      subtitle: "检查新版本并在软件内下载安装",
       icon: Download,
       run: () => deps.openSettingsModal("about")
     },
@@ -309,8 +309,8 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
           {
             id: "act:export-book",
             kind: "action" as const,
-            title: "导出整书 / 分卷（TXT / EPUB3 / DOCX）",
-            subtitle: "按 .novel-studio/order.json 真实排章顺序导出纯净正文",
+            title: "导出整书 / 分卷（TXT / EPUB / DOCX）",
+            subtitle: "按目录树章节顺序导出纯净书稿",
             icon: Download,
             run: () => deps.setExportModalOpen(true)
           }

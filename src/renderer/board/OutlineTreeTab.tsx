@@ -395,15 +395,15 @@ export function OutlineTreeTab({
         <div className="ns-flex-spacer" />
         <span className="ns-board-hint">
           {mode === "auto_from_files"
-            ? "按 .novel-studio/order.json 顺序展示，点击任意条目直达文档"
-            : "支持多级卷纲节点与绑定 .md 跳转"}
+            ? "按目录顺序展示，点击任意条目直达文档"
+            : "支持多级卷纲节点并关联文档跳转"}
         </span>
       </div>
 
       <div className="ns-outline-scroll">
         {mode === "auto_from_files" ? (
           autoOutline.length === 0 ? (
-            <div className="ns-board-empty">当前作品的 大纲/ 与 正文/ 目录暂无 Markdown 文件</div>
+            <div className="ns-board-empty">当前作品的大纲与正文目录暂无文档</div>
           ) : (
             renderAutoTree(null, 0)
           )
@@ -444,7 +444,7 @@ export function OutlineTreeTab({
           </div>
 
           <div className="ns-inspector-field is-wide">
-            <label>绑定 .md</label>
+            <label>关联文档</label>
             <select
               className="ns-select-compact"
               value={editingNode.linkedRelPath ?? ""}

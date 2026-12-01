@@ -12,6 +12,7 @@ import {
   X
 } from "lucide-react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
+import { stripDocExtension } from "../../shared/doc-templates";
 import type { AssistantActiveDocument, AssistantRuntimeState } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
@@ -30,7 +31,7 @@ const SLASH_COMMANDS: readonly SlashCommandDef[] = [
   { cmd: "/compact", desc: "压缩当前会话并写入创作日志" },
   { cmd: "/clear", desc: "归档日志并开启新对话" },
   { cmd: "/status", desc: "查看当前通道、模型与本书状态" },
-  { cmd: "/memory", desc: "查看或更新 AGENTS.md 记忆" },
+  { cmd: "/memory", desc: "查看或更新本书记忆" },
   { cmd: "/log", desc: "查看最近 5 条创作日志" },
   { cmd: "/init", desc: "检查并初始化本书记忆文件" }
 ];
@@ -91,8 +92,8 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const bookFiles = useMemo(() => {
     const idx = activeBookId ? bookIndexById[activeBookId] : undefined;
     const base = [
-      { relPath: AGENTS_FILENAME, title: "AGENTS.md (长期记忆)" },
-      { relPath: CREATION_LOG_FILENAME, title: "创作日志.md" }
+      { relPath: AGENTS_FILENAME, title: "本书记忆" },
+      { relPath: CREATION_LOG_FILENAME, title: "创作日志" }
     ];
     if (!idx) return base;
     const mapped = idx.notes
@@ -353,13 +354,13 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
             onClick={() => setIncludeActiveDoc((v) => !v)}
             title={
               includeActiveDoc
-                ? "发送时将附带当前打开文档的实时缓冲区视口上下文（点击关闭）"
-                : "已暂停附带当前打开文档上下文（点击开启）"
+                ? "发送时将附带当前正在编辑的章节内容（点击关闭）"
+                : "已暂停附带当前文档内容（点击开启）"
             }
           >
             {includeActiveDoc ? <Eye size={11} /> : <EyeOff size={11} />}
             <span className="ns-ellipsis">
-              当前打开：{activeRelPath}
+              当前打开：{stripDocExtension(activeRelPath)}
               {activeDocBuffer?.dirty ? " · 未保存" : ""}
             </span>
           </button>

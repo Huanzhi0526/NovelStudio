@@ -67,7 +67,7 @@ export function DraftRecoveryModal() {
           >
             <RotateCcw size={13} />
             <span>
-              {busy === "restore" ? "正在恢复…" : "一键恢复至编辑器（待审阅保存）"}
+              {busy === "restore" ? "正在恢复…" : "恢复全部草稿"}
             </span>
           </button>
         </div>

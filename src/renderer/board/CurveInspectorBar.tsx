@@ -195,7 +195,7 @@ export function CurvePointInspector({
       </div>
 
       <div className="ns-inspector-field is-wide">
-        <label>绑定 .md</label>
+        <label>关联文档</label>
         <select
           className="ns-select-compact"
           value={point.linkedRelPath ?? ""}

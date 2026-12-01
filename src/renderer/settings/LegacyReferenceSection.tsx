@@ -55,7 +55,7 @@ export function LegacyReferenceSection() {
     }
     setOverview(res.data.overview);
     if (!res.data.canceled && res.data.imported.length > 0) {
-      setStatusMsg(`已导入 ${res.data.imported.length} 本参考书并完成 FTS5 分词索引。`);
+      setStatusMsg(`已导入 ${res.data.imported.length} 本参考书。`);
     }
   };
 
@@ -115,7 +115,7 @@ export function LegacyReferenceSection() {
     }
     setOverview(res.data.overview);
     if (!res.data.canceled) {
-      setStatusMsg("已挂载外部只读参考库（reference-v2.sqlite）。");
+      setStatusMsg("已挂载外部参考数据库。");
     }
   };
 
@@ -167,13 +167,13 @@ export function LegacyReferenceSection() {
   return (
     <details className="ns-kb-legacy-details">
       <summary className="ns-kb-legacy-summary">
-        <span>兼容模式：单本参考书导入 &amp; 外部 reference-v2.sqlite（{works.length} 部）</span>
+        <span>单本参考书与旧版参考库（{works.length} 部）</span>
       </summary>
 
       <div className="ns-kb-legacy-body">
         <div className="ns-ref-section-head">
           <span className="ns-muted-text">
-            支持导入单本 .txt / .epub / .md 参考小说或挂载只读 reference-v2.sqlite
+            支持导入单本参考小说（TXT / EPUB / 文档）或挂载旧版参考数据库
           </span>
           <button
             type="button"
@@ -205,7 +205,7 @@ export function LegacyReferenceSection() {
         <div className="ns-ref-section">
           <div className="ns-ref-section-head">
             <span>
-              <Database size={13} /> 外部只读参考库（reference-v2.sqlite）
+              <Database size={13} /> 外部参考数据库
             </span>
             <div style={{ display: "inline-flex", gap: 6 }}>
               <button
@@ -213,7 +213,7 @@ export function LegacyReferenceSection() {
                 className="ns-btn ns-btn-compact"
                 onClick={() => void handlePickExternalDb()}
               >
-                <span>{overview?.externalDbPath ? "更换库文件" : "选择挂载 SQLite"}</span>
+                <span>{overview?.externalDbPath ? "更换数据库" : "选择数据库文件"}</span>
               </button>
               {overview?.externalDbPath && (
                 <button
@@ -236,7 +236,7 @@ export function LegacyReferenceSection() {
                 </span>
               </>
             ) : (
-              <span className="ns-muted-text">未挂载外部 SQLite 参考库（可选）</span>
+              <span className="ns-muted-text">未挂载外部参考数据库</span>
             )}
             {overview?.externalDbError && (
               <div className="ns-ref-banner is-error">{overview.externalDbError}</div>

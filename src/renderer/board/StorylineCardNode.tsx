@@ -116,7 +116,7 @@ export function StorylineCardNode({ data, selected }: NodeProps<StorylineFlowNod
                 }}
               >
                 <option value="" disabled>
-                  选择现有 .md 文件重新绑定…
+                  选择现有文档重新关联…
                 </option>
                 {(data.mdChoices ?? []).map((ch) => (
                   <option key={ch.bookRelPath} value={ch.bookRelPath}>

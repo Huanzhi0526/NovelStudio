@@ -602,12 +602,12 @@ console.log(JSON.stringify({ type: "content_block_delta", delta: { type: "text_d
     const codexBadge = getChannelSafetyBadge({ kind: "external-cli", cliInstanceId: "codex" }, "headless-cli");
     const headlessBadge = getChannelSafetyBadge({ kind: "external-cli", cliInstanceId: "codebuddy" }, "headless-cli");
     expect(strictBadge.tier).toBe("sandbox-strict");
-    expect(strictBadge.badgeLabel).toContain("正文/ 绝对只读");
+    expect(strictBadge.badgeLabel).toContain("正文只读");
     expect(extBadge.tier).toBe("external-cli");
-    expect(extBadge.badgeLabel).toContain("外部 CLI 协同模式");
-    expect(codexBadge.detail).toContain("只读沙盒");
+    expect(extBadge.badgeLabel).toContain("外部工具协同");
+    expect(codexBadge.detail).toContain("正文只读保护");
     expect(headlessBadge.tier).toBe("external-cli");
-    expect(headlessBadge.badgeLabel).toContain("未挂载受控 MCP");
+    expect(headlessBadge.badgeLabel).toContain("自定义命令行工具");
 
     // Verify AssistantService reports accurate activeModel (no deepseek-chat leakage)
     const dir = makeTempDir("ns-m3-asst-state-");

@@ -168,7 +168,7 @@ export function TopHeaderBar() {
             type="button"
             className="ns-btn ns-btn-compact"
             onClick={() => setExportModalOpen(true)}
-            title="顺序感知多格式导出（TXT / EPUB3 / DOCX）"
+            title="导出整书或分卷（TXT / EPUB / DOCX）"
           >
             <Download size={13} />
             <span className="ns-btn-label">导出</span>
@@ -179,7 +179,7 @@ export function TopHeaderBar() {
           type="button"
           className="ns-btn ns-btn-compact"
           onClick={() => void openSettingsModal("reference")}
-          title="打开本地参考书架（FTS5 + 外部只读挂载）"
+          title="管理本地知识库与参考书架"
         >
           <Library size={13} />
           <span className="ns-btn-label">参考书架</span>

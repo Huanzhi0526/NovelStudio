@@ -311,7 +311,7 @@ function CanvasBoardInner({ relPath, standaloneBuffer }: CanvasBoardPaneProps) {
             onClick={() => setViewMode((m) => (m === "board" ? "source" : "board"))}
           >
             <Code2 size={12} />
-            <span>{viewMode === "board" ? "JSON 源码" : "可视化白板"}</span>
+            <span>{viewMode === "board" ? "源码模式" : "可视化白板"}</span>
           </button>
 
           <button
@@ -348,11 +348,11 @@ function CanvasBoardInner({ relPath, standaloneBuffer }: CanvasBoardPaneProps) {
         <div className="ns-editor-empty is-error" style={{ flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <AlertCircle size={18} />
-            <span>{parsed && !parsed.ok ? parsed.error : "JSON Canvas 格式异常"}</span>
+            <span>{parsed && !parsed.ok ? parsed.error : "白板数据格式异常"}</span>
           </div>
           <button type="button" className="ns-btn ns-btn-primary" onClick={() => setViewMode("source")}>
             <Code2 size={13} />
-            <span>切换到 JSON 源码修复</span>
+            <span>切换到源码模式修复</span>
           </button>
         </div>
       ) : (

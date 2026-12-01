@@ -231,7 +231,7 @@ export function HarnessSettingsTab() {
                     <button
                       type="button"
                       className="ns-icon-btn"
-                      title="编辑自定义 CLI"
+                      title="编辑自定义工具"
                       onClick={() => {
                         setEditingCli(cli.customConfig!);
                         setEditorOpen(true);
@@ -242,7 +242,7 @@ export function HarnessSettingsTab() {
                     <button
                       type="button"
                       className="ns-icon-btn"
-                      title="删除自定义 CLI"
+                      title="删除自定义工具"
                       onClick={() => void deleteCustomCli(cli.id)}
                     >
                       <Trash2 size={12} />
@@ -259,10 +259,10 @@ export function HarnessSettingsTab() {
         <label className="ns-toggle-row">
           <div className="ns-toggle-text">
             <span className="ns-toggle-title">
-              <Globe size={13} /> 允许助手受控联网搜索（web_search）
+              <Globe size={13} /> 允许助手联网搜索资料
             </span>
             <span className="ns-toggle-sub">
-              开启后，AI 可调用受控 web_search 工具检索公开百科与现实资料（仅发送概括搜索词，绝不发送书稿原文）。
+              开启后，助手可检索公开百科与现实资料，仅发送关键词，不会上传书稿原文。
             </span>
           </div>
           <input

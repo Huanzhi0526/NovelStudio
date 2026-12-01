@@ -12,15 +12,15 @@ import { toWorkspaceRelPath } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 const FORMAT_OPTIONS: ReadonlyArray<{ id: BookExportFormat; label: string; desc: string }> = [
-  { id: "txt", label: "TXT 纯文本", desc: "UTF-8 通用纯文本，自动清洗 Markdown 与未采纳提示" },
-  { id: "epub", label: "EPUB 3 电子书", desc: "合规 EPUB 3.0 容器，含目录导航与中文首行缩进排版" },
-  { id: "docx", label: "DOCX Word 文档", desc: "规范 Word 标题层级与首行缩进段落，方便投稿与审校" }
+  { id: "txt", label: "TXT 纯文本", desc: "通用纯文本，自动清理排版标记与未采纳提示" },
+  { id: "epub", label: "EPUB 电子书", desc: "标准电子书格式，含目录导航与中文首行缩进" },
+  { id: "docx", label: "DOCX Word 文档", desc: "规范 Word 标题层级与首行缩进，方便投稿与审校" }
 ];
 
 const TITLE_MODE_OPTIONS: ReadonlyArray<{ id: BookExportTitleMode; label: string }> = [
-  { id: "smart_dedupe", label: "智能合并去重（推荐 · 优先正文首行 # 标题并去重）" },
-  { id: "filename_strip_h1", label: "使用文件名作章名（剥离正文首行 # 标题）" },
-  { id: "body_only", label: "仅保留正文原有标题（不额外插外层章名）" }
+  { id: "smart_dedupe", label: "智能合并去重（推荐 · 自动识别章节标题）" },
+  { id: "filename_strip_h1", label: "使用章节名作为标题" },
+  { id: "body_only", label: "仅保留正文原有标题" }
 ];
 
 export function ExportBookModal() {
@@ -266,7 +266,7 @@ export function ExportBookModal() {
   const handleJumpToReorder = () => {
     setExportModalOpen(false);
     setSidebarTab("files");
-    flashStatus("请在左侧目录树中拖拽章节调整顺序（自动写入 .novel-studio/order.json）");
+    flashStatus("请在左侧目录树中拖拽章节调整顺序");
   };
 
   return (
@@ -274,7 +274,7 @@ export function ExportBookModal() {
       open={open}
       onClose={() => setExportModalOpen(false)}
       title="导出作品"
-      subtitle="遵循 .novel-studio/order.json 排章顺序，自动清洗扩写提示与双链"
+      subtitle="按目录树顺序导出纯净书稿，自动清理颜色标记、扩写提示与双链"
       icon={<Download size={16} style={{ color: "var(--accent-primary)" }} />}
       size="lg"
       bodyClassName="ns-export-body"
@@ -382,7 +382,7 @@ export function ExportBookModal() {
                 {loadingVols ? (
                   <span className="ns-muted-text">读取分卷列表中…</span>
                 ) : volumes.length === 0 ? (
-                  <span className="ns-muted-text">正文/ 目录下暂未发现可勾选分卷</span>
+                  <span className="ns-muted-text">暂未发现可勾选分卷</span>
                 ) : (
                   volumes.map((v) => (
                     <label key={v.relPath} className="ns-export-vol-item">

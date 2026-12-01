@@ -115,22 +115,21 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
     <div className="ns-settings-form-card" style={{ marginTop: 10 }}>
       <div className="ns-settings-form-head">
         <div>
-          <h4>{initial ? `编辑自定义 CLI：${initial.name}` : "添加自定义外部 CLI"}</h4>
+          <h4>{initial ? `编辑自定义工具：${initial.name}` : "添加自定义 AI 工具"}</h4>
           <p>
-            支持标准 ACP stdio 协议或非交互流式模板（headless-cli，参数支持 {"{{prompt}}"} /{" "}
-            {"{{model}}"} 占位符，安全起见绝不经过 shell）。
+            支持交互式工具或单次命令行模板，参数可使用 {"{{prompt}}"} 与 {"{{model}}"} 占位符。
           </p>
         </div>
       </div>
 
       <div className="ns-field-row-2">
         <label className="ns-field">
-          <span className="ns-field-label">唯一 ID（小写字母/数字/-/_）</span>
+          <span className="ns-field-label">标识 ID</span>
           <input
             type="text"
             className="ns-input"
             disabled={Boolean(initial)}
-            placeholder="例如：codebuddy 或 kiro"
+            placeholder="小写字母/数字/-/_，如 codebuddy"
             value={id}
             onChange={(e) => setId(e.target.value)}
           />
@@ -141,7 +140,7 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
           <input
             type="text"
             className="ns-input"
-            placeholder="例如：CodeBuddy CLI"
+            placeholder="例如：CodeBuddy"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -150,7 +149,7 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
 
       <div className="ns-field-row-2">
         <label className="ns-field">
-          <span className="ns-field-label">可执行命令名或绝对路径</span>
+          <span className="ns-field-label">可执行命令或路径</span>
           <input
             type="text"
             className="ns-input"
@@ -161,21 +160,21 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
         </label>
 
         <label className="ns-field">
-          <span className="ns-field-label">接入协议</span>
+          <span className="ns-field-label">连接方式</span>
           <select
             className="ns-input"
             value={protocol}
             onChange={(e) => setProtocol(e.target.value as CliProtocol)}
           >
-            <option value="acp-stdio">ACP stdio（推荐，支持双向工具与模型探测）</option>
-            <option value="headless-cli">非交互命令行模板（headless-cli）</option>
+            <option value="acp-stdio">标准交互模式（推荐）</option>
+            <option value="headless-cli">单次命令行模板</option>
           </select>
         </label>
       </div>
 
       <div className="ns-field-row-2">
         <label className="ns-field">
-          <span className="ns-field-label">对话启动参数（空格分隔）</span>
+          <span className="ns-field-label">对话参数（空格分隔）</span>
           <input
             type="text"
             className="ns-input"
@@ -190,11 +189,11 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
         </label>
 
         <label className="ns-field">
-          <span className="ns-field-label">扩写专用参数（可选，留空沿用上方参数）</span>
+          <span className="ns-field-label">扩写参数（选填）</span>
           <input
             type="text"
             className="ns-input"
-            placeholder="例如：-p {{prompt}} --model {{model}}"
+            placeholder="留空则沿用上方参数"
             value={expArgsText}
             onChange={(e) => setExpArgsText(e.target.value)}
           />
@@ -203,7 +202,7 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
 
       <div className="ns-field-row-2">
         <label className="ns-field">
-          <span className="ns-field-label">自定义模型列表（逗号分隔）</span>
+          <span className="ns-field-label">可用模型列表（逗号分隔）</span>
           <input
             type="text"
             className="ns-input"
@@ -214,11 +213,11 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
         </label>
 
         <label className="ns-field">
-          <span className="ns-field-label">默认模型 ID（可选）</span>
+          <span className="ns-field-label">默认模型（选填）</span>
           <input
             type="text"
             className="ns-input"
-            placeholder="留空则使用 CLI 默认"
+            placeholder="留空则使用工具默认模型"
             value={defaultModel}
             onChange={(e) => setDefaultModel(e.target.value)}
           />
@@ -227,7 +226,7 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
 
       <div className="ns-field-row-2">
         <label className="ns-field">
-          <span className="ns-field-label">附加环境变量（可选，每行 KEY=VALUE）</span>
+          <span className="ns-field-label">环境变量（选填，每行 KEY=VALUE）</span>
           <textarea
             className="ns-exp-textarea"
             rows={2}
@@ -238,11 +237,11 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
         </label>
 
         <label className="ns-field">
-          <span className="ns-field-label">备注说明（可选）</span>
+          <span className="ns-field-label">备注（选填）</span>
           <input
             type="text"
             className="ns-input"
-            placeholder="简短描述该 CLI 用途"
+            placeholder="简短描述该工具用途"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
@@ -259,7 +258,7 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
           disabled={saving || !id.trim() || !name.trim() || !command.trim()}
           onClick={() => void handleSubmit()}
         >
-          保存自定义 CLI
+          保存工具
         </button>
       </div>
     </div>

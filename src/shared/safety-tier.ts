@@ -71,35 +71,35 @@ export function getChannelSafetyBadge(
     if (cliId === "codex" || cliId === "claude") {
       return {
         tier: "external-cli",
-        badgeLabel: "外部 CLI 协同模式（受控 MCP 已挂载 · 请留意外部工具自身权限）",
-        summary: "外部 CLI 协同模式（受控 MCP 已挂载 · 请留意外部工具自身权限）",
+        badgeLabel: "外部工具协同 · 请留意权限",
+        summary: "外部工具协同 · 请留意权限",
         detail:
-          "已挂载本地受控 MCP（VaultBookAdapter 硬性禁止写入 正文/）并启用该 CLI 的只读沙盒/禁用原生写盘参数；外部 CLI 自身能力受其本机版本与配置影响，请留意权限边界。"
+          "已为该工具启用正文只读保护；外部工具的能力受本机版本与配置影响，审批操作时请留意权限范围。"
       };
     }
     if (effectiveProtocol === "headless-cli") {
       return {
         tier: "external-cli",
-        badgeLabel: "外部非交互 CLI（未挂载受控 MCP · 请留意外部工具自身权限）",
-        summary: "外部非交互 CLI（未挂载受控 MCP · 请留意外部工具自身权限）",
+        badgeLabel: "自定义命令行工具 · 请留意权限",
+        summary: "自定义命令行工具 · 请留意权限",
         detail:
-          "当前为自定义非交互命令行模板（headless-cli），未挂载受控 MCP 与 ACP 权限回调；命令由本机 CLI 独立执行，请确保该 CLI 配置安全且不误改 正文/。"
+          "当前使用自定义命令行工具独立运行，请确保该工具配置安全且不会误修正文。"
       };
     }
     return {
       tier: "external-cli",
-      badgeLabel: "外部 CLI 协同模式（受控 MCP 已挂载 · 请留意外部工具自身权限）",
-      summary: "外部 CLI 协同模式（受控 MCP 已挂载 · 请留意外部工具自身权限）",
+      badgeLabel: "外部工具协同 · 请留意权限",
+      summary: "外部工具协同 · 请留意权限",
       detail:
-        "已挂载本地受控 MCP（VaultBookAdapter 硬性禁止写入 正文/），并在 ACP 权限回调中自动拦截针对 正文/ 的写/改/删与命令请求；外部 CLI 自身可能仍具备工作区文件或终端能力，审批权限时请仔细确认。"
+        "已开启正文保护，自动拦截对正文目录的改动；外部工具仍可能请求其他操作权限，确认前请核对。"
     };
   }
 
   return {
     tier: "sandbox-strict",
-    badgeLabel: "内置受控沙盒 · 正文/ 绝对只读",
-    summary: "内置受控沙盒 · 正文/ 绝对只读",
+    badgeLabel: "内置安全模式 · 正文只读",
+    summary: "内置安全模式 · 正文只读",
     detail:
-      "主进程内置 Pi 创作引擎仅暴露受控沙盒工具，无终端与任意写盘能力，VaultBookAdapter 对 正文/ 执行硬性只读拦截。"
+      "内置创作引擎仅可辅助阅读正文与编辑大纲设定，不会直接改动正文章节。"
   };
 }

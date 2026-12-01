@@ -477,7 +477,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         return;
       }
       set({ errorMessage: null, snapshot: res.data });
-      get().flashStatus("章节排序已保存至 .novel-studio/order.json");
+      get().flashStatus("章节排序已保存");
     },
 
     normalizeChapters: async (bookRoot: string, dirRelPath: string): Promise<void> => {
