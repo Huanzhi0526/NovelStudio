@@ -20,7 +20,9 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             arch: x64
-            builder_cmd: npx electron-builder --linux --x64 --publish never
+            builder_cmd: >-
+              npx electron-builder --linux --x64 --publish never
+              -c.linux.artifactName='Novel-Studio-${version}-linux-x64.${ext}'
             update_manifest: release/latest-linux.yml
             artifact_paths: |
               release/*.AppImage
