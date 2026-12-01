@@ -1,5 +1,5 @@
 appId: com.novelstudio.app
-productName: Novel Studio
+productName: 矢车菊
 asar: true
 
 publish:
@@ -33,10 +33,10 @@ linux:
   maintainer: "Novel Studio Contributors <noreply@github.com>"
   desktop:
     entry:
-      Name: "Novel Studio"
+      Name: "矢车菊"
       Comment: "Local-first Markdown novel creation desktop studio"
       Categories: "Office;TextEditor;"
-  artifactName: "Novel-Studio-${version}-linux-${arch}.${ext}"
+  artifactName: "Centaurea-${version}-linux-${arch}.${ext}"
 
 win:
   target:
@@ -45,7 +45,7 @@ win:
         - x64
   icon: build/icon.png
   verifyUpdateCodeSignature: false
-  artifactName: "Novel-Studio-${version}-win-${arch}.${ext}"
+  artifactName: "Centaurea-${version}-win-${arch}.${ext}"
 
 nsis:
   oneClick: false
@@ -61,4 +61,4 @@ mac:
         - x64
   icon: build/icon.png
   category: public.app-category.productivity
-  artifactName: "Novel-Studio-${version}-mac-${arch}.${ext}"
+  artifactName: "Centaurea-${version}-mac-${arch}.${ext}"

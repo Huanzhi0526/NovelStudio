@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 import { realpathSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
+import { stripDocExtension } from "../../shared/doc-templates";
 import type {
   AppSettings,
   BookContextInfo,
@@ -558,7 +559,7 @@ export class WorkspaceRuntimeController {
           assertTrustedIpcSender(event);
           const root = this.requireActiveRoot();
           const file = readWorkspaceFile(root, payload.relPath);
-          const title = payload.title?.trim() || basename(file.relPath);
+          const title = payload.title?.trim() || stripDocExtension(basename(file.relPath));
           const windowId = this.deps.openPopoutWindow(root, file.relPath, title);
           return { windowId };
         })

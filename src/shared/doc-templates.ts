@@ -1,5 +1,4 @@
 import { MANUSCRIPT_DIR_NAME } from "./brand";
-import type { WorkspaceTemplateItem } from "./types";
 
 export type DocCreateCategory = "chapter" | "character" | "setting" | "outline" | "canvas";
 
@@ -27,7 +26,7 @@ export const DOC_CREATE_CATEGORIES: readonly DocCategorySpec[] = [
     folderName: "人物",
     extension: ".md",
     defaultBaseName: "新人物",
-    description: "归入 人物/ 目录，支持 aliases 与 relations 自动识别防吃书"
+    description: "归入 人物/ 目录，用于记录角色资料、别名与人物关系"
   },
   {
     id: "setting",
@@ -35,7 +34,7 @@ export const DOC_CREATE_CATEGORIES: readonly DocCategorySpec[] = [
     folderName: "设定",
     extension: ".md",
     defaultBaseName: "新设定",
-    description: "归入 设定/ 目录，供编辑器高亮与 AI 创作助手检索"
+    description: "归入 设定/ 目录，用于整理世界观规则与背景词条"
   },
   {
     id: "outline",
@@ -43,7 +42,7 @@ export const DOC_CREATE_CATEGORIES: readonly DocCategorySpec[] = [
     folderName: "大纲",
     extension: ".md",
     defaultBaseName: "新提纲",
-    description: "归入 大纲/ 目录，自动聚合进树状卷纲看板"
+    description: "归入 大纲/ 目录，自动汇总进故事看板卷纲视图"
   },
   {
     id: "canvas",
@@ -51,7 +50,7 @@ export const DOC_CREATE_CATEGORIES: readonly DocCategorySpec[] = [
     folderName: "白板",
     extension: ".canvas",
     defaultBaseName: "白板",
-    description: "归入 白板/ 目录，标准 JSON Canvas 1.0 可视化脑暴画布"
+    description: "归入 白板/ 目录，用于线索连线与故事脑暴画布"
   }
 ];
 
@@ -59,134 +58,27 @@ export function getDocCategorySpec(category: DocCreateCategory): DocCategorySpec
   return DOC_CREATE_CATEGORIES.find((c) => c.id === category) ?? DOC_CREATE_CATEGORIES[0];
 }
 
-export const BUILTIN_DOC_TEMPLATES: readonly WorkspaceTemplateItem[] = [
-  {
-    id: "builtin:blank-md",
-    name: "空白文档",
-    source: "builtin",
-    category: "all",
-    content: ""
-  },
-  {
-    id: "builtin:chapter-scaffold",
-    name: "章节写作骨架（含注释提示）",
-    source: "builtin",
-    category: "chapter",
-    content: [
-      "# 第一章 标题待定",
-      "",
-      "%%",
-      "本章目标：",
-      "出场人物：",
-      "核心冲突 / 钩子：",
-      "%%",
-      "",
-      ""
-    ].join("\n")
-  },
-  {
-    id: "builtin:character-card",
-    name: "人物卡骨架（YAML 别名与关系）",
-    source: "builtin",
-    category: "character",
-    content: [
-      "---",
-      "kind: character",
-      "aliases: []",
-      "relations: []",
-      "---",
-      "",
-      "# 人物姓名",
-      "",
-      "## 基本信息",
-      "- 身份 / 年龄：",
-      "- 外貌特征：",
-      "",
-      "## 性格与习惯",
-      "",
-      "## 核心诉求与秘密",
-      "",
-      "## 人物关系与弧光",
-      ""
-    ].join("\n")
-  },
-  {
-    id: "builtin:setting-card",
-    name: "世界设定卡骨架（YAML 别名）",
-    source: "builtin",
-    category: "setting",
-    content: [
-      "---",
-      "kind: setting",
-      "aliases: []",
-      "---",
-      "",
-      "# 设定名称",
-      "",
-      "## 核心概念",
-      "",
-      "## 规则与边界条件",
-      "",
-      "## 对剧情与人物的影响",
-      ""
-    ].join("\n")
-  },
-  {
-    id: "builtin:outline-volume",
-    name: "分卷提纲骨架",
-    source: "builtin",
-    category: "outline",
-    content: [
-      "---",
-      "kind: outline",
-      "---",
-      "",
-      "# 分卷 / 阶段提纲",
-      "",
-      "## 本卷主线目标",
-      "",
-      "## 关键转折节点",
-      "- 起因：",
-      "- 发展：",
-      "- 高潮：",
-      "- 收束与伏笔：",
-      ""
-    ].join("\n")
-  },
-  {
-    id: "builtin:canvas-blank",
-    name: "空白自由白板 (.canvas)",
-    source: "builtin",
-    category: "canvas",
-    content: '{\n  "nodes": [],\n  "edges": []\n}\n'
-  }
-];
+/**
+ * Strips trailing `.md` or `.canvas` extension (case-insensitive) for writer-facing display.
+ */
+export function stripDocExtension(name: string): string {
+  return name.replace(/\.(?:md|canvas)$/i, "");
+}
 
-export function getTemplatesForCategory(
-  category: DocCreateCategory,
-  customTemplates: readonly WorkspaceTemplateItem[]
-): WorkspaceTemplateItem[] {
-  if (category === "canvas") {
-    return BUILTIN_DOC_TEMPLATES.filter((t) => t.category === "canvas");
-  }
-  const builtins = BUILTIN_DOC_TEMPLATES.filter(
-    (t) => t.category === category || t.category === "all"
-  );
-  // Put category-specific default template first if available, followed by blank and custom templates
-  const specific = builtins.filter((t) => t.category === category);
-  const generic = builtins.filter((t) => t.category === "all");
-  return [...specific, ...generic, ...customTemplates];
+/**
+ * Returns blank initial file content for newly created documents.
+ */
+export function getDefaultDocContent(category: DocCreateCategory): string {
+  return category === "canvas" ? '{\n  "nodes": [],\n  "edges": []\n}\n' : "";
 }
 
 const INVALID_FILENAME_RE = /[<>:"/\\|?*\x00-\x1f]/;
 const WINDOWS_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
 
 /**
- * Suggests the next non-colliding filename for a target directory.
- * For chapters, respects existing numeric prefixes (`01 xxx.md` -> `02 新章节.md`
- * or `第01章 xxx.md` -> `第02章 新章节.md`) or increments (`新章节 2.md`).
+ * Suggests the next non-colliding document stem (without extension) for a target directory.
  */
-export function suggestNextDocName(
+export function suggestNextDocStem(
   category: DocCreateCategory,
   existingNames: readonly string[]
 ): string {
@@ -228,8 +120,8 @@ export function suggestNextDocName(
     if (maxZhNum > 0) {
       let next = maxZhNum + 1;
       while (next < 10000) {
-        const candidate = `第${String(next).padStart(zhPadWidth, "0")}章 ${spec.defaultBaseName}${ext}`;
-        if (!existingLower.has(candidate.toLowerCase())) return candidate;
+        const stem = `第${String(next).padStart(zhPadWidth, "0")}章 ${spec.defaultBaseName}`;
+        if (!existingLower.has(`${stem}${ext}`.toLowerCase())) return stem;
         next += 1;
       }
     }
@@ -237,24 +129,35 @@ export function suggestNextDocName(
     if (maxPrefixNum > 0) {
       let next = maxPrefixNum + 1;
       while (next < 10000) {
-        const candidate = `${String(next).padStart(prefixPadWidth, "0")} ${spec.defaultBaseName}${ext}`;
-        if (!existingLower.has(candidate.toLowerCase())) return candidate;
+        const stem = `${String(next).padStart(prefixPadWidth, "0")} ${spec.defaultBaseName}`;
+        if (!existingLower.has(`${stem}${ext}`.toLowerCase())) return stem;
         next += 1;
       }
     }
   }
 
-  const first = `${spec.defaultBaseName}${ext}`;
-  if (!existingLower.has(first.toLowerCase())) {
-    return first;
+  const firstStem = spec.defaultBaseName;
+  if (!existingLower.has(`${firstStem}${ext}`.toLowerCase())) {
+    return firstStem;
   }
   for (let idx = 2; idx < 10000; idx++) {
-    const candidate = `${spec.defaultBaseName} ${idx}${ext}`;
-    if (!existingLower.has(candidate.toLowerCase())) {
-      return candidate;
+    const stem = `${spec.defaultBaseName} ${idx}`;
+    if (!existingLower.has(`${stem}${ext}`.toLowerCase())) {
+      return stem;
     }
   }
-  return `${spec.defaultBaseName} ${Date.now()}${ext}`;
+  return `${spec.defaultBaseName} ${Date.now()}`;
+}
+
+/**
+ * Suggests the next non-colliding filename (including extension) for a target directory.
+ */
+export function suggestNextDocName(
+  category: DocCreateCategory,
+  existingNames: readonly string[]
+): string {
+  const spec = getDocCategorySpec(category);
+  return `${suggestNextDocStem(category, existingNames)}${spec.extension}`;
 }
 
 export function validateDocFilename(
@@ -264,19 +167,19 @@ export function validateDocFilename(
 ): { valid: boolean; finalName: string; error?: string } {
   const trimmed = rawName.trim();
   if (!trimmed) {
-    return { valid: false, finalName: "", error: "文件名不能为空" };
+    return { valid: false, finalName: "", error: "名称不能为空" };
   }
   if (trimmed === "." || trimmed === "..") {
-    return { valid: false, finalName: "", error: "文件名不能为 . 或 .." };
+    return { valid: false, finalName: "", error: "名称不能为 . 或 .." };
   }
   if (trimmed.startsWith(".")) {
-    return { valid: false, finalName: "", error: "文件名不能以点号开头（隐藏文件受限）" };
+    return { valid: false, finalName: "", error: "名称不能以点号开头" };
   }
   if (INVALID_FILENAME_RE.test(trimmed)) {
     return {
       valid: false,
       finalName: "",
-      error: "文件名包含非法字符（如 / \\ : * ? \" < > |）"
+      error: "名称包含非法字符（如 / \\ : * ? \" < > |）"
     };
   }
 
@@ -294,13 +197,13 @@ export function validateDocFilename(
 
   const stem = finalName.slice(0, -expectedExt.length).trim();
   if (!stem) {
-    return { valid: false, finalName, error: "请输入有效的文件名主体" };
+    return { valid: false, finalName, error: "请输入有效的名称" };
   }
   if (WINDOWS_RESERVED_NAME_RE.test(stem) || stem.endsWith(".")) {
     return {
       valid: false,
       finalName,
-      error: "文件名包含系统保留名或末尾点号，请更换其他名称"
+      error: "名称包含系统保留词或末尾点号，请更换其他名称"
     };
   }
 
@@ -309,7 +212,7 @@ export function validateDocFilename(
     return {
       valid: false,
       finalName,
-      error: `当前目录下已存在「${finalName}」，请更换名称`
+      error: `当前目录下已存在「${stripDocExtension(finalName)}」，请更换名称`
     };
   }
 

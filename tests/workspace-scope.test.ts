@@ -143,10 +143,12 @@ describe("workspace-scope", () => {
     }
   });
 
-  it("persists recent workspaces and theme preferences atomically", () => {
+  it("persists recent workspaces and theme preferences atomically with cornflower and autosave defaults", () => {
     const settingsPath = join(rootDir, "userData", "settings.json");
     const store = new AppSettingsStore({ settingsPath });
-    expect(store.load().theme).toBe("light");
+    const defaults = store.load();
+    expect(defaults.theme).toBe("cornflower");
+    expect(defaults.autoSaveEnabled).toBe(true);
 
     store.setTheme("sepia");
     store.recordRecentWorkspace({ path: "/tmp/vault-a", name: "Vault A", mode: "vault" });
@@ -155,6 +157,7 @@ describe("workspace-scope", () => {
 
     const loaded = store.load();
     expect(loaded.theme).toBe("sepia");
+    expect(loaded.autoSaveEnabled).toBe(true);
     expect(loaded.lastWorkspacePath).toBe("/tmp/vault-a");
     expect(loaded.recentWorkspaces.map((r) => r.path)).toEqual(["/tmp/vault-a", "/tmp/book-b"]);
   });

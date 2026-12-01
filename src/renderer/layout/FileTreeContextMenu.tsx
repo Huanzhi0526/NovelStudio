@@ -100,7 +100,7 @@ export function FileTreeContextMenu({
             }}
           >
             <FilePlus2 size={13} />
-            <span>新建文档 / 模板 (.md)</span>
+            <span>新建文档</span>
           </button>
 
           <button
@@ -116,7 +116,7 @@ export function FileTreeContextMenu({
             }}
           >
             <LayoutGrid size={13} />
-            <span>新建自由白板 (.canvas)</span>
+            <span>新建自由白板</span>
           </button>
         </>
       )}

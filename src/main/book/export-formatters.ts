@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { AlignmentType, Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
 import JSZip from "jszip";
+import { APP_NAME } from "../../shared/brand";
 
 export interface CollectedChapter {
   relPath: string;
@@ -257,7 +258,7 @@ export async function buildDocxExport(
 
   const doc = new Document({
     title: bookTitle,
-    creator: author || "Novel Studio",
+    creator: author || APP_NAME,
     sections: [{ children }]
   });
   return Packer.toBuffer(doc);

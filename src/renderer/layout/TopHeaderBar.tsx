@@ -8,7 +8,6 @@ import {
   Library,
   Maximize2,
   Minimize2,
-  Moon,
   Palette,
   PanelBottom,
   PanelLeft,
@@ -18,22 +17,15 @@ import {
   RotateCw,
   Settings,
   Share2,
-  Sparkles,
-  Sun
+  Sparkles
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
 import { formatShortcut } from "../../shared/shortcut-label";
-import type { ThemeMode } from "../../shared/types";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openEntityGraphTab } from "./dockview-bridge";
-
-const THEME_ITEMS: ReadonlyArray<{ id: ThemeMode; label: string; desc: string; icon: typeof Sun }> = [
-  { id: "light", label: "日间", desc: "温润纸墨", icon: Sun },
-  { id: "sepia", label: "护眼", desc: "护眼微黄", icon: Palette },
-  { id: "dark", label: "夜间", desc: "深夜墨韵", icon: Moon }
-];
+import { getThemeCardSpec, THEME_CATALOG } from "./theme-catalog";
 
 export function TopHeaderBar() {
   const theme = useWorkspaceStore((s) => s.theme);
@@ -83,8 +75,7 @@ export function TopHeaderBar() {
   }, [themeMenuOpen]);
 
   const books = snapshot?.books ?? [];
-  const activeThemeItem = THEME_ITEMS.find((t) => t.id === theme) ?? THEME_ITEMS[0];
-  const ActiveThemeIcon = activeThemeItem.icon;
+  const activeThemeItem = getThemeCardSpec(theme);
   const cmdShortcut = formatShortcut("Mod+P");
   const focusShortcutLabel = `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`;
 
@@ -200,17 +191,16 @@ export function TopHeaderBar() {
             className={`ns-icon-btn ${themeMenuOpen ? "is-active" : ""}`}
             aria-haspopup="menu"
             aria-expanded={themeMenuOpen}
-            aria-label={`切换主题（当前：${activeThemeItem.desc}）`}
-            title={`主题：${activeThemeItem.desc}（点击切换）`}
+            aria-label={`切换主题（当前：${activeThemeItem.label}）`}
+            title={`主题：${activeThemeItem.label}（点击切换）`}
             onClick={() => setThemeMenuOpen((v) => !v)}
           >
-            <ActiveThemeIcon size={15} />
+            <Palette size={15} />
           </button>
 
           {themeMenuOpen && (
             <div className="ns-theme-popover" role="menu" aria-label="选择界面主题">
-              {THEME_ITEMS.map((item) => {
-                const Icon = item.icon;
+              {THEME_CATALOG.map((item) => {
                 const active = theme === item.id;
                 return (
                   <button
@@ -224,8 +214,11 @@ export function TopHeaderBar() {
                       setThemeMenuOpen(false);
                     }}
                   >
-                    <Icon size={13} />
-                    <span>{item.desc}</span>
+                    <span className="ns-theme-swatch" data-theme-preview={item.id} aria-hidden="true">
+                      <span className="ns-theme-swatch-bg" />
+                      <span className="ns-theme-swatch-accent" />
+                    </span>
+                    <span className="ns-theme-option-label">{item.label}</span>
                     {active && <Check size={12} style={{ marginLeft: "auto" }} />}
                   </button>
                 );

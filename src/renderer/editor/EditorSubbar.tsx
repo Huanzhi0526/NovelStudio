@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sparkles
 } from "lucide-react";
+import { stripDocExtension } from "../../shared/doc-templates";
 import { formatShortcut } from "../../shared/shortcut-label";
 
 export interface EditorSubbarProps {
@@ -42,9 +43,11 @@ export interface EditorSubbarProps {
 
 function formatBreadcrumbPath(relPath: string): string {
   const parts = relPath.split("/").filter(Boolean);
-  if (parts.length <= 1) return relPath;
+  if (parts.length <= 1) return stripDocExtension(relPath);
   const tail = parts.slice(-2);
-  return tail.join(" › ");
+  return tail
+    .map((part, idx) => (idx === tail.length - 1 ? stripDocExtension(part) : part))
+    .join(" › ");
 }
 
 function formatSavedClock(iso?: string): string {
@@ -89,7 +92,7 @@ export function EditorSubbar({
     <div className="ns-editor-subbar">
       <div className="ns-editor-subbar-left">
         <BookText size={13} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
-        <span className="ns-editor-path" title={relPath}>
+        <span className="ns-editor-path" title={stripDocExtension(relPath)}>
           {breadcrumb}
         </span>
         {isManuscript && (

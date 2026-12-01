@@ -22,6 +22,7 @@ import {
 } from "./dockview-bridge";
 import { FileTreeContextMenu } from "./FileTreeContextMenu";
 import { FileTreeRow } from "./FileTreeRow";
+import { filterHiddenBookMemoryFiles } from "./tree-utils";
 
 interface ContextMenuState {
   x: number;
@@ -111,12 +112,41 @@ export function SidebarFilesTree() {
     return snapshot.books.find((b) => b.id === activeBookId) ?? snapshot.books[0];
   }, [snapshot, activeBookId]);
 
+  const visibleTree = useMemo(
+    () => (snapshot ? filterHiddenBookMemoryFiles(snapshot.tree, snapshot.mode) : []),
+    [snapshot]
+  );
+
+  useEffect(() => {
+    if (!snapshot || snapshot.mode !== "vault" || !activeBookId) return;
+    const rafId = requestAnimationFrame(() => {
+      const tree = treeRef.current;
+      if (!tree) return;
+      if (!tree.isOpen(activeBookId)) {
+        for (const rootChild of tree.root.children ?? []) {
+          if (rootChild.id !== activeBookId && rootChild.isOpen) {
+            rootChild.close();
+          }
+        }
+        tree.open(activeBookId);
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [snapshot?.mode, snapshot?.workspaceRoot, activeBookId]);
+
   useEffect(() => {
     if (!lastCreatedBookId || !snapshot) return;
     if (!snapshot.books.some((b) => b.id === lastCreatedBookId)) return;
     const rafId = requestAnimationFrame(() => {
       const tree = treeRef.current;
       if (tree) {
+        if (snapshot.mode === "vault") {
+          for (const rootChild of tree.root.children ?? []) {
+            if (rootChild.id !== lastCreatedBookId && rootChild.isOpen) {
+              rootChild.close();
+            }
+          }
+        }
         tree.open(lastCreatedBookId);
         tree.open(`${lastCreatedBookId}/${MANUSCRIPT_DIR_NAME}`);
       }
@@ -195,7 +225,7 @@ export function SidebarFilesTree() {
         <button
           type="button"
           className="ns-icon-btn"
-          title="新建章节 / 分类文档（含模板）"
+          title="新建章节 / 分类文档"
           disabled={snapshot.books.length === 0}
           onClick={() => openCreateDocModal({ category: "chapter" })}
         >
@@ -213,7 +243,7 @@ export function SidebarFilesTree() {
         <button
           type="button"
           className="ns-icon-btn"
-          title="新建自由白板 (.canvas)"
+          title="新建自由白板"
           disabled={snapshot.books.length === 0}
           onClick={() => openCreateDocModal({ category: "canvas" })}
         >
@@ -256,12 +286,14 @@ export function SidebarFilesTree() {
         )}
         <Tree<FileTreeNode>
           ref={treeRef}
-          data={snapshot.tree}
+          data={visibleTree}
           idAccessor="id"
           childrenAccessor="children"
           width={size.width}
           height={size.height}
-          rowHeight={28}
+          rowHeight={(node) =>
+            snapshot.mode === "vault" && node.level === 0 && node.data.kind === "folder" ? 38 : 28
+          }
           indent={16}
           openByDefault={snapshot.mode === "single-book"}
           disableMultiSelection
@@ -310,25 +342,36 @@ export function SidebarFilesTree() {
               syncRenamedWorkspaceTabs(id, nextRel);
             }
           }}
-          renderRow={({ node, innerRef, attrs, children }) => (
-            <div
-              ref={innerRef}
-              {...attrs}
-              className="ns-tree-row-outer"
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                node.select();
-                setCtxMenu({
-                  x: Math.min(e.clientX, window.innerWidth - 220),
-                  y: Math.min(e.clientY, window.innerHeight - 260),
-                  node: node.data
-                });
-              }}
-            >
-              {children}
-            </div>
-          )}
+          renderRow={({ node, innerRef, attrs, children }) => {
+            const isBookRoot =
+              snapshot.mode === "vault" && node.level === 0 && node.data.kind === "folder";
+            const isBookChild = snapshot.mode === "vault" && node.level > 0;
+            return (
+              <div
+                ref={innerRef}
+                {...attrs}
+                className={[
+                  "ns-tree-row-outer",
+                  isBookRoot ? "is-book-root" : "",
+                  isBookChild ? "is-book-child" : ""
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  node.select();
+                  setCtxMenu({
+                    x: Math.min(e.clientX, window.innerWidth - 220),
+                    y: Math.min(e.clientY, window.innerHeight - 260),
+                    node: node.data
+                  });
+                }}
+              >
+                {children}
+              </div>
+            );
+          }}
         >
           {FileTreeRow}
         </Tree>

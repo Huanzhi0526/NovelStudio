@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Sparkles
 } from "lucide-react";
-import { APP_NAME, APP_VERSION_FALLBACK } from "../../shared/brand";
+import { APP_EN_NAME, APP_NAME, APP_VERSION_FALLBACK } from "../../shared/brand";
 import { AssistantMarkdown } from "../assistant/AssistantMarkdown";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
@@ -92,10 +92,10 @@ export function AboutUpdateTab() {
         <div className="ns-settings-form-head">
           <div>
             <h4>
-              {APP_NAME} <span className="ns-badge is-accent">v{currentVersion}</span>
+              {APP_NAME} ({APP_EN_NAME}) <span className="ns-badge is-accent">v{currentVersion}</span>
             </h4>
             <p>
-              本地优先跨平台 Markdown 长篇小说创作桌面工作台 · MIT 开源许可
+              面向长篇小说作家的桌面写作工作台 · MIT 开源许可
             </p>
           </div>
           <span className={`ns-badge ${supportMode === "native" ? "is-success" : "is-muted"}`}>

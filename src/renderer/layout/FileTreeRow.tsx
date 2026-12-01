@@ -2,6 +2,7 @@ import type { DragEvent } from "react";
 import type { NodeRendererProps } from "react-arborist";
 import {
   BookMarked,
+  BookOpen,
   ChevronDown,
   ChevronRight,
   FileText,
@@ -11,11 +12,13 @@ import {
   LayoutGrid
 } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { stripDocExtension } from "../../shared/doc-templates";
 import type { FileTreeNode } from "../../shared/types";
 import { FILE_DND_MIME, type DraggedBookFilePayload } from "../board/board-utils";
 import { toBookRelPath } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
+import { resolveInlineRenameSubmitName } from "./tree-utils";
 
 export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileTreeNode>) {
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
@@ -24,10 +27,26 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
 
   const data = node.data;
   const isFolder = data.kind === "folder";
+  const isVault = snapshot?.mode === "vault";
+  const isBookRoot = isVault && node.level === 0 && isFolder;
+  const isBookChild = isVault && node.level > 0;
+  const isBookLastChild = isBookChild && (!node.next || node.next.level === 0);
   const isCanvas = data.extension === ".canvas";
   const isMarkdown = !isFolder && data.extension === ".md";
   const isActive = !isFolder && activeRelPath === data.relPath;
   const isDirty = !isFolder && Boolean(openFiles[data.relPath]?.dirty);
+
+  const displayName = isFolder ? data.name : stripDocExtension(data.name);
+  const displayTitle = isFolder ? data.relPath : stripDocExtension(data.relPath);
+  const rowStyle = isBookRoot
+    ? { ...style, paddingLeft: 6 }
+    : isBookChild
+      ? {
+          ...style,
+          paddingLeft:
+            (typeof style.paddingLeft === "number" ? style.paddingLeft : node.level * 16) + 6
+        }
+      : style;
 
   const handleBoardDragStart = (e: DragEvent<HTMLSpanElement>) => {
     const mode = snapshot?.mode ?? "single-book";
@@ -42,12 +61,25 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
     e.dataTransfer.effectAllowed = "copy";
   };
 
+  const commitRename = (rawInput: string) => {
+    const nextName = resolveInlineRenameSubmitName(rawInput, data);
+    if (nextName) {
+      node.submit(nextName);
+    } else {
+      node.reset();
+    }
+  };
+
   return (
     <div
       ref={dragHandle}
-      style={style}
+      style={rowStyle}
       className={[
         "ns-tree-row",
+        isBookRoot ? "is-book-root" : "",
+        isBookRoot && node.isOpen ? "is-book-open" : "",
+        isBookChild ? "is-book-child" : "",
+        isBookLastChild ? "is-book-last-child" : "",
         isActive ? "is-active" : "",
         node.isSelected ? "is-selected" : "",
         node.isDragging ? "is-dragging" : "",
@@ -57,7 +89,20 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
         .join(" ")}
       onClick={(e) => {
         node.handleClick(e);
-        if (isFolder) {
+        if (isBookRoot) {
+          if (node.isOpen) {
+            node.close();
+          } else {
+            if (!(e.ctrlKey || e.metaKey)) {
+              for (const sibling of node.tree.root.children ?? []) {
+                if (sibling.id !== node.id && sibling.isOpen) {
+                  sibling.close();
+                }
+              }
+            }
+            node.open();
+          }
+        } else if (isFolder) {
           node.toggle();
         } else {
           void openWorkspaceTab(data.relPath);
@@ -79,7 +124,13 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
       </span>
 
       <span className="ns-tree-icon">
-        {isFolder ? (
+        {isBookRoot ? (
+          node.isOpen ? (
+            <BookOpen size={15} style={{ color: "var(--accent-primary)" }} />
+          ) : (
+            <BookMarked size={15} style={{ color: "var(--accent-primary)" }} />
+          )
+        ) : isFolder ? (
           data.name === MANUSCRIPT_DIR_NAME ? (
             <BookMarked size={14} style={{ color: "var(--accent-primary)" }} />
           ) : node.isOpen ? (
@@ -98,34 +149,16 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
         <input
           type="text"
           className="ns-tree-rename-input"
-          defaultValue={data.name}
+          defaultValue={displayName}
           autoFocus
           onFocus={(e) => {
-            const val = e.currentTarget.value;
-            const dot = val.lastIndexOf(".");
-            if (!isFolder && dot > 0) {
-              e.currentTarget.setSelectionRange(0, dot);
-            } else {
-              e.currentTarget.select();
-            }
+            e.currentTarget.select();
           }}
-          onBlur={(e) => {
-            const val = e.currentTarget.value.trim();
-            if (val && val !== data.name) {
-              node.submit(val);
-            } else {
-              node.reset();
-            }
-          }}
+          onBlur={(e) => commitRename(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              const val = e.currentTarget.value.trim();
-              if (val && val !== data.name) {
-                node.submit(val);
-              } else {
-                node.reset();
-              }
+              commitRename(e.currentTarget.value);
             } else if (e.key === "Escape") {
               e.preventDefault();
               node.reset();
@@ -134,8 +167,8 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
           onClick={(e) => e.stopPropagation()}
         />
       ) : (
-        <span className="ns-tree-label" title={data.relPath}>
-          {data.name}
+        <span className="ns-tree-label" title={displayTitle}>
+          {displayName}
         </span>
       )}
 

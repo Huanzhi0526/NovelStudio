@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, FilePlus2, FolderOpen } from "lucide-react";
 import {
   DOC_CREATE_CATEGORIES,
+  getDefaultDocContent,
   getDocCategorySpec,
-  getTemplatesForCategory,
-  suggestNextDocName,
+  suggestNextDocStem,
   validateDocFilename,
   type DocCreateCategory
 } from "../../shared/doc-templates";
-import type { FileTreeNode, WorkspaceTemplateItem } from "../../shared/types";
+import type { FileTreeNode } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
 import { ModalShell } from "./ModalShell";
@@ -56,14 +56,11 @@ export function CreateDocumentModal() {
 
   const [category, setCategory] = useState<DocCreateCategory>("chapter");
   const [filename, setFilename] = useState("");
-  const [templateId, setTemplateId] = useState("");
-  const [customTemplates, setCustomTemplates] = useState<WorkspaceTemplateItem[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const initialCategoryRef = useRef<DocCreateCategory>("chapter");
-  const tplReqIdRef = useRef(0);
 
   const open = Boolean(createDocModal?.open);
 
@@ -73,22 +70,7 @@ export function CreateDocumentModal() {
     setCategory(createDocModal.category);
     setSubmitError(null);
     setSubmitting(false);
-    setCustomTemplates([]);
-
-    const api = window.novelApi;
-    if (api?.workspace?.listTemplates) {
-      const reqId = ++tplReqIdRef.current;
-      void api.workspace
-        .listTemplates({
-          bookRoot: createDocModal.targetBookRoot ?? activeBook?.bookRoot,
-          bookId: createDocModal.targetBookId ?? activeBook?.id
-        })
-        .then((res) => {
-          if (reqId !== tplReqIdRef.current) return;
-          if (res.ok) setCustomTemplates(res.data);
-        });
-    }
-  }, [open, createDocModal, activeBook?.bookRoot, activeBook?.id]);
+  }, [open, createDocModal]);
 
   const spec = getDocCategorySpec(category);
 
@@ -111,45 +93,28 @@ export function CreateDocumentModal() {
     [snapshot, targetDirRelPath]
   );
 
-  const templates = useMemo(
-    () => getTemplatesForCategory(category, customTemplates),
-    [category, customTemplates]
-  );
-
   useEffect(() => {
     if (!open) return;
-    const suggested = suggestNextDocName(category, existingNames);
+    const suggested = suggestNextDocStem(category, existingNames);
     setFilename(suggested);
     setSubmitError(null);
-    const available = getTemplatesForCategory(category, customTemplates);
-    setTemplateId(available[0]?.id ?? "");
 
     const rafId = requestAnimationFrame(() => {
       const el = inputRef.current;
       if (!el) return;
       el.focus();
-      const dotIdx = suggested.lastIndexOf(".");
-      if (dotIdx > 0) {
-        el.setSelectionRange(0, dotIdx);
-      } else {
-        el.select();
-      }
+      el.select();
     });
     return () => cancelAnimationFrame(rafId);
     // Intentionally re-run when opening or switching category
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, category]);
 
-  useEffect(() => {
-    if (!templates.some((t) => t.id === templateId)) {
-      setTemplateId(templates[0]?.id ?? "");
-    }
-  }, [templates, templateId]);
-
   if (!open) return null;
 
   const validation = validateDocFilename(filename, spec.extension, existingNames);
   const inlineError = submitError || (!validation.valid && filename.trim() ? validation.error : null);
+  const suggestedPlaceholder = suggestNextDocStem(category, existingNames);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -159,7 +124,7 @@ export function CreateDocumentModal() {
       return;
     }
     if (!validation.valid) {
-      setSubmitError(validation.error ?? "请输入有效文件名");
+      setSubmitError(validation.error ?? "请输入有效名称");
       inputRef.current?.focus();
       return;
     }
@@ -167,17 +132,15 @@ export function CreateDocumentModal() {
     const relPath = targetDirRelPath
       ? `${targetDirRelPath}/${validation.finalName}`
       : validation.finalName;
-    const chosenTpl = templates.find((t) => t.id === templateId);
-    const tplContent = chosenTpl?.content ?? "";
 
     setSubmitting(true);
     setSubmitError(null);
-    const ok = await createFile(relPath, tplContent);
+    const ok = await createFile(relPath, getDefaultDocContent(category));
     setSubmitting(false);
 
     if (!ok) {
       const storeErr = useWorkspaceStore.getState().errorMessage;
-      setSubmitError(storeErr || "创建文件失败，请检查文件名或目录权限");
+      setSubmitError(storeErr || "创建文件失败，请检查名称或目录权限");
       useWorkspaceStore.getState().clearError();
       inputRef.current?.focus();
       return;
@@ -196,8 +159,7 @@ export function CreateDocumentModal() {
     <ModalShell
       open={open}
       onClose={closeCreateDocModal}
-      title="分类新建文档"
-      subtitle="按作品结构归档并可选内置或自定义骨架模板"
+      title="新建文档"
       icon={<FilePlus2 size={16} style={{ color: "var(--accent-primary)" }} />}
       size="md"
       footer={
@@ -239,14 +201,14 @@ export function CreateDocumentModal() {
         </div>
 
         <label className="ns-field">
-          <span className="ns-field-label">文件名称（自动补全 {spec.extension}）</span>
+          <span className="ns-field-label">名称</span>
           <input
             ref={inputRef}
             data-autofocus="true"
             type="text"
             className={`ns-input ${inlineError ? "is-invalid" : ""}`}
             value={filename}
-            placeholder={`例如：${suggestNextDocName(category, existingNames)}`}
+            placeholder={`例如：${suggestedPlaceholder}`}
             onChange={(e) => {
               setFilename(e.target.value);
               setSubmitError(null);
@@ -258,21 +220,6 @@ export function CreateDocumentModal() {
               <span>{inlineError}</span>
             </div>
           )}
-        </label>
-
-        <label className="ns-field">
-          <span className="ns-field-label">初始模板（支持读取 模板/ 目录自定义 .md）</span>
-          <select
-            className="ns-input"
-            value={templateId}
-            onChange={(e) => setTemplateId(e.target.value)}
-          >
-            {templates.map((tpl) => (
-              <option key={tpl.id} value={tpl.id}>
-                {tpl.name}
-              </option>
-            ))}
-          </select>
         </label>
       </form>
     </ModalShell>

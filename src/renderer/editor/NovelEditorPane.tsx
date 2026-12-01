@@ -61,7 +61,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
-  const autoSaveEnabled = Boolean(settings?.autoSaveEnabled);
+  const autoSaveEnabled = settings?.autoSaveEnabled !== false;
 
   const {
     livePreview,

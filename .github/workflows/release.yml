@@ -22,7 +22,7 @@ jobs:
             arch: x64
             builder_cmd: >-
               npx electron-builder --linux --x64 --publish never
-              -c.linux.artifactName='Novel-Studio-${version}-linux-x64.${ext}'
+              -c.linux.artifactName='Centaurea-${version}-linux-x64.${ext}'
             update_manifest: release/latest-linux.yml
             artifact_paths: |
               release/*.AppImage
@@ -89,7 +89,7 @@ jobs:
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: novel-studio-${{ matrix.platform }}-${{ matrix.arch }}
+          name: centaurea-${{ matrix.platform }}-${{ matrix.arch }}
           path: ${{ matrix.artifact_paths }}
           if-no-files-found: error
 

@@ -15,22 +15,21 @@ import {
   FileText,
   FolderOpen,
   LayoutGrid,
-  Moon,
-  Palette,
   Share2,
   Sparkles,
-  Sun,
   Trash2,
   X
 } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { stripDocExtension } from "../../shared/doc-templates";
 import { formatShortcut } from "../../shared/shortcut-label";
-import type { FileTreeNode, ThemeMode } from "../../shared/types";
+import type { FileTreeNode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { EntityGraphPane } from "../canvas-graph/EntityGraphPane";
 import { NovelEditorPane } from "../editor/NovelEditorPane";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { ENTITY_GRAPH_PANEL_ID, setDockviewApi } from "./dockview-bridge";
+import { THEME_CATALOG } from "./theme-catalog";
 
 const NOVEL_DOCKVIEW_THEME: DockviewTheme = {
   name: "novel-studio",
@@ -40,12 +39,6 @@ const NOVEL_DOCKVIEW_THEME: DockviewTheme = {
   dndPanelOverlay: "group",
   dndTabIndicator: "line"
 };
-
-const QUICK_THEMES: ReadonlyArray<{ id: ThemeMode; label: string; icon: typeof Sun }> = [
-  { id: "light", label: "温润纸墨", icon: Sun },
-  { id: "sepia", label: "护眼微黄", icon: Palette },
-  { id: "dark", label: "深夜墨韵", icon: Moon }
-];
 
 function MarkdownPanelRenderer(props: IDockviewPanelProps<{ relPath: string }>) {
   const relPath = props.params?.relPath ?? props.api.id;
@@ -68,7 +61,8 @@ function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }
 
   const isEntityGraph = relPath === ENTITY_GRAPH_PANEL_ID;
   const buf = isEntityGraph ? undefined : openFiles[relPath];
-  const title = isEntityGraph ? "人物与设定关系图谱" : relPath.split("/").pop() ?? relPath;
+  const rawTitle = relPath.split("/").pop() ?? relPath;
+  const title = isEntityGraph ? "人物与设定关系图谱" : stripDocExtension(rawTitle);
   const isCanvas = !isEntityGraph && relPath.toLowerCase().endsWith(".canvas");
   const isDirty = Boolean(buf?.dirty);
 
@@ -386,8 +380,7 @@ export function DockviewWorkspace() {
             </div>
 
             <div className="ns-segmented" role="group" aria-label="快捷切换主题">
-              {QUICK_THEMES.map((item) => {
-                const Icon = item.icon;
+              {THEME_CATALOG.map((item) => {
                 const active = theme === item.id;
                 return (
                   <button
@@ -395,10 +388,13 @@ export function DockviewWorkspace() {
                     type="button"
                     className={`ns-seg-btn ${active ? "is-active" : ""}`}
                     aria-pressed={active}
+                    title={item.label}
                     onClick={() => void setTheme(item.id)}
                   >
-                    <Icon size={12} />
-                    <span>{item.label}</span>
+                    <span className="ns-theme-swatch" data-theme-preview={item.id} aria-hidden="true">
+                      <span className="ns-theme-swatch-accent" />
+                    </span>
+                    <span>{item.shortLabel}</span>
                   </button>
                 );
               })}

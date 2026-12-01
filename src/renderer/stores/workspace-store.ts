@@ -124,7 +124,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
 
   return {
     initialized: false,
-    theme: "light",
+    theme: "cornflower",
     settings: null,
     snapshot: null,
     activeBookId: null,

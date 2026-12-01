@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { listCustomTemplates } from "../src/main/book/template-scanner";
 import {
-  getTemplatesForCategory,
+  getDefaultDocContent,
+  stripDocExtension,
   suggestNextDocName,
+  suggestNextDocStem,
   validateDocFilename
 } from "../src/shared/doc-templates";
 
@@ -23,8 +25,34 @@ afterEach(() => {
   }
 });
 
-describe("doc-templates & template-scanner", () => {
-  it("suggests non-colliding chapter and material filenames cleanly", () => {
+describe("doc-templates & extension stripping", () => {
+  it("strips .md and .canvas extensions cleanly while leaving other names untouched", () => {
+    expect(stripDocExtension("01 雾中来信.md")).toBe("01 雾中来信");
+    expect(stripDocExtension("人物关系.MD")).toBe("人物关系");
+    expect(stripDocExtension("故事线脑暴.canvas")).toBe("故事线脑暴");
+    expect(stripDocExtension("草图.CANVAS")).toBe("草图");
+    expect(stripDocExtension("书名/正文/第一章.md")).toBe("书名/正文/第一章");
+    expect(stripDocExtension("备份.md.bak")).toBe("备份.md.bak");
+    expect(stripDocExtension("正文")).toBe("正文");
+  });
+
+  it("creates blank content for all Markdown categories and empty JSON Canvas for canvas", () => {
+    expect(getDefaultDocContent("chapter")).toBe("");
+    expect(getDefaultDocContent("character")).toBe("");
+    expect(getDefaultDocContent("setting")).toBe("");
+    expect(getDefaultDocContent("outline")).toBe("");
+    expect(getDefaultDocContent("canvas")).toBe('{\n  "nodes": [],\n  "edges": []\n}\n');
+  });
+
+  it("suggests non-colliding stems and filenames cleanly", () => {
+    expect(suggestNextDocStem("chapter", [])).toBe("新章节");
+    expect(suggestNextDocStem("chapter", ["新章节.md"])).toBe("新章节 2");
+    expect(suggestNextDocStem("chapter", ["01 雾中来信.md", "02 灯塔回信.md"])).toBe("03 新章节");
+    expect(suggestNextDocStem("chapter", ["第01章 开篇.md", "第02章 遇险.md"])).toBe(
+      "第03章 新章节"
+    );
+    expect(suggestNextDocStem("canvas", ["白板.canvas"])).toBe("白板 2");
+
     expect(suggestNextDocName("chapter", [])).toBe("新章节.md");
     expect(suggestNextDocName("chapter", ["新章节.md"])).toBe("新章节 2.md");
     expect(suggestNextDocName("chapter", ["新章节.md", "新章节 2.md"])).toBe("新章节 3.md");
@@ -36,10 +64,11 @@ describe("doc-templates & template-scanner", () => {
     expect(suggestNextDocName("canvas", ["白板.canvas"])).toBe("白板 2.canvas");
   });
 
-  it("validates duplicate, hidden, and illegal filenames inline", () => {
+  it("validates duplicate, hidden, and illegal filenames inline without exposing .md in duplicate hint", () => {
     const dup = validateDocFilename("新章节", ".md", ["新章节.md"]);
     expect(dup.valid).toBe(false);
     expect(dup.error).toContain("已存在");
+    expect(dup.error).not.toContain(".md");
 
     const hidden = validateDocFilename(".secret", ".md", []);
     expect(hidden.valid).toBe(false);
@@ -77,9 +106,5 @@ describe("doc-templates & template-scanner", () => {
 
     const custom = listCustomTemplates(root, bookRoot);
     expect(custom.map((t) => t.relPath)).toEqual(["模板/本书人物模板.md", "模板/通用三幕式.md"]);
-
-    const charTemplates = getTemplatesForCategory("character", custom);
-    expect(charTemplates.some((t) => t.id === "builtin:character-card")).toBe(true);
-    expect(charTemplates.some((t) => t.relPath === "模板/本书人物模板.md")).toBe(true);
   });
 });

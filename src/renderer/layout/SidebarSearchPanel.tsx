@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, Search, X } from "lucide-react";
+import { stripDocExtension } from "../../shared/doc-templates";
 import type { WorkspaceSearchCategory, WorkspaceSearchMatch } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
@@ -177,7 +178,7 @@ export function SidebarSearchPanel() {
                     >
                       <div className="ns-search-hit-file">
                         <FileText size={12} />
-                        <span className="ns-ellipsis">{match.relPath}</span>
+                        <span className="ns-ellipsis">{stripDocExtension(match.relPath)}</span>
                         <span className="ns-search-lineno">L{match.lineNumber}</span>
                       </div>
                       <div className="ns-search-hit-line">

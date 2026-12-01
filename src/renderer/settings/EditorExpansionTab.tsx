@@ -14,7 +14,7 @@ export function EditorExpansionTab() {
 
   const appSettings = useSettingsStore((s) => s.appSettings);
   const setAutoSaveEnabled = useSettingsStore((s) => s.setAutoSaveEnabled);
-  const autoSaveEnabled = Boolean(appSettings?.autoSaveEnabled ?? wsSettings?.autoSaveEnabled);
+  const autoSaveEnabled = (appSettings?.autoSaveEnabled ?? wsSettings?.autoSaveEnabled) !== false;
 
   const editorComfort = useEditorPrefsStore((s) => s.editorComfort);
   const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
@@ -171,9 +171,9 @@ export function EditorExpansionTab() {
 
         <label className="ns-toggle-row">
           <div className="ns-toggle-text">
-            <span className="ns-toggle-title">停笔自动保存原稿（1.5 秒防抖）</span>
+            <span className="ns-toggle-title">停笔自动保存原稿</span>
             <span className="ns-toggle-sub">
-              默认需按 Ctrl+S 显式保存；开启后在无文件冲突且非扩写审阅态时停笔 1.5 秒自动写入原稿。
+              默认开启，停笔片刻后自动将修改写入原稿；关闭后仅通过手动保存。
             </span>
           </div>
           <input

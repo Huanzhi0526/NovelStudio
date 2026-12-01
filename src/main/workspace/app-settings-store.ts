@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import {
   CLI_DEFAULT_MODEL_ID,
   getDefaultModelForProvider,
+  isThemeMode,
   makeChannelKey,
   type AiChannelSlot,
   type AiChannelTarget,
@@ -42,7 +43,7 @@ function createDefaultSettings(): AppSettings {
   };
   return {
     version: 1,
-    theme: "light",
+    theme: "cornflower",
     lastWorkspacePath: null,
     recentWorkspaces: [],
     activeProviderId: "deepseek",
@@ -55,7 +56,7 @@ function createDefaultSettings(): AppSettings {
     customClis: [],
     webSearchEnabled: true,
     autoCheckUpdates: true,
-    autoSaveEnabled: false,
+    autoSaveEnabled: true,
     exportTitleMode: "smart_dedupe",
     kbPriorityEnabled: true
   };
@@ -66,7 +67,7 @@ function isValidExportTitleMode(mode: unknown): mode is BookExportTitleMode {
 }
 
 function isValidTheme(theme: unknown): theme is ThemeMode {
-  return theme === "light" || theme === "dark" || theme === "sepia";
+  return isThemeMode(theme);
 }
 
 function syncLegacyFieldsFromAssistantTarget(
@@ -132,7 +133,7 @@ export class AppSettingsStore {
 
     return {
       version: 1,
-      theme: isValidTheme(raw.theme) ? raw.theme : "light",
+      theme: isValidTheme(raw.theme) ? raw.theme : "cornflower",
       lastWorkspacePath:
         typeof raw.lastWorkspacePath === "string" && raw.lastWorkspacePath.trim()
           ? raw.lastWorkspacePath.trim()
@@ -148,7 +149,7 @@ export class AppSettingsStore {
       customClis,
       webSearchEnabled: typeof raw.webSearchEnabled === "boolean" ? raw.webSearchEnabled : true,
       autoCheckUpdates: typeof raw.autoCheckUpdates === "boolean" ? raw.autoCheckUpdates : true,
-      autoSaveEnabled: typeof raw.autoSaveEnabled === "boolean" ? raw.autoSaveEnabled : false,
+      autoSaveEnabled: typeof raw.autoSaveEnabled === "boolean" ? raw.autoSaveEnabled : true,
       exportTitleMode: isValidExportTitleMode(raw.exportTitleMode)
         ? raw.exportTitleMode
         : "smart_dedupe",

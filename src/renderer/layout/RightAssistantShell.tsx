@@ -108,7 +108,7 @@ export function RightAssistantShell({ overlay = false }: RightAssistantShellProp
             onClick={() => openBookDoc(AGENTS_FILENAME)}
           >
             <BookText size={12} />
-            <span>AGENTS.md</span>
+            <span>本书记忆</span>
           </button>
           <button
             type="button"

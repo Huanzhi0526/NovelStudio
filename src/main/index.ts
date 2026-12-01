@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP_ID, APP_NAME, APP_VERSION_FALLBACK, MANUSCRIPT_DIR_NAME } from "../shared/brand";
+import { stripDocExtension } from "../shared/doc-templates";
 import type { AppInfo, IpcResult, WorkspaceRenamedPair } from "../shared/types";
 import { AssistantService } from "./agent/assistant-service";
 import { CliRegistry } from "./agent/cli-drivers/cli-registry";
@@ -604,7 +605,7 @@ app.whenReady().then(() => {
       for (const item of stagedWindows) {
         popoutWindows.set(item.newKey, item.win);
         if (!item.win.isDestroyed()) {
-          item.win.setTitle(`${basename(item.newRel)} - ${APP_NAME}`);
+          item.win.setTitle(`${stripDocExtension(basename(item.newRel))} - ${APP_NAME}`);
         }
       }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, FileClock } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
+import { stripDocExtension } from "../../shared/doc-templates";
 import type { DraftRecoveryEntry, ThemeMode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
@@ -13,7 +14,7 @@ export interface PopoutWindowProps {
 
 export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const [currentRelPath, setCurrentRelPath] = useState(relPath);
-  const [theme, setTheme] = useState<ThemeMode>("light");
+  const [theme, setTheme] = useState<ThemeMode>("cornflower");
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
   const [lastSavedAt, setLastSavedAt] = useState<string | undefined>(undefined);
@@ -137,7 +138,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
         if (nextRel && nextRel !== cur) {
           currentRelPathRef.current = nextRel;
           setCurrentRelPath(nextRel);
-          const nextName = nextRel.split("/").pop() ?? nextRel;
+          const nextName = stripDocExtension(nextRel.split("/").pop() ?? nextRel);
           document.title = `${nextName} - ${APP_NAME}`;
           break;
         }
@@ -293,15 +294,20 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     ]
   );
 
-  const fileName = currentRelPath.split("/").pop() ?? currentRelPath;
+  const fileName = stripDocExtension(currentRelPath.split("/").pop() ?? currentRelPath);
+  const displayRelPath = stripDocExtension(currentRelPath);
+
+  useEffect(() => {
+    document.title = `${fileName} - ${APP_NAME}`;
+  }, [fileName]);
 
   return (
     <div className="ns-popout-shell">
       <header className="ns-popout-header">
         <div className="ns-popout-title-group">
           <BookOpen size={14} style={{ color: "var(--accent-primary)" }} />
-          <span className="ns-popout-path" title={currentRelPath}>
-            {currentRelPath}
+          <span className="ns-popout-path" title={displayRelPath}>
+            {displayRelPath}
           </span>
         </div>
         {flash && <span className="ns-status-flash">{flash}</span>}

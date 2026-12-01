@@ -1,16 +1,17 @@
 import { isAbsolute } from "node:path";
-import type {
-  BoardPatchOp,
-  BookOrderConfig,
-  BookPreferences,
-  BookVisualBoard,
-  CurvePoint,
-  CurveSeries,
-  OutlineTreeNode,
-  StorylineCard,
-  StorylineEdge,
-  StorylineLane,
-  ThemeMode
+import {
+  isThemeMode,
+  type BoardPatchOp,
+  type BookOrderConfig,
+  type BookPreferences,
+  type BookVisualBoard,
+  type CurvePoint,
+  type CurveSeries,
+  type OutlineTreeNode,
+  type StorylineCard,
+  type StorylineEdge,
+  type StorylineLane,
+  type ThemeMode
 } from "../../shared/types";
 
 export class BookConfigValidationError extends Error {
@@ -423,8 +424,11 @@ export function validateBookPrefs(input: unknown): BookPreferences {
 
   let theme: ThemeMode | undefined;
   if (input.theme !== undefined) {
-    if (input.theme !== "light" && input.theme !== "dark" && input.theme !== "sepia") {
-      throw new BookConfigValidationError("INVALID_BOOK_PREFS_SCHEMA", "theme must be light, dark, or sepia");
+    if (!isThemeMode(input.theme)) {
+      throw new BookConfigValidationError(
+        "INVALID_BOOK_PREFS_SCHEMA",
+        "theme must be cornflower, bamboo, iris, light, sepia, or dark"
+      );
     }
     theme = input.theme;
   }

@@ -1,4 +1,5 @@
-export const APP_NAME = "Novel Studio";
+export const APP_NAME = "矢车菊";
+export const APP_EN_NAME = "Centaurea";
 export const APP_ID = "com.novelstudio.app";
 export const APP_DATA_DIR_NAME = "novel-studio-app";
 export const APP_VERSION_FALLBACK = "0.2.0";

@@ -11,7 +11,6 @@ import {
   Library,
   Maximize2,
   MessageSquarePlus,
-  Moon,
   Palette,
   PanelLeft,
   PanelRight,
@@ -20,14 +19,14 @@ import {
   Search,
   Settings,
   Share2,
-  Sparkles,
-  Sun
+  Sparkles
 } from "lucide-react";
 import { formatShortcut } from "../../shared/shortcut-label";
 import type { ThemeMode, WorkspaceSnapshot } from "../../shared/types";
 import type { SettingsTabId } from "../stores/settings-store";
 import type { PromptDialogState, SidebarTab } from "../stores/workspace-state-types";
 import { openEntityGraphTab } from "./dockview-bridge";
+import { THEME_CATALOG } from "./theme-catalog";
 
 export interface PaletteItem {
   id: string;
@@ -330,29 +329,13 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
         await deps.newAssistantThread();
       }
     },
-    {
-      id: "act:theme-light",
-      kind: "action",
-      title: "切换主题：温润纸墨（日间）",
-      subtitle: "Light Theme",
-      icon: Sun,
-      run: () => deps.setTheme("light")
-    },
-    {
-      id: "act:theme-sepia",
-      kind: "action",
-      title: "切换主题：护眼微黄",
-      subtitle: "Sepia Theme",
+    ...THEME_CATALOG.map((item) => ({
+      id: `act:theme-${item.id}`,
+      kind: "action" as const,
+      title: `切换主题：${item.label}`,
+      subtitle: item.id,
       icon: Palette,
-      run: () => deps.setTheme("sepia")
-    },
-    {
-      id: "act:theme-dark",
-      kind: "action",
-      title: "切换主题：深夜墨韵（夜间）",
-      subtitle: "Dark Theme",
-      icon: Moon,
-      run: () => deps.setTheme("dark")
-    }
+      run: () => deps.setTheme(item.id)
+    }))
   ];
 }

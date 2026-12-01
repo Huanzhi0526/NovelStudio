@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../shared/brand";
 import type {
   AssistantMessage,
   AssistantSendPayload,
@@ -68,7 +69,7 @@ export function buildBookSystemPrompt(opts: {
 
   if (!adapter) {
     return [
-      "你是 Novel Studio 创作助手。当前未绑定具体小说作品目录。",
+      `你是 ${APP_NAME} 创作助手。当前未绑定具体小说作品目录。`,
       "可回答小说构思、结构、文风、设定整理建议；若需要修改或查阅某本书的具体设定，请先在工作区打开对应小说。",
       enabledSkills.length > 0
         ? `当前已启用自定义技能（仅当需要查阅细节时可按只读方式参考 .agents/skills/）：${enabledSkills.map((s) => `${s.id} (${s.description})`).join("；")}`
@@ -100,7 +101,7 @@ export function buildBookSystemPrompt(opts: {
       : "";
 
   return [
-    `你是《${bookTitle}》的 Novel Studio 创作助手。请使用清晰、务实、中文自然表达回答，保持中立开放，不臆造书中未写明的内容。`,
+    `你是《${bookTitle}》的 ${APP_NAME} 创作助手。请使用清晰、务实、中文自然表达回答，保持中立开放，不臆造书中未写明的内容。`,
     `本书 AGENTS.md（长期记忆与进度锚点）：\n${memory.slice(0, 4000)}`,
     recentLog.entries.length > 0
       ? `最近创作日志（最新 ${recentLog.entries.length} 条）：\n${recentLog.text.slice(0, 2000)}`

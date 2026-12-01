@@ -1,4 +1,5 @@
 import type { DockviewApi } from "dockview-react";
+import { stripDocExtension } from "../../shared/doc-templates";
 import type { WorkspaceRenamedPair } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
@@ -63,7 +64,7 @@ export async function openWorkspaceTab(
     return;
   }
 
-  const title = relPath.split("/").pop() ?? relPath;
+  const title = stripDocExtension(relPath.split("/").pop() ?? relPath);
   const activePanel = dockviewApi.activePanel;
   dockviewApi.addPanel({
     id: relPath,
@@ -134,7 +135,7 @@ export function syncRenamedWorkspaceTabsBatch(pairs: ReadonlyArray<WorkspaceRena
 
     const oldGroupId = item.group.id;
     const liveGroupId = dockviewApi.getGroup(oldGroupId)?.id ?? recreatedGroupIdByOldId.get(oldGroupId);
-    const title = item.targetRel.split("/").pop() ?? item.targetRel;
+    const title = stripDocExtension(item.targetRel.split("/").pop() ?? item.targetRel);
     const added = dockviewApi.addPanel({
       id: item.targetRel,
       component: "markdownPane",

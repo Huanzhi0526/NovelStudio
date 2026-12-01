@@ -1,6 +1,12 @@
 export type WorkspaceMode = "vault" | "single-book";
 
-export type ThemeMode = "light" | "dark" | "sepia";
+export const THEME_MODES = ["cornflower", "bamboo", "iris", "light", "sepia", "dark"] as const;
+
+export type ThemeMode = (typeof THEME_MODES)[number];
+
+export function isThemeMode(value: unknown): value is ThemeMode {
+  return typeof value === "string" && (THEME_MODES as readonly string[]).includes(value);
+}
 
 export type MaterialKind = "outline" | "character" | "setting";
 

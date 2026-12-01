@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Command, FileText, LayoutGrid } from "lucide-react";
+import { stripDocExtension } from "../../shared/doc-templates";
 import { useAssistantStore } from "../stores/assistant-store";
 import {
   getActiveEditorHandlers,
@@ -104,8 +105,8 @@ export function CommandPalette() {
       ? flattenWorkspaceFiles(snapshot.tree).map((file) => ({
           id: `file:${file.relPath}`,
           kind: "file",
-          title: file.name,
-          subtitle: file.relPath,
+          title: stripDocExtension(file.name),
+          subtitle: stripDocExtension(file.relPath),
           icon: file.extension === ".canvas" ? LayoutGrid : FileText,
           run: () => openWorkspaceTab(file.relPath)
         }))
