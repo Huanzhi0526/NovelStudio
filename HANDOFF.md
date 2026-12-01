@@ -3,11 +3,11 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **正在推进：`v0.3.0`（矢车菊 Centaurea）Milestone 1–4 全部本地开发、双维度审阅修复、版本升级与文档同步已完成**，进入 **Milestone 5（跨平台打包与正式发版）**：
+- **已发布 `v0.3.0`（矢车菊 Centaurea）**，Milestone 1–5 已交付。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.3.0)
   - 已归档 `v0.2.0` 试用反馈与方案 ADR：[`docs/feedback/v0.2.0.md`](docs/feedback/v0.2.0.md) · [`docs/plans/v0.3.0.md`](docs/plans/v0.3.0.md) · [`docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md`](docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md)
   - 已生成发布说明：[`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)
   - 本地门禁全绿：`npm run check-licenses`（688 包 0 违规）、`npm run typecheck`（0 errors）、`npm test`（33 套测试套件 / 148 项测试全绿）、`npm run build` 与 Linux `electron-builder --dir` 实测冒烟（`app.asar` 启动正常、`node:sqlite` 可用、`app-update.yml` 指向 `Huanzhi0526/NovelStudio`、包内零 `opencode` 二进制、运行时锁定沿用既有 `Novel Studio` 用户数据目录）。
-- **已发布基线**：`v0.2.0`（[发布说明](docs/releases/v0.2.0.md) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.2.0)）。
+- **上一版本**为 `v0.2.0`。 [发布说明](docs/releases/v0.2.0.md) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.2.0)
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性。
 
 ## v0.3.0 里程碑交付记录（2026-12-01）
@@ -35,6 +35,13 @@
   - **API 密钥与网络防线**：校验 `connectionId`、阻断变更 `protocol`/`baseUrl` 后静默复用旧密钥、禁用带鉴权请求自动重定向（`redirect: "error"`）、拒绝 URL query/hash、增设响应体流式字节上限与安全模型 ID 过滤，修复删除最后一个 API 连接后目标残留问题。
   - **沙盒作用域与并发隔离**：`resolveScopedBook` 严格核验规范化注册书目、跳过符号链接目录；伏笔更新改为按工作区窗口精准广播，看板与伏笔重命名同步拆分为独立容错块；OpenCode 扩写改用按请求独立临时沙盒目录并在 `finally` 清理、修复 `useExactEnv` 环境变量保真、补齐 ACP 复用会话 `thought_level` 持久化与 CLI 模型 ID 注入校验；修复标题折叠在围栏代码块内误截断、嵌套 `<span>` 颜色标签配对与整行标题涂色保护。
   - **前端交互打磨**：自动保存开启时隐藏空白章 `Ctrl+S` 横幅、纯 YAML 文件防锁死、源码模式显露颜色标记、选区滚出视口隐藏浮动栏、消除测试结果跨表单串扰、展开书架卡片同步激活当前作品。
+
+### v0.3.0 Milestone 5 跨平台发版验收
+
+- 本地 Linux x64 正式 AppImage 和 deb 构建通过，`verify-update-manifest.mjs` 校验了 `latest-linux.yml` 的 `0.3.0` 版本和两个安装包的大小与 SHA-512。
+- Ubuntu 和 Windows 的 CI 验证均通过。macOS 独立 CI 的前两次尝试因 GitHub 未分配托管 arm64 runner 被取消，第三次在发布验收时仍排队。同一提交的 macOS arm64 和 x64 已在 Release 流水线通过许可证、类型检查、测试和生产构建。 [CI #46686888654](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46686888654)
+- Linux x64、Windows x64、macOS arm64、macOS x64 的打包任务与发布任务全部通过。流水线验证了 `latest-linux.yml` 和 `latest.yml` 的版本、安装包大小和 SHA-512，以及 NSIS `.blockmap`。 [Release #46686918275](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46686918275)
+- 正式发布页的 10 项资产均已上传且非空，GitHub 为每项资产提供了字节大小和 SHA-256。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.3.0) [逐项资产大小与 SHA-256](docs/releases/v0.3.0.md#发布资产)
 
 ## v0.2.0 里程碑交付记录（2026-12-01）
 
@@ -191,9 +198,9 @@
 - [x] Milestone 4：外部本地知识库零侵入多文件夹挂载、自适应文档粒度索引、创作助手「知识库优先输出」三层机制与左侧「知识库」工作台入口
 - [x] Milestone 5 已完成四目标打包验证、GitHub Actions CI/Release 和 `v0.2.0` 正式发布。
 
-### v0.3.0（矢车菊 Centaurea，M1–M4 已完成，进入 M5 跨平台发版，详见 [`docs/plans/v0.3.0.md`](docs/plans/v0.3.0.md) 与 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)）
+### v0.3.0（矢车菊 Centaurea，M1–M5 已完成并正式发布，详见 [`docs/plans/v0.3.0.md`](docs/plans/v0.3.0.md) 与 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)）
 - [x] Milestone 1：品牌更名「矢车菊（Centaurea）」与新图标、6 套精选一体式主题色卡（默认矢车菊蓝）、默认开启自动保存、砍掉新建模板与 `.md` 后缀外露、左侧「书架手风琴卡片模式」
 - [x] Milestone 2：编辑器插件化解耦边界、全程隐藏 `#`/`##` 与顶部 YAML、四档字号与按字号优先级点击折叠收纳、选中浮动操作栏（字数/6 色/字号/剪切复制/括号浮现 AI 扩写）与零 `.md` 污染伏笔标记
 - [x] Milestone 3：修复 `Antigravity CLI (agy)` 扩写 `-p` 参数报错、渠道/模型/思考强度三控件独立拆分与防溢出、通用「API 连接管理」（实时拉取 `/v1/models` 取代十平台静态卡片）与创作助手气泡框
 - [x] Milestone 4：全软件文案去 AI 味/去括号废话专项清扫、GPT Sol (`high`) + Neon (`xhigh`) 独立交叉审阅修复与自动化回归测试补齐（33 套件 / 148 项全绿）
-- [ ] Milestone 5：全平台构建、更新清单校验与 `v0.3.0` 正式发版验收
+- [x] Milestone 5：全平台构建、更新清单校验与 `v0.3.0` 正式发版验收
