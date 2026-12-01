@@ -341,23 +341,26 @@ describe("workspace-fs", () => {
     expect(rescued.openFiles[rescuedPath]?.dirty).toBe(true);
   });
 
-  it("rejects renaming onto an existing hardlink with the same inode on case-sensitive volumes (F12)", () => {
+  it("allows case-only renames but rejects collisions with distinct hardlinks (F12)", () => {
     const dir = join(vaultDir, "青萍剑", "正文");
-    const upper = join(dir, "HardLinkTest.md");
-    const lower = join(dir, "hardlinktest.md");
-    writeFileSync(upper, "硬链接内容", "utf8");
-    linkSync(upper, lower);
+    const upper = "HardLinkTest.md";
+    const lower = "hardlinktest.md";
+    const source = "青萍剑/正文/" + upper;
+    writeFileSync(join(dir, upper), "硬链接内容", "utf8");
 
-    // On case-sensitive POSIX volumes, both directory entries exist simultaneously
-    const entries = readdirSync(dir);
-    if (entries.includes("HardLinkTest.md") && entries.includes("hardlinktest.md")) {
-      try {
-        renameWorkspaceEntry(vaultDir, "青萍剑/正文/HardLinkTest.md", "hardlinktest.md");
-        expect.fail("should reject renaming onto an existing hardlink entry");
-      } catch (err) {
-        expect(getErrorCode(err)).toBe("TARGET_EXISTS");
-      }
-      expect(readdirSync(dir).some((n) => n.startsWith(".__ns_case_"))).toBe(false);
+    // A case-insensitive volume resolves the lowercase spelling to the existing entry.
+    if (existsSync(join(dir, lower))) {
+      renameWorkspaceEntry(vaultDir, source, lower);
+      expect(readdirSync(dir)).toContain(lower);
+      expect(readdirSync(dir)).not.toContain(upper);
+      expect(readFileSync(join(dir, lower), "utf8")).toBe("硬链接内容");
+    } else {
+      linkSync(join(dir, upper), join(dir, lower));
+      expect(() => renameWorkspaceEntry(vaultDir, source, lower)).toThrow(
+        expect.objectContaining({ code: "TARGET_EXISTS" })
+      );
+      expect(readdirSync(dir)).toEqual(expect.arrayContaining([upper, lower]));
     }
+    expect(readdirSync(dir).some((n) => n.startsWith(".__ns_case_"))).toBe(false);
   });
 });

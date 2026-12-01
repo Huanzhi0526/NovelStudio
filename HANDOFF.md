@@ -3,8 +3,10 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成**：Milestone 0 ~ Milestone 6 全量开发、Opus 5.5 前端体验优化、Codex GPT 6.2 Sol 三轮验收闭环、**基于 `electron-updater` 的跨平台应用内自动更新体系**，并已发布首个 `v0.1.0` 标签触发 GitHub Actions 三端打包与 Release
-- **后续发版方式**：每次迭代更新 `package.json` 的 `version` 后推送 `vX.Y.Z` 标签，GitHub Releases 自动产出新版安装包与 `latest*.yml`，用户端软件即可直接检测到新版本并一键升级
+- **已完成**：Milestone 0 ~ Milestone 6 全量开发、Opus 5.5 前端体验优化、Codex GPT 6.2 Sol 三轮验收闭环，以及基于 `electron-updater` 的跨平台应用内更新。
+- **首版发布排障**：首次 CI（`46580661722`）与 Release（`46580666812`）的 Linux 任务通过。Windows 和 macOS 测试在大小写不敏感卷创建仅大小写不同的硬链接时遇到 `EEXIST`，Windows 的内置 OpenCode 测试还将 `.cmd` 当作打包二进制。测试现按实际卷行为验证重命名，并为 Windows 内置探测使用 `.exe`。
+- **本地验证**：许可证扫描（611 个包）、类型检查、92 项测试、生产构建与 Linux 目录打包通过。确认包内 `resources/app-update.yml` 指向本仓库，OpenCode 归档通过固定 SHA-256 并成功运行 `--version`。
+- **后续发版方式**：更新 `package.json` 的 `version` 后推送 `vX.Y.Z` 标签。Release 在对应架构的 runner 上构建四个目标并执行 OpenCode 冒烟。发布前验证 Windows 和 Linux 更新清单的版本、制品大小与 SHA-512，并检查 NSIS blockmap。Windows NSIS 和 Linux AppImage 支持应用内安装更新，macOS DMG 和 Linux deb 通过发布页下载安装。
 
 ## 已完成里程碑记录
 

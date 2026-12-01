@@ -149,14 +149,15 @@ rl.on("line", (line) => {
     mkdirSync(bundledDir, { recursive: true });
     mkdirSync(pathBinDir, { recursive: true });
 
-    const makeExec = (folder: string, name: string) => {
-      const file = join(folder, process.platform === "win32" ? `${name}.cmd` : name);
-      writeFileSync(file, "#!/bin/sh\necho ok\n", "utf8");
-      if (process.platform !== "win32") chmodSync(file, 0o755);
+    const makeExec = (folder: string, name: string, windowsExtension = ".cmd") => {
+      const isWindows = process.platform === "win32";
+      const file = join(folder, isWindows ? `${name}${windowsExtension}` : name);
+      writeFileSync(file, "", "utf8");
+      if (!isWindows) chmodSync(file, 0o755);
       return file;
     };
 
-    const bundledOpencode = makeExec(bundledDir, "opencode");
+    const bundledOpencode = makeExec(bundledDir, "opencode", ".exe");
     const geminiBin = makeExec(pathBinDir, "gemini");
     const claudeBin = makeExec(pathBinDir, "claude");
     const codexBin = makeExec(pathBinDir, "codex");
