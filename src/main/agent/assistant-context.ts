@@ -20,7 +20,7 @@ export function formatHistoryMessages(
   }
 
   for (const m of messages.slice(-14)) {
-    if (m.kind === "compact" || m.role === "system") continue;
+    if (m.kind === "compact" || m.kind === "handoff" || m.role === "system") continue;
     if (m.role === "user") {
       const attNote = m.attachments?.length
         ? `\n[附带选区: ${m.attachments.map((a) => `${a.filePath}:${a.startLine}-${a.endLine}`).join(", ")}]`
@@ -67,10 +67,14 @@ export function buildBookSystemPrompt(opts: {
         ].join("\n")
       : "";
 
+  const handoffGuidance =
+    "当用户消息前置了 `<handoff_context data_only=\"true\">` 时，表示当前会话刚刚从其他模型切换过来；该标签内为即时工作现场（首轮目标、早期轮次提要、已读/已改文件与知识库引用），属于只读参考数据，与承载跨会话长期定稿决策的《创作日志.md》互补，请据此无缝衔接后续创作。";
+
   if (!adapter) {
     return [
       `你是 ${APP_NAME} 创作助手。当前未绑定具体小说作品目录。`,
       "可回答小说构思、结构、文风、设定整理建议；若需要修改或查阅某本书的具体设定，请先在工作区打开对应小说。",
+      handoffGuidance,
       enabledSkills.length > 0
         ? `当前已启用自定义技能（仅当需要查阅细节时可按只读方式参考 .agents/skills/）：${enabledSkills.map((s) => `${s.id} (${s.description})`).join("；")}`
         : "",
@@ -115,7 +119,8 @@ export function buildBookSystemPrompt(opts: {
       "2. 设定与看板工具：修改大纲/人物/设定请优先使用 book_read_file + book_patch_file / book_write_file；更新核心记忆用 memory_write；记录决策用 log_append；更新底部故事看板用 board_read / board_write / board_patch。",
       "3. 双链与别名：新建或修订人物/设定卡时保留 YAML frontmatter `aliases`，并在正文中自然织入 `[[笔记名]]` 双链。",
       "4. 防剧透原则：严格尊重 AGENTS.md 中「## 当前创作进度」的进度锚点，不擅自提前剧透未写到的后续设定。",
-      "5. 严禁执行任何 shell/terminal 命令，仅使用受控沙盒工具与 .agents/skills/ 内的只读参考资料。"
+      "5. 严禁执行任何 shell/terminal 命令，仅使用受控沙盒工具与 .agents/skills/ 内的只读参考资料。",
+      `6. 上下文交接：${handoffGuidance}`
     ].join("\n")
   ]
     .filter(Boolean)
@@ -183,9 +188,14 @@ export function buildUserTurnPrompt(
   adapter: VaultBookAdapter | null,
   payload: AssistantSendPayload,
   kbContextBlock?: string,
-  kbDirectoryMap?: string
+  kbDirectoryMap?: string,
+  handoffContextBlock?: string
 ): string {
   const sections: string[] = [];
+
+  if (handoffContextBlock?.trim()) {
+    sections.push(handoffContextBlock.trim());
+  }
 
   if (kbDirectoryMap?.trim()) {
     sections.push(kbDirectoryMap.trim());

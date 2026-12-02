@@ -67,7 +67,15 @@ export type CliProtocol = "acp-stdio" | "headless-cli";
 
 export type AiChannelSlot = "assistant" | "expansion";
 
-export type ReasoningEffortLevel = "default" | "off" | "low" | "medium" | "high" | "xhigh";
+export type ReasoningEffortLevel =
+  | "default"
+  | "off"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "ultra";
 
 export type ApiProtocolKind = "openai" | "anthropic" | "gemini" | "ollama";
 
@@ -118,6 +126,8 @@ export interface NormalizedModelOption {
   name: string;
   description?: string;
   supportedEfforts?: ReasoningEffortLevel[];
+  defaultEffort?: ReasoningEffortLevel;
+  isDefault?: boolean;
   variantIdByEffort?: Partial<Record<ReasoningEffortLevel, string>>;
 }
 
@@ -149,6 +159,9 @@ export interface CliModelOption {
   name: string;
   description?: string;
   source: "probed" | "curated" | "custom";
+  supportedEfforts?: ReasoningEffortLevel[];
+  defaultEffort?: ReasoningEffortLevel;
+  isDefault?: boolean;
 }
 
 export type CliProbeStatus = "ready" | "not_installed" | "auth_required" | "error";
@@ -261,9 +274,15 @@ export interface AssistantAttachmentRef {
   preview: string;
 }
 
+export interface AssistantHandoffMeta {
+  fromLabel: string;
+  toLabel: string;
+  omittedCount: number;
+}
+
 export interface AssistantMessage {
   id: string;
-  kind: "chat" | "compact" | "system";
+  kind: "chat" | "compact" | "system" | "handoff";
   role: "user" | "assistant" | "system";
   text: string;
   createdAt: string;
@@ -274,6 +293,7 @@ export interface AssistantMessage {
   attachments?: AssistantAttachmentRef[];
   referenceSearch?: ReferenceSearchResult;
   kbCitations?: KbCitation[];
+  handoffMeta?: AssistantHandoffMeta;
 }
 
 export interface AssistantThreadSummary {
@@ -291,6 +311,8 @@ export interface AssistantThreadDetail {
   createdAt: string;
   updatedAt: string;
   modelId?: string;
+  lastTargetSignature?: string;
+  lastTargetLabel?: string;
   acpSessionId: string | null;
   compactedSummary: string;
   messages: AssistantMessage[];

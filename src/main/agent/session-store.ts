@@ -82,6 +82,8 @@ export class AssistantSessionStore {
     id?: string;
     title?: string;
     modelId?: string;
+    lastTargetSignature?: string;
+    lastTargetLabel?: string;
     acpSessionId?: string | null;
     compactedSummary?: string;
     messages?: AssistantMessage[];
@@ -93,6 +95,8 @@ export class AssistantSessionStore {
       createdAt: now,
       updatedAt: now,
       ...(opts.modelId ? { modelId: opts.modelId } : {}),
+      ...(opts.lastTargetSignature ? { lastTargetSignature: opts.lastTargetSignature } : {}),
+      ...(opts.lastTargetLabel ? { lastTargetLabel: opts.lastTargetLabel } : {}),
       acpSessionId: opts.acpSessionId ?? null,
       compactedSummary: opts.compactedSummary ?? "",
       messages: opts.messages ?? []
@@ -157,6 +161,8 @@ export class AssistantSessionStore {
           createdAt: parsed.createdAt ?? new Date().toISOString(),
           updatedAt: parsed.updatedAt ?? new Date().toISOString(),
           ...(parsed.modelId ? { modelId: parsed.modelId } : {}),
+          ...(parsed.lastTargetSignature ? { lastTargetSignature: parsed.lastTargetSignature } : {}),
+          ...(parsed.lastTargetLabel ? { lastTargetLabel: parsed.lastTargetLabel } : {}),
           acpSessionId: parsed.acpSessionId ?? null,
           compactedSummary: parsed.compactedSummary ?? "",
           messages: Array.isArray(parsed.messages) ? parsed.messages : []

@@ -9,6 +9,8 @@ import {
   type CliProbeResult
 } from "../../../shared/types";
 import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
+import { buildModelsEndpointUrl } from "../../llm/api-connection-http";
+import { isValidEndpointBaseUrl } from "../../llm/provider-presets";
 import { mergeModelOptions } from "./acp-generic-driver";
 import { streamCliProcess } from "./subprocess-runner";
 import {
@@ -21,12 +23,81 @@ import {
 } from "./types";
 
 const CLAUDE_AUTH_HINT = "请在终端运行 claude 完成登录后重试";
+const CLAUDE_MODELS_TIMEOUT_MS = 6_000;
 
-export const CLAUDE_CURATED_MODELS: readonly CliModelOption[] = [
-  { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", description: "主力高速创作与工具调用", source: "curated" },
-  { id: "claude-opus-4-1", name: "Claude Opus 4.1", description: "复杂结构与深度推演", source: "curated" },
-  { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", description: "轻量极速扩写", source: "curated" }
-];
+function readClaudeSettingsModel(env: NodeJS.ProcessEnv): string | undefined {
+  const home = env.HOME || env.USERPROFILE || homedir();
+  const settingsFile = join(home, ".claude", "settings.json");
+  if (!existsSync(settingsFile)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<string, unknown>;
+    const rawModel = typeof parsed.model === "string" ? parsed.model.trim() : "";
+    if (!rawModel || rawModel.length > 160 || rawModel.startsWith("-") || /[\x00-\x1f\x7f\s]/.test(rawModel)) {
+      return undefined;
+    }
+    return rawModel;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function probeClaudeModels(
+  env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal
+): Promise<CliModelOption[]> {
+  const apiKey = env.ANTHROPIC_API_KEY?.trim();
+  const configuredModel = readClaudeSettingsModel(env);
+
+  if (apiKey && !signal?.aborted) {
+    const rawBaseUrl = env.ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com";
+    if (isValidEndpointBaseUrl(rawBaseUrl)) {
+      try {
+        const url = buildModelsEndpointUrl(rawBaseUrl, "anthropic");
+        const timeoutSig = AbortSignal.timeout(CLAUDE_MODELS_TIMEOUT_MS);
+        const fetchSignal = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
+        const res = await fetch(url, {
+          method: "GET",
+          headers: {
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            accept: "application/json"
+          },
+          signal: fetchSignal
+        });
+        if (res.ok) {
+          const json = (await res.json()) as { data?: unknown[] };
+          const list = Array.isArray(json?.data) ? json.data : [];
+          const out: CliModelOption[] = [];
+          for (const item of list) {
+            if (!item || typeof item !== "object") continue;
+            const rec = item as Record<string, unknown>;
+            const id = typeof rec.id === "string" ? rec.id.trim() : "";
+            if (!id || id.startsWith("-") || /[\x00-\x1f\x7f\s]/.test(id)) continue;
+            if (out.some((m) => m.id === id)) continue;
+            const displayName =
+              typeof rec.display_name === "string" && rec.display_name.trim()
+                ? rec.display_name.trim()
+                : id;
+            out.push({
+              id,
+              name: displayName,
+              ...(configuredModel === id ? { isDefault: true } : {}),
+              source: "probed"
+            });
+          }
+          if (out.length > 0) return out;
+        }
+      } catch {
+        // fallback cleanly to settings.json or empty probed list
+      }
+    }
+  }
+
+  if (configuredModel) {
+    return [{ id: configuredModel, name: configuredModel, isDefault: true, source: "probed" }];
+  }
+  return [];
+}
 
 export interface ClaudeParsedEvent {
   textDelta?: string;
@@ -167,24 +238,25 @@ export class ClaudeCliDriver implements CliDriver {
   }
 
   async probe(instance: CliInstanceInfo, signal?: AbortSignal): Promise<CliProbeResult> {
-    const models = mergeModelOptions(CLAUDE_CURATED_MODELS, instance.customConfig?.customModels);
+    const customOnlyModels = mergeModelOptions([], instance.customConfig?.customModels);
     if (!instance.available || !instance.commandPath) {
       return {
         cliId: instance.id,
         status: "not_installed",
         available: false,
-        models,
-        defaultModelId: instance.customConfig?.defaultModel ?? models[0]?.id,
+        models: customOnlyModels,
+        defaultModelId: instance.customConfig?.defaultModel ?? customOnlyModels[0]?.id,
         commandPath: null,
         message: "未检测到 claude CLI"
       };
     }
 
+    const effectiveEnv = buildExternalCliEnv(this.env, instance.customConfig?.envVars);
     let version: string | undefined;
     try {
       const res = await streamCliProcess(instance.commandPath, ["--version"], {
         cwd: tmpdir(),
-        env: buildExternalCliEnv(this.env, instance.customConfig?.envVars),
+        env: effectiveEnv,
         signal,
         timeoutMs: 6_000
       });
@@ -193,7 +265,7 @@ export class ClaudeCliDriver implements CliDriver {
           cliId: instance.id,
           status: "error",
           available: true,
-          models,
+          models: customOnlyModels,
           commandPath: instance.commandPath,
           message: res.stderr.trim() || `claude --version 退出码 ${res.exitCode}`,
           probedAt: new Date().toISOString()
@@ -205,21 +277,21 @@ export class ClaudeCliDriver implements CliDriver {
         cliId: instance.id,
         status: "error",
         available: true,
-        models,
+        models: customOnlyModels,
         commandPath: instance.commandPath,
         message: err instanceof Error ? err.message : String(err),
         probedAt: new Date().toISOString()
       };
     }
 
-    if (!hasClaudeAuth(this.env)) {
+    if (!hasClaudeAuth(effectiveEnv)) {
       return {
         cliId: instance.id,
         status: "auth_required",
         available: true,
         authHint: CLAUDE_AUTH_HINT,
-        models,
-        defaultModelId: instance.customConfig?.defaultModel ?? models[0]?.id,
+        models: customOnlyModels,
+        defaultModelId: instance.customConfig?.defaultModel ?? customOnlyModels[0]?.id,
         version,
         commandPath: instance.commandPath,
         message: "已安装 Claude Code CLI，但尚未检测到登录态",
@@ -227,15 +299,22 @@ export class ClaudeCliDriver implements CliDriver {
       };
     }
 
+    const probedModels = await probeClaudeModels(effectiveEnv, signal);
+    const models = mergeModelOptions(probedModels, instance.customConfig?.customModels);
+    const probedDefault = probedModels.find((m) => m.isDefault)?.id;
+
     return {
       cliId: instance.id,
       status: "ready",
       available: true,
       models,
-      defaultModelId: instance.customConfig?.defaultModel ?? models[0]?.id,
+      defaultModelId: instance.customConfig?.defaultModel ?? probedDefault ?? models[0]?.id,
       version,
       commandPath: instance.commandPath,
-      message: `已就绪 · ${models.length} 个模型`,
+      message:
+        models.length > 0
+          ? `已就绪 · ${models.length} 个模型`
+          : "已就绪（使用 CLI 默认模型）",
       probedAt: new Date().toISOString()
     };
   }
@@ -302,7 +381,13 @@ export class ClaudeCliDriver implements CliDriver {
       args.push("--model", explicitModel);
     }
     if (effectiveEffort && effectiveEffort !== "off") {
-      args.push("--effort", effectiveEffort === "xhigh" ? "high" : effectiveEffort);
+      const claudeEffort =
+        effectiveEffort === "xhigh"
+          ? "high"
+          : effectiveEffort === "ultra"
+            ? "max"
+            : effectiveEffort;
+      args.push("--effort", claudeEffort);
     }
 
     const prompt = formatExternalCliPrompt({
@@ -366,7 +451,13 @@ export class ClaudeCliDriver implements CliDriver {
       args.push("--model", explicitModel);
     }
     if (effectiveEffort && effectiveEffort !== "off") {
-      args.push("--effort", effectiveEffort === "xhigh" ? "high" : effectiveEffort);
+      const claudeEffort =
+        effectiveEffort === "xhigh"
+          ? "high"
+          : effectiveEffort === "ultra"
+            ? "max"
+            : effectiveEffort;
+      args.push("--effort", claudeEffort);
     }
 
     const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;

@@ -8,8 +8,8 @@ import type { AppSettingsStore } from "../../workspace/app-settings-store";
 import { AcpGenericDriver, mergeModelOptions } from "./acp-generic-driver";
 import { AgyCliDriver } from "./agy-driver";
 import { resolveCommandBinary } from "./binary-discovery";
-import { CLAUDE_CURATED_MODELS, ClaudeCliDriver, hasClaudeAuth } from "./claude-driver";
-import { CODEX_CURATED_MODELS, CodexCliDriver, hasCodexAuth } from "./codex-driver";
+import { ClaudeCliDriver, hasClaudeAuth } from "./claude-driver";
+import { CodexCliDriver, hasCodexAuth } from "./codex-driver";
 import { HeadlessTemplateDriver } from "./headless-template-driver";
 import type { CliDriver } from "./types";
 
@@ -20,7 +20,6 @@ interface PresetCliDefinition {
   envOverrideKey?: string;
   protocol: "acp-stdio" | "headless-cli";
   description: string;
-  curatedModels?: readonly CliModelOption[];
 }
 
 const PRESET_CLIS: readonly PresetCliDefinition[] = [
@@ -37,16 +36,14 @@ const PRESET_CLIS: readonly PresetCliDefinition[] = [
     name: "Codex",
     command: "codex",
     protocol: "headless-cli",
-    description: "连接本机已登录的 OpenAI Codex",
-    curatedModels: CODEX_CURATED_MODELS
+    description: "连接本机已登录的 OpenAI Codex"
   },
   {
     id: "claude",
     name: "Claude Code",
     command: "claude",
     protocol: "headless-cli",
-    description: "连接本机已登录的 Claude 服务",
-    curatedModels: CLAUDE_CURATED_MODELS
+    description: "连接本机已登录的 Claude 服务"
   },
   {
     id: "gemini",
@@ -187,8 +184,7 @@ export class CliRegistry {
       const probe = this.buildInitialProbe(
         preset.id,
         preset.command,
-        commandPath,
-        preset.curatedModels
+        commandPath
       );
       instances.push({
         id: preset.id,

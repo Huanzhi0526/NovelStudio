@@ -30,6 +30,7 @@ import {
   buildUserTurnPrompt,
   formatHistoryMessages
 } from "./assistant-context";
+import { buildHandoffContext } from "./assistant-handoff";
 import {
   GLOBAL_BOOK_KEY,
   type AssistantServiceOptions,
@@ -185,6 +186,26 @@ export class AssistantService {
       resolvedHarness: "builtin-pi",
       channelLabel: connName,
       modelLabel: conn.model
+    };
+  }
+
+  private buildTargetIdentity(
+    resolved: ReturnType<AssistantService["resolveAssistantTarget"]>
+  ): { signature: string; label: string } {
+    const t = resolved.target;
+    if (t.kind === "external-cli") {
+      const cliId = t.cliInstanceId?.trim() || "agy";
+      const modelId = t.modelId?.trim() || CLI_DEFAULT_MODEL_ID;
+      return {
+        signature: `external-cli:${cliId}:${modelId}`,
+        label: `${resolved.channelLabel} (${resolved.modelLabel})`
+      };
+    }
+    const connId = t.connectionId?.trim() || t.providerId || "builtin";
+    const modelId = t.modelId?.trim() || resolved.modelLabel;
+    return {
+      signature: `builtin-pi:${connId}:${modelId}`,
+      label: `${resolved.channelLabel} (${resolved.modelLabel})`
     };
   }
 
@@ -585,6 +606,41 @@ export class AssistantService {
     }
 
     const thread = entry.store.getActiveThread();
+    const priorMessages = [...thread.messages];
+    const previousTargetSignature = thread.lastTargetSignature;
+    const previousTargetLabel = thread.lastTargetLabel;
+    const resolvedTarget = this.resolveAssistantTarget();
+    const targetIdentity = this.buildTargetIdentity(resolvedTarget);
+
+    if (previousTargetSignature && previousTargetSignature !== targetIdentity.signature) {
+      await this.closeEntryAcp(entry);
+      thread.acpSessionId = null;
+    }
+
+    const handoff = buildHandoffContext({
+      previousTargetSignature,
+      previousTargetLabel,
+      nextTargetSignature: targetIdentity.signature,
+      nextTargetLabel: targetIdentity.label,
+      messages: priorMessages,
+      compactedSummary: thread.compactedSummary
+    });
+
+    if (handoff.triggered) {
+      thread.messages.push({
+        id: randomUUID(),
+        kind: "handoff",
+        role: "system",
+        text: `已切换至 ${targetIdentity.label} · 已自动交接前序上下文`,
+        createdAt: new Date().toISOString(),
+        handoffMeta: {
+          fromLabel: handoff.fromLabel,
+          toLabel: handoff.toLabel,
+          omittedCount: handoff.omittedCount
+        }
+      });
+    }
+
     const userMsg: AssistantMessage = {
       id: randomUUID(),
       kind: "chat",
@@ -604,6 +660,8 @@ export class AssistantService {
         : {})
     };
     thread.messages.push(userMsg);
+    thread.lastTargetSignature = targetIdentity.signature;
+    thread.lastTargetLabel = targetIdentity.label;
     if (thread.title === "新对话") thread.title = deriveThreadTitle([userMsg]);
     entry.store.saveThread(thread);
     this.emit({ bookKey: entry.bookKey, type: "snapshot", state: this.buildRuntimeState(entry) });
@@ -655,11 +713,13 @@ export class AssistantService {
         entry.adapter,
         payload,
         kbContextBlock,
-        kbDirectoryMap
+        kbDirectoryMap,
+        handoff.triggered ? handoff.handoffXml : undefined
       );
-      const resolvedTarget = this.resolveAssistantTarget();
 
-      const historyMsgs = formatHistoryMessages(thread.messages.slice(0, -1), thread.compactedSummary);
+      const historyMsgs = handoff.triggered
+        ? formatHistoryMessages(handoff.retainedMessages, "")
+        : formatHistoryMessages(priorMessages, thread.compactedSummary);
       let result: { text: string; thought: string };
       if (resolvedTarget.target.kind === "builtin-pi") {
         const conn = this.opts.apiConnectionManager

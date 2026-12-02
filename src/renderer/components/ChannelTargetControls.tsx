@@ -144,19 +144,19 @@ export function ChannelTargetControls({
       if (defRaw) {
         const defBase = resolveNormalizedSelectionForUi(normalizedModels, defRaw).baseModelId;
         const matchedDef = normalizedModels.find((m) => m.id === defBase);
-        if (matchedDef?.supportedEfforts?.length) return matchedDef.supportedEfforts;
+        if (matchedDef?.supportedEfforts !== undefined) return matchedDef.supportedEfforts;
         return inferSupportedEfforts(channelId, defBase);
       }
       return inferSupportedEfforts(channelId, CLI_DEFAULT_MODEL_ID);
     }
     const matched = normalizedModels.find((m) => m.id === baseModelId);
-    if (matched?.supportedEfforts?.length) return matched.supportedEfforts;
+    if (matched?.supportedEfforts !== undefined) return matched.supportedEfforts;
     return inferSupportedEfforts(channelId, baseModelId);
   }, [activeCli, activeConn, baseModelId, currentTarget, normalizedModels]);
 
   const defaultCliModelLabel = useMemo(() => {
     const rawDefault = activeCli?.probe.defaultModelId;
-    if (!rawDefault) return "默认模型";
+    if (!rawDefault) return "默认 (CLI 当前模型)";
     const resolved = resolveNormalizedSelectionForUi(normalizedModels, rawDefault);
     const matched = normalizedModels.find((m) => m.id === resolved.baseModelId);
     return `默认 (${matched?.name ?? resolved.baseModelId})`;

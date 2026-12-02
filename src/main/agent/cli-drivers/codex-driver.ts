@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,11 +7,17 @@ import {
   type AssistantToolStep,
   type CliInstanceInfo,
   type CliModelOption,
-  type CliProbeResult
+  type CliProbeResult,
+  type ReasoningEffortLevel
 } from "../../../shared/types";
-import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
+import {
+  normalizeEffortToken,
+  REASONING_EFFORT_ORDER,
+  resolveEffectiveCliModelAndEffort
+} from "../../../shared/model-normalizer";
 import { mergeModelOptions } from "./acp-generic-driver";
-import { streamCliProcess } from "./subprocess-runner";
+import { resolveSpawnCommand } from "./binary-discovery";
+import { killChildProcessTree, streamCliProcess } from "./subprocess-runner";
 import {
   assertSafeCliModelId,
   buildExternalCliEnv,
@@ -21,14 +28,222 @@ import {
 } from "./types";
 
 const CODEX_AUTH_HINT = "请在终端运行 codex login 完成登录后重试";
+const CODEX_APP_SERVER_PROBE_TIMEOUT_MS = 8_000;
 
-export const CODEX_CURATED_MODELS: readonly CliModelOption[] = [
-  { id: "gpt-5.4", name: "GPT-5.4", description: "Codex 最新旗舰模型", source: "curated" },
-  { id: "gpt-5.3-codex", name: "GPT-5.3 Codex", description: "均衡代码与分析模型", source: "curated" },
-  { id: "gpt-5.2-codex", name: "GPT-5.2 Codex", description: "稳定长文本版本", source: "curated" },
-  { id: "o3", name: "o3", description: "深度推理模型", source: "curated" },
-  { id: "o4-mini", name: "o4-mini", description: "快速推理模型", source: "curated" }
-];
+function parseCodexModelItem(raw: unknown): CliModelOption | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  if (rec.hidden === true) return null;
+
+  const id =
+    (typeof rec.model === "string" && rec.model.trim()) ||
+    (typeof rec.id === "string" && rec.id.trim()) ||
+    "";
+  if (!id) return null;
+
+  const name =
+    (typeof rec.displayName === "string" && rec.displayName.trim()) ||
+    (typeof rec.id === "string" && rec.id.trim()) ||
+    id;
+  const description =
+    typeof rec.description === "string" && rec.description.trim()
+      ? rec.description.trim()
+      : undefined;
+
+  let supportedEfforts: ReasoningEffortLevel[] | undefined;
+  if (Array.isArray(rec.supportedReasoningEfforts)) {
+    const effortSet = new Set<ReasoningEffortLevel>();
+    for (const entry of rec.supportedReasoningEfforts) {
+      const token =
+        typeof entry === "string"
+          ? entry
+          : entry && typeof entry === "object"
+            ? String((entry as Record<string, unknown>).reasoningEffort ?? "")
+            : "";
+      const normalized = normalizeEffortToken(token);
+      if (normalized && normalized !== "default") {
+        effortSet.add(normalized);
+      }
+    }
+    supportedEfforts = REASONING_EFFORT_ORDER.filter((lvl) => effortSet.has(lvl));
+  }
+
+  const rawDefaultEffort =
+    typeof rec.defaultReasoningEffort === "string"
+      ? normalizeEffortToken(rec.defaultReasoningEffort)
+      : null;
+  const defaultEffort =
+    rawDefaultEffort && rawDefaultEffort !== "default" ? rawDefaultEffort : undefined;
+
+  return {
+    id,
+    name,
+    ...(description ? { description } : {}),
+    ...(supportedEfforts !== undefined ? { supportedEfforts } : {}),
+    ...(defaultEffort ? { defaultEffort } : {}),
+    isDefault: Boolean(rec.isDefault),
+    source: "probed"
+  };
+}
+
+/**
+ * Probes `codex app-server` over stdio JSON-RPC (`initialize` -> `initialized` + `model/list`)
+ * with an 8s timeout and guaranteed process-tree cleanup.
+ */
+export async function probeCodexAppServerModels(
+  commandPath: string,
+  env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal
+): Promise<CliModelOption[]> {
+  if (!commandPath || signal?.aborted) return [];
+
+  let resolvedSpec;
+  try {
+    resolvedSpec = resolveSpawnCommand(commandPath, ["app-server"], env);
+  } catch {
+    return [];
+  }
+
+  return new Promise((resolvePromise) => {
+    const detachedGroup = process.platform !== "win32";
+    let child;
+    try {
+      child = spawn(resolvedSpec.command, resolvedSpec.args, {
+        cwd: tmpdir(),
+        env: resolvedSpec.env,
+        shell: false,
+        detached: detachedGroup,
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+    } catch {
+      resolvePromise([]);
+      return;
+    }
+
+    child.stdin.on("error", () => {});
+
+    let stdoutBuf = "";
+    let settled = false;
+    let exited = false;
+    let initializedAcked = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const isExited = () => exited || child.exitCode !== null || child.signalCode !== null;
+
+    const finish = (models: CliModelOption[]) => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (signal) {
+        signal.removeEventListener("abort", onAbort);
+      }
+      try {
+        child.stdin.end();
+      } catch {
+        // ignore
+      }
+      killChildProcessTree(child, isExited, detachedGroup);
+      if (isExited()) {
+        resolvePromise(models);
+        return;
+      }
+      const exitWait = setTimeout(() => resolvePromise(models), 600);
+      exitWait.unref?.();
+      child.once("exit", () => {
+        exited = true;
+        clearTimeout(exitWait);
+        resolvePromise(models);
+      });
+    };
+
+    const onAbort = () => finish([]);
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    timer = setTimeout(() => finish([]), CODEX_APP_SERVER_PROBE_TIMEOUT_MS);
+    timer.unref?.();
+
+    const writeLine = (payload: unknown) => {
+      if (settled || isExited()) return;
+      try {
+        child.stdin.write(`${JSON.stringify(payload)}\n`);
+      } catch {
+        finish([]);
+      }
+    };
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      if (settled) return;
+      stdoutBuf += chunk;
+      let nl: number;
+      while ((nl = stdoutBuf.indexOf("\n")) >= 0) {
+        const line = stdoutBuf.slice(0, nl).trim();
+        stdoutBuf = stdoutBuf.slice(nl + 1);
+        if (!line || !line.startsWith("{")) continue;
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+
+        if (!initializedAcked && msg.id === 1 && !("method" in msg && msg.method)) {
+          if (msg.error) {
+            finish([]);
+            return;
+          }
+          initializedAcked = true;
+          writeLine({ jsonrpc: "2.0", method: "initialized", params: {} });
+          writeLine({ jsonrpc: "2.0", id: 2, method: "model/list", params: {} });
+          continue;
+        }
+
+        if (msg.id === 2 && !("method" in msg && msg.method)) {
+          if (msg.error) {
+            finish([]);
+            return;
+          }
+          const resultObj =
+            msg.result && typeof msg.result === "object"
+              ? (msg.result as Record<string, unknown>)
+              : undefined;
+          const dataArr = Array.isArray(resultObj?.data) ? resultObj.data : [];
+          const out: CliModelOption[] = [];
+          for (const item of dataArr) {
+            const parsed = parseCodexModelItem(item);
+            if (parsed && !out.some((m) => m.id === parsed.id)) {
+              out.push(parsed);
+            }
+          }
+          finish(out);
+          return;
+        }
+      }
+    });
+
+    child.on("error", () => {
+      exited = true;
+      finish([]);
+    });
+    child.on("close", () => {
+      exited = true;
+      finish([]);
+    });
+
+    writeLine({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        clientInfo: { name: "centaurea", title: "Centaurea", version: "0.4.0" }
+      }
+    });
+  });
+}
 
 export interface CodexParsedEvent {
   itemId?: string;
@@ -161,24 +376,25 @@ export class CodexCliDriver implements CliDriver {
   }
 
   async probe(instance: CliInstanceInfo, signal?: AbortSignal): Promise<CliProbeResult> {
-    const models = mergeModelOptions(CODEX_CURATED_MODELS, instance.customConfig?.customModels);
+    const customOnlyModels = mergeModelOptions([], instance.customConfig?.customModels);
     if (!instance.available || !instance.commandPath) {
       return {
         cliId: instance.id,
         status: "not_installed",
         available: false,
-        models,
-        defaultModelId: instance.customConfig?.defaultModel ?? models[0]?.id,
+        models: customOnlyModels,
+        defaultModelId: instance.customConfig?.defaultModel ?? customOnlyModels[0]?.id,
         commandPath: null,
         message: "未检测到 codex CLI"
       };
     }
 
+    const effectiveEnv = buildExternalCliEnv(this.env, instance.customConfig?.envVars);
     let version: string | undefined;
     try {
       const res = await streamCliProcess(instance.commandPath, ["--version"], {
         cwd: tmpdir(),
-        env: buildExternalCliEnv(this.env, instance.customConfig?.envVars),
+        env: effectiveEnv,
         signal,
         timeoutMs: 6_000
       });
@@ -187,7 +403,7 @@ export class CodexCliDriver implements CliDriver {
           cliId: instance.id,
           status: "error",
           available: true,
-          models,
+          models: customOnlyModels,
           commandPath: instance.commandPath,
           message: res.stderr.trim() || `codex --version 退出码 ${res.exitCode}`,
           probedAt: new Date().toISOString()
@@ -199,21 +415,21 @@ export class CodexCliDriver implements CliDriver {
         cliId: instance.id,
         status: "error",
         available: true,
-        models,
+        models: customOnlyModels,
         commandPath: instance.commandPath,
         message: err instanceof Error ? err.message : String(err),
         probedAt: new Date().toISOString()
       };
     }
 
-    if (!hasCodexAuth(this.env)) {
+    if (!hasCodexAuth(effectiveEnv)) {
       return {
         cliId: instance.id,
         status: "auth_required",
         available: true,
         authHint: CODEX_AUTH_HINT,
-        models,
-        defaultModelId: instance.customConfig?.defaultModel ?? models[0]?.id,
+        models: customOnlyModels,
+        defaultModelId: instance.customConfig?.defaultModel ?? customOnlyModels[0]?.id,
         version,
         commandPath: instance.commandPath,
         message: "已安装 Codex CLI，但尚未检测到登录态（~/.codex/auth.json）",
@@ -221,15 +437,22 @@ export class CodexCliDriver implements CliDriver {
       };
     }
 
+    const probedModels = await probeCodexAppServerModels(instance.commandPath, effectiveEnv, signal);
+    const models = mergeModelOptions(probedModels, instance.customConfig?.customModels);
+    const probedDefault = probedModels.find((m) => m.isDefault)?.id ?? probedModels[0]?.id;
+
     return {
       cliId: instance.id,
       status: "ready",
       available: true,
       models,
-      defaultModelId: instance.customConfig?.defaultModel ?? models[0]?.id,
+      defaultModelId: instance.customConfig?.defaultModel ?? probedDefault ?? models[0]?.id,
       version,
       commandPath: instance.commandPath,
-      message: `已就绪 · ${models.length} 个模型`,
+      message:
+        models.length > 0
+          ? `已就绪 · ${models.length} 个模型`
+          : "已就绪（未探测到模型列表，可手动输入模型）",
       probedAt: new Date().toISOString()
     };
   }

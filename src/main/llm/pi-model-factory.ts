@@ -152,6 +152,9 @@ export function resolvePiThinkingLevel(
     if (reasoningEffort === "off") {
       return { reasoning: false, thinkingLevel: "off" };
     }
+    if (reasoningEffort === "ultra") {
+      return { reasoning: true, thinkingLevel: "max" };
+    }
     return { reasoning: true, thinkingLevel: reasoningEffort };
   }
   const reasoning = isReasoningModelId(modelId);

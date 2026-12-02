@@ -216,6 +216,35 @@
   border-style: dashed;
 }
 
+.ns-asst-handoff-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0;
+  padding: 0 4px;
+}
+
+.ns-asst-handoff-line {
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background-color: var(--border-subtle);
+}
+
+.ns-asst-handoff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+}
+
 .ns-asst-msg-meta,
 .ns-asst-compact-head {
   display: flex;

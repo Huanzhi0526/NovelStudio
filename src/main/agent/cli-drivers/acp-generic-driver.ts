@@ -177,6 +177,12 @@ function resolveAcpEffortConfigValue(
   if (effectiveEffort === "off") {
     return values.find((v) => /^(?:off|none|disabled)$/i.test(v)) ?? null;
   }
+  if (effectiveEffort === "ultra") {
+    return values.find((v) => /^(?:max|xhigh|high)$/i.test(v)) ?? null;
+  }
+  if (effectiveEffort === "max") {
+    return values.find((v) => /^(?:xhigh|high)$/i.test(v)) ?? null;
+  }
   if (effectiveEffort === "xhigh") {
     return values.find((v) => /^(?:max|high)$/i.test(v)) ?? null;
   }
@@ -426,14 +432,17 @@ export class AcpGenericDriver implements CliDriver {
   ): Promise<{ text: string; model?: string; provider?: string }> {
     const spec = this.buildLaunchSpec(input.instance, input.opencodeEnvVars);
     mkdirSync(input.scratchCwd, { recursive: true });
+    let streamedText = "";
     const client = new AcpClient({
       command: spec.command,
       args: spec.args,
       cwd: input.scratchCwd,
       env: spec.env,
       useExactEnv: true,
+      stripEnvPrefixes: spec.stripPrefixes,
       onUpdate: (_sid, upd) => {
         if (upd.sessionUpdate === "agent_message_chunk" && typeof upd.content?.text === "string") {
+          streamedText += upd.content.text;
           input.onChunk(upd.content.text);
         }
       },
@@ -492,10 +501,16 @@ export class AcpGenericDriver implements CliDriver {
         timeoutMs: 90_000
       });
       return {
-        text: res.text,
+        text: (res.text || streamedText).trim(),
         model: appliedModel,
         provider: input.instance.id
       };
+    } catch (err) {
+      if (isAcpAuthError(err, client.lastStderr)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`${msg}（${this.defaultAuthHint}）`);
+      }
+      throw err;
     } finally {
       await client.close();
     }

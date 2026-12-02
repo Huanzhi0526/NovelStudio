@@ -470,8 +470,40 @@ rl.on("line", (line) => {
       binDir,
       "agy",
       `
+import { createInterface } from "node:readline";
 const args = process.argv.slice(2);
-console.log(JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "AGY_EXPAND:" + args.join(" ") } }));
+if (args[0] !== "acp") {
+  console.error("Expected acp subcommand, got: " + JSON.stringify(args));
+  process.exit(2);
+}
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+let chosenModel = "";
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
+  } else if (msg.method === "session/new") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "agy-exp-s1" } });
+  } else if (msg.method === "session/set_model") {
+    chosenModel = msg.params?.modelId || "";
+    send({ jsonrpc: "2.0", id: msg.id, result: {} });
+  } else if (msg.method === "session/prompt") {
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "agy-exp-s1",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "AGY_ACP_EXPAND:" + chosenModel + ":" + args.join(" ") }
+        }
+      }
+    });
+    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+  }
+});
 `
     );
 
@@ -543,7 +575,7 @@ console.log(JSON.stringify({ type: "content_block_delta", delta: { type: "text_d
     );
     expect(piOut.text).toBe("PI_EXPAND(gpt-4o)");
 
-    // 2. Switch expansionTarget to agy -> runs agy --output-format stream-json ... -p <prompt> in scratch dir
+    // 2. Switch expansionTarget to agy -> runs isolated `agy acp --sandbox --include-default-customizations=false`
     store.setChannelTarget("expansion", {
       kind: "external-cli",
       cliInstanceId: "agy",
@@ -564,8 +596,8 @@ console.log(JSON.stringify({ type: "content_block_delta", delta: { type: "text_d
       },
       new AbortController().signal
     );
-    expect(agyOut.text).toContain(
-      "AGY_EXPAND:--output-format stream-json --sandbox --disable-slash-commands --model gemini-2.5-pro -p "
+    expect(agyOut.text).toBe(
+      "AGY_ACP_EXPAND:gemini-2.5-pro:acp --sandbox --include-default-customizations=false"
     );
     expect(existsSync(join(dir, "expansion-scratch"))).toBe(true);
     // Assistant target stayed untouched

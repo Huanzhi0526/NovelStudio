@@ -127,7 +127,7 @@ describe("v0.3.0 Milestone 3: Model Normalizer, agy-driver, ApiConnectionManager
     expect(codexNormalized[0].supportedEfforts).toEqual(["low", "medium", "high"]);
   });
 
-  it("fixes agy-driver -p flag order, resolves variants/effort, and falls back to ACP for >6000 char prompts", async () => {
+  it("routes agy-driver expansion through isolated ACP with model/effort passthrough and zero MCP tools", async () => {
     const dir = makeTempDir("ns-m3-agy-driver-");
     const binDir = join(dir, "bin");
     mkdirSync(binDir, { recursive: true });
@@ -138,62 +138,69 @@ describe("v0.3.0 Milestone 3: Model Normalizer, agy-driver, ApiConnectionManager
       `
 import { createInterface } from "node:readline";
 const args = process.argv.slice(2);
-if (args[0] === "acp") {
-  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
-  let chosenModel = "";
-  rl.on("line", (line) => {
-    if (!line.trim()) return;
-    const msg = JSON.parse(line);
-    if (msg.method === "initialize") {
-      send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
-    } else if (msg.method === "session/new") {
-      send({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: {
-          sessionId: "agy-s1",
-          models: {
-            availableModels: [
-              { id: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)" },
-              { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" }
-            ]
-          }
-        }
-      });
-    } else if (msg.method === "session/set_model") {
-      chosenModel = msg.params?.modelId || "";
-      send({ jsonrpc: "2.0", id: msg.id, result: {} });
-    } else if (msg.method === "session/prompt") {
-      const promptLen = (msg.params?.prompt?.[0]?.text || "").length;
-      send({
-        jsonrpc: "2.0",
-        method: "session/update",
-        params: {
-          sessionId: "agy-s1",
-          update: {
-            sessionUpdate: "agent_message_chunk",
-            content: { type: "text", text: "ACP_FALLBACK:" + chosenModel + ":" + promptLen }
-          }
-        }
-      });
-      send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
-    }
-  });
-} else {
-  // Print mode: ensure -p is immediately followed by the prompt, NOT --output-format
-  const pIdx = args.indexOf("-p");
-  if (pIdx < 0 || pIdx + 1 >= args.length || args[pIdx + 1].startsWith("--")) {
-    console.error("Invalid -p argument position: " + JSON.stringify(args));
-    process.exit(2);
-  }
-  console.log(
-    JSON.stringify({
-      type: "content_block_delta",
-      delta: { type: "text_delta", text: "ARGS=" + JSON.stringify(args.slice(0, -1)) }
-    })
-  );
+if (args[0] !== "acp") {
+  console.error("Unexpected non-ACP agy invocation: " + JSON.stringify(args));
+  process.exit(2);
 }
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+let chosenModel = "";
+let chosenEffort = "";
+let mcpCount = -1;
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
+  } else if (msg.method === "session/new") {
+    mcpCount = Array.isArray(msg.params?.mcpServers) ? msg.params.mcpServers.length : -1;
+    send({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        sessionId: "agy-s1",
+        models: {
+          availableModels: [
+            { id: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)" },
+            { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" }
+          ]
+        },
+        configOptions: [
+          {
+            id: "thought_level",
+            currentValue: "high",
+            options: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }]
+          }
+        ]
+      }
+    });
+  } else if (msg.method === "session/set_model") {
+    chosenModel = msg.params?.modelId || "";
+    send({ jsonrpc: "2.0", id: msg.id, result: {} });
+  } else if (msg.method === "session/set_config_option") {
+    if (msg.params?.configId === "thought_level") {
+      chosenEffort = msg.params?.value || "";
+    }
+    send({ jsonrpc: "2.0", id: msg.id, result: {} });
+  } else if (msg.method === "session/prompt") {
+    const promptLen = (msg.params?.prompt?.[0]?.text || "").length;
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "agy-s1",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: {
+            type: "text",
+            text: "ACP_OK:" + chosenModel + ":" + chosenEffort + ":mcp=" + mcpCount + ":len=" + promptLen
+          }
+        }
+      }
+    });
+    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+  }
+});
 `
     );
 
@@ -211,7 +218,7 @@ if (args[0] === "acp") {
     const instance = registry.getInstance("agy", false)!;
     const driver = registry.getDriverForInstance("agy");
 
-    // 1. Short prompt with variant match -> resolves gemini-4-neon + high => --model gemini-4-neon-high, -p at end
+    // 1. Short prompt with variant match -> resolves gemini-4-neon + high => session/set_model gemini-4-neon-high
     const shortRes = await driver.runExpansion({
       instance,
       modelId: "gemini-4-neon",
@@ -222,11 +229,9 @@ if (args[0] === "acp") {
       signal: new AbortController().signal,
       onChunk: () => {}
     });
-    expect(shortRes.text).toBe(
-      'ARGS=["--output-format","stream-json","--sandbox","--disable-slash-commands","--model","gemini-4-neon-high","-p"]'
-    );
+    expect(shortRes.text).toMatch(/^ACP_OK:gemini-4-neon-high::mcp=0:len=/);
 
-    // 2. Non-variant model with explicit effort -> passes --effort medium before -p
+    // 2. Non-variant model with explicit effort -> passes thought_level=medium via session/set_config_option
     const effortRes = await driver.runExpansion({
       instance,
       modelId: "gemini-2.5-pro",
@@ -237,11 +242,9 @@ if (args[0] === "acp") {
       signal: new AbortController().signal,
       onChunk: () => {}
     });
-    expect(effortRes.text).toBe(
-      'ARGS=["--output-format","stream-json","--sandbox","--disable-slash-commands","--model","gemini-2.5-pro","--effort","medium","-p"]'
-    );
+    expect(effortRes.text).toMatch(/^ACP_OK:gemini-2\.5-pro:medium:mcp=0:len=/);
 
-    // 3. Long prompt (> 6000 chars) falls back to isolated ACP session
+    // 3. Long prompt (> 6000 chars) also runs cleanly over isolated ACP
     const longRes = await driver.runExpansion({
       instance,
       modelId: "gemini-4-neon",
@@ -252,7 +255,7 @@ if (args[0] === "acp") {
       signal: new AbortController().signal,
       onChunk: () => {}
     });
-    expect(longRes.text).toMatch(/^ACP_FALLBACK:gemini-4-neon-low:6\d{3}$/);
+    expect(longRes.text).toMatch(/^ACP_OK:gemini-4-neon-low::mcp=0:len=6\d{3}$/);
 
     // 4. Codex driver forwards -c model_reasoning_effort=<level>
     const codexBin = makeNodeCliBinary(

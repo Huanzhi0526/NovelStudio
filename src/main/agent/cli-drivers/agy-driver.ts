@@ -1,11 +1,8 @@
-import { mkdirSync } from "node:fs";
-import {
-  CLI_DEFAULT_MODEL_ID,
-  type CliInstanceInfo,
-  type CliModelOption,
-  type CliProbeResult
+import type {
+  CliInstanceInfo,
+  CliModelOption,
+  CliProbeResult
 } from "../../../shared/types";
-import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
 import {
   AcpGenericDriver,
   isAcpAuthError,
@@ -13,13 +10,11 @@ import {
 } from "./acp-generic-driver";
 import { streamCliProcess } from "./subprocess-runner";
 import {
-  assertSafeCliModelId,
   buildExternalCliEnv,
   type CliDriverExpansionInput
 } from "./types";
 
 const AGY_AUTH_HINT = "请在终端运行 agy 完成登录后重试";
-const MAX_AGY_CLI_PROMPT_CHARS = 4_000;
 
 export function parseAgyModelsOutput(stdout: string): CliModelOption[] {
   const trimmed = stdout.trim();
@@ -77,6 +72,13 @@ export function extractAgyStreamJsonText(line: string): {
     if (obj.type === "error" || (obj.is_error === true && typeof obj.result === "string")) {
       return { error: String(obj.message || obj.error || obj.result || "agy 执行失败") };
     }
+    if (obj.type === "stream_event" && obj.event && typeof obj.event === "object") {
+      const ev = obj.event as Record<string, unknown>;
+      if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta === "object") {
+        const text = (ev.delta as Record<string, unknown>).text;
+        if (typeof text === "string") return { delta: text };
+      }
+    }
     if (obj.type === "content_block_delta" && obj.delta && typeof obj.delta === "object") {
       const text = (obj.delta as Record<string, unknown>).text;
       if (typeof text === "string") return { delta: text };
@@ -104,6 +106,9 @@ export function extractAgyStreamJsonText(line: string): {
     }
     if (typeof obj.text === "string") {
       return { delta: obj.text };
+    }
+    if (typeof obj.content === "string") {
+      return { delta: obj.content };
     }
   } catch {
     // non-json line handled by caller
@@ -168,93 +173,7 @@ export class AgyCliDriver extends AcpGenericDriver {
     if (!input.instance.commandPath) {
       throw new Error("未检测到 agy 可执行文件");
     }
-    mkdirSync(input.scratchCwd, { recursive: true });
-
-    const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;
-    if (prompt.length > MAX_AGY_CLI_PROMPT_CHARS) {
-      return super.runExpansion(input);
-    }
-
-    const { effectiveModelId, effectiveEffort } = resolveEffectiveCliModelAndEffort(
-      "agy",
-      input.instance.probe.models,
-      input.modelId,
-      input.reasoningEffort
-    );
-    const explicitModel =
-      effectiveModelId && effectiveModelId !== CLI_DEFAULT_MODEL_ID
-        ? assertSafeCliModelId(effectiveModelId)
-        : "";
-    const modelArgs = explicitModel ? ["--model", explicitModel] : [];
-    const effortArgs =
-      effectiveEffort && effectiveEffort !== "off" ? ["--effort", effectiveEffort] : [];
-
-    const args = [
-      "--output-format",
-      "stream-json",
-      "--sandbox",
-      "--disable-slash-commands",
-      ...modelArgs,
-      ...effortArgs,
-      "-p",
-      prompt
-    ];
-
-    let deltaText = "";
-    let lastSnapshotText = "";
-    let plainFallback = "";
-    let streamError: string | null = null;
-
-    const res = await streamCliProcess(input.instance.commandPath, args, {
-      cwd: input.scratchCwd,
-      env: buildExternalCliEnv(process.env, input.instance.customConfig?.envVars),
-      signal: input.signal,
-      timeoutMs: 90_000,
-      onStdoutLine: (line) => {
-        const parsed = extractAgyStreamJsonText(line);
-        if (parsed.error) {
-          streamError = parsed.error;
-          return;
-        }
-        if (parsed.delta) {
-          deltaText += parsed.delta;
-          input.onChunk(parsed.delta);
-          return;
-        }
-        if (parsed.finalText) {
-          lastSnapshotText = parsed.finalText;
-          return;
-        }
-        if (!line.startsWith("{")) {
-          plainFallback += (plainFallback ? "\n" : "") + line;
-          input.onChunk(line);
-        }
-      }
-    });
-
-    if (streamError) {
-      if (isAcpAuthError(streamError, res.stderr)) {
-        throw new Error(`${streamError}（${AGY_AUTH_HINT}）`);
-      }
-      throw new Error(streamError);
-    }
-
-    if (res.exitCode !== 0) {
-      if (isAcpAuthError(res.stderr, res.stdout)) {
-        throw new Error(`Antigravity CLI 需要登录：${AGY_AUTH_HINT}`);
-      }
-      throw new Error(res.stderr.trim() || `agy 退出码 ${res.exitCode}`);
-    }
-
-    const finalOut = (deltaText || lastSnapshotText || plainFallback).trim();
-    if (finalOut && !deltaText && lastSnapshotText) {
-      input.onChunk(finalOut);
-    }
-
-    return {
-      text: finalOut,
-      model: explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID ? explicitModel : undefined,
-      provider: input.instance.id
-    };
+    // Always run via zero-tool isolated ACP single-turn session (`agy acp --sandbox --include-default-customizations=false`)
+    return super.runExpansion(input);
   }
 }

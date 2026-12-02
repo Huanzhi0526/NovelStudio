@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowDown,
+  ArrowRightLeft,
   BookOpen,
   Check,
   Copy,
@@ -167,6 +168,26 @@ export function MessageTimeline({
                     ))}
                   </div>
                 )}
+              </div>
+            );
+          }
+
+          if (msg.kind === "handoff") {
+            return (
+              <div key={msg.id} className="ns-asst-handoff-row" role="status">
+                <span className="ns-asst-handoff-line" aria-hidden="true" />
+                <span
+                  className="ns-asst-handoff-pill"
+                  title={
+                    msg.handoffMeta
+                      ? `${msg.handoffMeta.fromLabel} → ${msg.handoffMeta.toLabel}（已交接前序 ${msg.handoffMeta.omittedCount} 条消息上下文）`
+                      : msg.text
+                  }
+                >
+                  <ArrowRightLeft size={11} />
+                  <span className="ns-ellipsis">{msg.text}</span>
+                </span>
+                <span className="ns-asst-handoff-line" aria-hidden="true" />
               </div>
             );
           }

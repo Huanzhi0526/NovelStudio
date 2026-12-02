@@ -274,6 +274,7 @@ export type {
   AssistantBookScopePayload,
   AssistantCheckpoint,
   AssistantFileChange,
+  AssistantHandoffMeta,
   AssistantMessage,
   AssistantPermissionOption,
   AssistantPermissionPrompt,

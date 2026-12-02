@@ -10,7 +10,9 @@ export const REASONING_EFFORT_ORDER: readonly ReasoningEffortLevel[] = [
   "low",
   "medium",
   "high",
-  "xhigh"
+  "xhigh",
+  "max",
+  "ultra"
 ];
 
 export const REASONING_EFFORT_LABELS: Record<ReasoningEffortLevel, string> = {
@@ -19,11 +21,13 @@ export const REASONING_EFFORT_LABELS: Record<ReasoningEffortLevel, string> = {
   low: "低",
   medium: "中",
   high: "高",
-  xhigh: "极高"
+  xhigh: "极高",
+  max: "最高",
+  ultra: "超深"
 };
 
-const EFFORT_ID_SUFFIX_RE = /^(.+?)[-_](xhigh|high|medium|low|off|max)$/i;
-const EFFORT_NAME_SUFFIX_RE = /^(.+?)\s*[（(](xhigh|high|medium|low|off|max)[)）]$/i;
+const EFFORT_ID_SUFFIX_RE = /^(.+?)[-_](xhigh|high|medium|low|off|max|ultra)$/i;
+const EFFORT_NAME_SUFFIX_RE = /^(.+?)\s*[（(](xhigh|high|medium|low|off|max|ultra)[)）]$/i;
 
 export function isReasoningEffortLevel(value: unknown): value is ReasoningEffortLevel {
   return (
@@ -32,7 +36,9 @@ export function isReasoningEffortLevel(value: unknown): value is ReasoningEffort
     value === "low" ||
     value === "medium" ||
     value === "high" ||
-    value === "xhigh"
+    value === "xhigh" ||
+    value === "max" ||
+    value === "ultra"
   );
 }
 
@@ -52,10 +58,14 @@ export function normalizeEffortToken(token: string): ReasoningEffortLevel | null
     case "high":
       return "high";
     case "xhigh":
-    case "max":
     case "extra-high":
     case "extra_high":
       return "xhigh";
+    case "max":
+    case "maximum":
+      return "max";
+    case "ultra":
+      return "ultra";
     default:
       return null;
   }
@@ -106,7 +116,6 @@ interface ParsedVariant {
   baseId: string;
   baseName: string;
   effort: ReasoningEffortLevel | null;
-  isMaxAlias: boolean;
   raw: CliModelOption;
 }
 
@@ -123,14 +132,11 @@ function parseRawModelVariant(raw: CliModelOption): ParsedVariant {
 
   const baseId = idMatch && idEffort ? idMatch[1].trim() : rawId;
   const baseName = nameMatch && nameEffort ? nameMatch[1].trim() : rawName;
-  const isMaxAlias =
-    (idMatch?.[2]?.toLowerCase() === "max") || (nameMatch?.[2]?.toLowerCase() === "max");
 
   return {
     baseId: baseId || rawId,
     baseName: baseName || baseId || rawId,
     effort,
-    isMaxAlias,
     raw
   };
 }
@@ -144,6 +150,10 @@ export function normalizeCliModels(
     name: string;
     description?: string;
     hasUnsuffixedBase: boolean;
+    hasExplicitSupportedEfforts: boolean;
+    explicitEfforts: Set<ReasoningEffortLevel>;
+    defaultEffort?: ReasoningEffortLevel;
+    isDefault?: boolean;
     variantIdByEffort: Partial<Record<ReasoningEffortLevel, string>>;
     effortsFromVariants: Set<ReasoningEffortLevel>;
   }
@@ -161,6 +171,8 @@ export function normalizeCliModels(
         name: parsed.baseName,
         ...(raw.description ? { description: raw.description } : {}),
         hasUnsuffixedBase: parsed.effort === null,
+        hasExplicitSupportedEfforts: false,
+        explicitEfforts: new Set(),
         variantIdByEffort: {},
         effortsFromVariants: new Set()
       };
@@ -171,14 +183,28 @@ export function normalizeCliModels(
       bucket.description = raw.description;
     }
 
+    if (Array.isArray(raw.supportedEfforts)) {
+      bucket.hasExplicitSupportedEfforts = true;
+      for (const eff of raw.supportedEfforts) {
+        if (isReasoningEffortLevel(eff) && eff !== "default") {
+          bucket.explicitEfforts.add(eff);
+        }
+      }
+    }
+    if (raw.defaultEffort && isReasoningEffortLevel(raw.defaultEffort) && !bucket.defaultEffort) {
+      bucket.defaultEffort = raw.defaultEffort;
+    }
+    if (raw.isDefault) {
+      bucket.isDefault = true;
+    }
+
     if (parsed.effort === null) {
       bucket.hasUnsuffixedBase = true;
       bucket.id = parsed.baseId;
       bucket.name = parsed.baseName;
     } else {
       bucket.effortsFromVariants.add(parsed.effort);
-      const existing = bucket.variantIdByEffort[parsed.effort];
-      if (!existing || !parsed.isMaxAlias) {
+      if (!bucket.variantIdByEffort[parsed.effort]) {
         bucket.variantIdByEffort[parsed.effort] = raw.id.trim();
       }
     }
@@ -187,15 +213,25 @@ export function normalizeCliModels(
   const out: NormalizedModelOption[] = [];
   for (const bucket of buckets.values()) {
     const hasVariants = bucket.effortsFromVariants.size > 0;
-    const supportedEfforts = hasVariants
-      ? sortEfforts(bucket.effortsFromVariants)
-      : inferSupportedEfforts(cliId, bucket.id);
+    const supportedEfforts = bucket.hasExplicitSupportedEfforts
+      ? sortEfforts(
+          hasVariants
+            ? [...bucket.explicitEfforts, ...bucket.effortsFromVariants]
+            : bucket.explicitEfforts
+        )
+      : hasVariants
+        ? sortEfforts(bucket.effortsFromVariants)
+        : inferSupportedEfforts(cliId, bucket.id);
 
     out.push({
       id: bucket.id,
       name: bucket.name,
       ...(bucket.description ? { description: bucket.description } : {}),
-      ...(supportedEfforts.length > 0 ? { supportedEfforts } : {}),
+      ...(bucket.hasExplicitSupportedEfforts || supportedEfforts.length > 0
+        ? { supportedEfforts }
+        : {}),
+      ...(bucket.defaultEffort ? { defaultEffort: bucket.defaultEffort } : {}),
+      ...(bucket.isDefault ? { isDefault: true } : {}),
       ...(hasVariants ? { variantIdByEffort: bucket.variantIdByEffort } : {})
     });
   }
