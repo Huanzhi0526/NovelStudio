@@ -39,5 +39,6 @@
 | 编号 | 决策主题 | 状态 | 关联版本 |
 | :--- | :--- | :---: | :---: |
 | [`0001`](./0001-builtin-pi-harness-and-cli-driver-registry.md) | 内置默认 Harness 切换为 Pi、双模块通道解耦与多协议外部 CLI 注册表 | Accepted | `v0.2.0` |
-| [`0002`](./0002-zero-intrusion-local-kb-and-kb-first-retrieval.md) | 外部本地知识库零侵入兼容与知识库优先输出机制 | Accepted | `v0.2.0` |
+| [`0002`](./0002-zero-intrusion-local-kb-and-kb-first-retrieval.md) | 外部本地知识库零侵入兼容与知识库优先输出机制 | Extended by [`0004`](./0004-universal-hybrid-kb-and-unified-storyline-canvas.md) | `v0.2.0` |
 | [`0003`](./0003-writer-first-editor-and-decoupled-feature-modules.md) | 无源码感写作编辑器、通用 API 连接池与功能模块插件化解耦 | Accepted | `v0.3.0` |
+| [`0004`](./0004-universal-hybrid-kb-and-unified-storyline-canvas.md) | 三层通用混合向量知识库、同画布递归故事线白板与一体化桌面壳层 | Accepted | `v0.4.0` |

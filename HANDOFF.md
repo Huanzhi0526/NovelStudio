@@ -3,7 +3,11 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已发布 `v0.3.0`（矢车菊 Centaurea）**，Milestone 1–5 已交付。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.3.0)
+- **已完成 `v0.4.0` 需求归档与开发方案制定（待进入 `v0.4.0` Milestone 1 施工）**：
+  - 已整理归档 `v0.3.0` 实测图文反馈：[`docs/feedback/v0.3.0.md`](docs/feedback/v0.3.0.md)
+  - 已完成 `/grill-me` 全量设计决策对齐并产出 `v0.4.0` 开发方案与 ADR：[`docs/plans/v0.4.0.md`](docs/plans/v0.4.0.md) · [`docs/adr/0004-universal-hybrid-kb-and-unified-storyline-canvas.md`](docs/adr/0004-universal-hybrid-kb-and-unified-storyline-canvas.md)
+  - 下一步入口：按 [`docs/plans/v0.4.0.md`](docs/plans/v0.4.0.md) 第四节依次推进 `v0.4.0` Milestone 1–5。
+- **当前已发布正式版本为 `v0.3.0`（矢车菊 Centaurea）**，Milestone 1–5 已交付。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.3.0)
   - 已归档 `v0.2.0` 试用反馈与方案 ADR：[`docs/feedback/v0.2.0.md`](docs/feedback/v0.2.0.md) · [`docs/plans/v0.3.0.md`](docs/plans/v0.3.0.md) · [`docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md`](docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md)
   - 已生成发布说明：[`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)
   - 本地门禁全绿：`npm run check-licenses`（688 包 0 违规）、`npm run typecheck`（0 errors）、`npm test`（33 套测试套件 / 148 项测试全绿）、`npm run build` 与 Linux `electron-builder --dir` 实测冒烟（`app.asar` 启动正常、`node:sqlite` 可用、`app-update.yml` 指向 `Huanzhi0526/NovelStudio`、包内零 `opencode` 二进制、运行时锁定沿用既有 `Novel Studio` 用户数据目录）。
