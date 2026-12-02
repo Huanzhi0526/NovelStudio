@@ -18,11 +18,13 @@ import { CliRegistry } from "./agent/cli-drivers/cli-registry";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
 import { syncBookBoardLinks } from "./book/board-link-sync";
+import { syncBookCardLinks } from "./book/card-store";
 import { syncBookForeshadowLinks } from "./book/foreshadow-store";
 import { BookTimeMachineService } from "./book/time-machine";
 import { detectWorkspaceMode } from "./book/workspace-scope";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerBoardIpcHandlers } from "./ipc/board-ipc";
+import { registerCardIpcHandlers } from "./ipc/card-ipc";
 import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
 import { registerForeshadowIpcHandlers } from "./ipc/foreshadow-ipc";
 import { assertTrustedIpcSender } from "./ipc/ipc-guard";
@@ -599,7 +601,8 @@ app.whenReady().then(() => {
       };
     },
     onEvent: (event) => broadcastToWindows("assistant:event", event),
-    onBoardChanged: (event) => broadcastToWindows("board:changed", event)
+    onBoardChanged: (event) => broadcastToWindows("board:changed", event),
+    onCardsChanged: (event) => broadcastToWindows("cards:changed", event)
   });
 
   const expansionRunner = new StatelessExpansionRunner({
@@ -654,6 +657,20 @@ app.whenReady().then(() => {
             }
           } catch (err) {
             console.error("[NovelStudio] onEntryRenamed foreshadow sync failed:", err);
+          }
+          try {
+            const syncedCards = syncBookCardLinks(workspaceRoot, [
+              { from: oldRelPath, to: newRelPath }
+            ]);
+            if (syncedCards.changed && syncedCards.collection) {
+              broadcastToWorkspaceWindows(workspaceRoot, "cards:changed", {
+                bookId: ".",
+                bookRoot: canonicalizePath(workspaceRoot),
+                collection: syncedCards.collection
+              });
+            }
+          } catch (err) {
+            console.error("[NovelStudio] onEntryRenamed card sync failed:", err);
           }
           if (timeMachineService && oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
             timeMachineService.migratePathPrefix(workspaceRoot, oldRelPath, newRelPath);
@@ -710,6 +727,20 @@ app.whenReady().then(() => {
               }
             } catch (err) {
               console.error("[NovelStudio] onEntryRenamed foreshadow sync failed:", err);
+            }
+            try {
+              const syncedCards = syncBookCardLinks(bookRoot, [
+                { from: bookFrom, to: bookTo }
+              ]);
+              if (syncedCards.changed && syncedCards.collection) {
+                broadcastToWorkspaceWindows(workspaceRoot, "cards:changed", {
+                  bookId: oldParts[0],
+                  bookRoot: canonicalizePath(bookRoot),
+                  collection: syncedCards.collection
+                });
+              }
+            } catch (err) {
+              console.error("[NovelStudio] onEntryRenamed card sync failed:", err);
             }
             if (timeMachineService && oldParts.length >= 3 && oldParts[1] === MANUSCRIPT_DIR_NAME) {
               timeMachineService.migratePathPrefix(bookRoot, oldRelPath, newRelPath);
@@ -802,6 +833,19 @@ app.whenReady().then(() => {
         console.error("[NovelStudio] onChaptersNormalized foreshadow sync failed:", err);
       }
 
+      try {
+        const syncedCards = syncBookCardLinks(bookRoot, boardPairs);
+        if (syncedCards.changed && syncedCards.collection) {
+          broadcastToWorkspaceWindows(workspaceRoot, "cards:changed", {
+            bookId,
+            bookRoot: canonicalBook,
+            collection: syncedCards.collection
+          });
+        }
+      } catch (err) {
+        console.error("[NovelStudio] onChaptersNormalized card sync failed:", err);
+      }
+
       if (!timeMachineService) return;
       const token = randomUUID();
       const staged: Array<{ tmp: string; to: string }> = [];
@@ -855,6 +899,12 @@ app.whenReady().then(() => {
     getWorkspaceRootForSender,
     broadcastForeshadowChanged: (workspaceRoot, event) =>
       broadcastToWorkspaceWindows(workspaceRoot, "foreshadow:changed", event)
+  });
+
+  registerCardIpcHandlers({
+    getWorkspaceRootForSender,
+    broadcastCardsChanged: (workspaceRoot, event) =>
+      broadcastToWorkspaceWindows(workspaceRoot, "cards:changed", event)
   });
 
   registerSettingsIpcHandlers({

@@ -1,10 +1,17 @@
-import type {
-  BookVisualBoard,
-  BookVisualBoardV1,
-  StoryBoardEdge,
-  StoryBoardNode,
-  StoryCanvasPage,
-  StoryScratchCard
+import {
+  normalizeCardColor,
+  type BookCard,
+  type BookCardCollection,
+  type BookVisualBoard,
+  type BookVisualBoardV1,
+  type BookVisualBoardV2,
+  type StoryBoardEdge,
+  type StoryBoardNode,
+  type StoryCanvasCardPlacement,
+  type StoryCanvasFrame,
+  type StoryCanvasPage,
+  type StoryCanvasPageV2,
+  type StoryScratchCard
 } from "../../shared/types";
 
 export const DEFAULT_MAIN_PAGE_ID = "page-main";
@@ -24,7 +31,7 @@ function makeUniqueId(base: string, used: Set<string>): string {
  * Losslessly migrates a v1 `BookVisualBoardV1` configuration into the v2 multi-page
  * recursive canvas + scratchpad structure.
  */
-export function migrateBoardV1ToV2(v1: BookVisualBoardV1): BookVisualBoard {
+export function migrateBoardV1ToV2(v1: BookVisualBoardV1): BookVisualBoardV2 {
   const laneColorById = new Map<string, string>();
   for (const lane of v1.storylineBoard.lanes) {
     if (lane.id && lane.color) {
@@ -84,7 +91,7 @@ export function migrateBoardV1ToV2(v1: BookVisualBoardV1): BookVisualBoard {
     });
   }
 
-  const mainPage: StoryCanvasPage = {
+  const mainPage: StoryCanvasPageV2 = {
     id: DEFAULT_MAIN_PAGE_ID,
     name: DEFAULT_MAIN_PAGE_NAME,
     edgeStyle: "polyline",
@@ -94,7 +101,7 @@ export function migrateBoardV1ToV2(v1: BookVisualBoardV1): BookVisualBoard {
     edges: mainEdges
   };
 
-  const pages: StoryCanvasPage[] = [mainPage];
+  const pages: StoryCanvasPageV2[] = [mainPage];
   const usedPageIds = new Set<string>([mainPage.id]);
 
   const yMin = v1.curveChart.yMin;
@@ -184,5 +191,154 @@ export function migrateBoardV1ToV2(v1: BookVisualBoardV1): BookVisualBoard {
     activePageId: mainPage.id,
     pages,
     scratchpad
+  };
+}
+
+/**
+ * Losslessly migrates a v2 `BookVisualBoardV2` configuration into v3:
+ * - Every `v2.scratchpad` item becomes a `BookCard`
+ * - Every `v2` page `card` node becomes a `BookCard` + `StoryCanvasCardPlacement` with computed absolute position
+ * - Every `v2` page `group` node becomes a flat `StoryCanvasFrame` at its computed absolute position
+ * - Preserves all valid card-to-card `edges` cleanly
+ */
+export function migrateBoardV2ToV3(
+  v2: BookVisualBoardV2,
+  existingCards?: BookCardCollection
+): { board: BookVisualBoard; migratedCards: BookCard[] } {
+  const nowIso = v2.updatedAt || new Date().toISOString();
+  const existingById = new Map<string, BookCard>(
+    (existingCards?.cards ?? []).map((card) => [card.id, card])
+  );
+  const usedCardIds = new Set<string>(existingById.keys());
+  const migratedCards: BookCard[] = [];
+
+  const registerMigratedCard = (
+    rawId: string,
+    title: string,
+    summary?: string,
+    linkedRelPath?: string,
+    color?: string
+  ): string => {
+    const content = summary ?? "";
+    const existing = existingById.get(rawId);
+    if (existing && existing.title === title && existing.content === content) {
+      usedCardIds.add(rawId);
+      return rawId;
+    }
+
+    const cardId = makeUniqueId(rawId, usedCardIds);
+    migratedCards.push({
+      id: cardId,
+      title,
+      content,
+      color: normalizeCardColor(color),
+      tags: [],
+      origin: linkedRelPath ? { kind: "doc-whole", relPath: linkedRelPath } : { kind: "manual" },
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+    return cardId;
+  };
+
+  const pages: StoryCanvasPage[] = v2.pages.map((page) => {
+    const nodeById = new Map<string, StoryBoardNode>(page.nodes.map((n) => [n.id, n]));
+    const absPosCache = new Map<string, { x: number; y: number }>();
+
+    const resolveAbsPos = (node: StoryBoardNode): { x: number; y: number } => {
+      const cached = absPosCache.get(node.id);
+      if (cached) return cached;
+      const visited = new Set<string>([node.id]);
+      let x = node.position.x;
+      let y = node.position.y;
+      let cursor = node.parentId;
+      while (cursor && !visited.has(cursor)) {
+        visited.add(cursor);
+        const parent = nodeById.get(cursor);
+        if (!parent) break;
+        x += parent.position.x;
+        y += parent.position.y;
+        cursor = parent.parentId;
+      }
+      const pos = { x, y };
+      absPosCache.set(node.id, pos);
+      return pos;
+    };
+
+    const frames: StoryCanvasFrame[] = [];
+    const placements: StoryCanvasCardPlacement[] = [];
+    const placementIds = new Set<string>();
+
+    for (const node of page.nodes) {
+      const absPos = resolveAbsPos(node);
+      if (node.kind === "group") {
+        frames.push({
+          id: node.id,
+          title: node.title,
+          ...(node.color ? { color: normalizeCardColor(node.color) } : {}),
+          position: absPos,
+          size: node.expandedSize
+            ? { width: node.expandedSize.width, height: node.expandedSize.height }
+            : { width: 420, height: 260 }
+        });
+        continue;
+      }
+
+      const cardId = registerMigratedCard(
+        node.id,
+        node.title,
+        node.summary,
+        node.linkedRelPath,
+        node.color
+      );
+      placementIds.add(node.id);
+      placements.push({
+        id: node.id,
+        cardId,
+        position: absPos,
+        ...(node.expandedSize
+          ? { size: { width: node.expandedSize.width, height: node.expandedSize.height } }
+          : {})
+      });
+    }
+
+    const seenEdgeIds = new Set<string>();
+    const edges: StoryBoardEdge[] = [];
+    for (const edge of page.edges) {
+      if (!placementIds.has(edge.source) || !placementIds.has(edge.target)) {
+        continue;
+      }
+      if (seenEdgeIds.has(edge.id)) continue;
+      seenEdgeIds.add(edge.id);
+      edges.push({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        ...(edge.label !== undefined ? { label: edge.label } : {}),
+        ...(edge.dashed !== undefined ? { dashed: edge.dashed } : {})
+      });
+    }
+
+    return {
+      id: page.id,
+      name: page.name,
+      edgeStyle: page.edgeStyle,
+      frames,
+      placements,
+      edges
+    };
+  });
+
+  for (const sc of v2.scratchpad) {
+    registerMigratedCard(sc.id, sc.title, sc.summary, sc.linkedRelPath, sc.color);
+  }
+
+  return {
+    board: {
+      version: 3,
+      updatedAt: v2.updatedAt,
+      activePageId: v2.activePageId,
+      pages
+    },
+    migratedCards
   };
 }

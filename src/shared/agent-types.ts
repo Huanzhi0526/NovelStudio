@@ -278,6 +278,7 @@ export interface AssistantHandoffMeta {
   fromLabel: string;
   toLabel: string;
   omittedCount: number;
+  handoffSummary?: string;
 }
 
 export interface AssistantMessage {

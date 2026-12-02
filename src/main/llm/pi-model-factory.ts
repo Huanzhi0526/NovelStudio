@@ -94,7 +94,8 @@ export function isReasoningModelId(modelId: string): boolean {
 
 function resolveOpenAiCompat(
   idOrProvider: string,
-  normalizedBaseUrl: string
+  normalizedBaseUrl: string,
+  reasoningEffort?: ReasoningEffortLevel
 ): OpenAICompletionsCompat | undefined {
   const hostname = new URL(normalizedBaseUrl).hostname.toLowerCase();
   if (idOrProvider === "openai" && hostname === "api.openai.com") {
@@ -117,6 +118,8 @@ function resolveOpenAiCompat(
     compat.thinkingFormat = "qwen";
   } else if (idOrProvider === "openrouter" || hostname.includes("openrouter.ai")) {
     compat.thinkingFormat = "openrouter";
+  } else if (reasoningEffort && reasoningEffort !== "default" && reasoningEffort !== "off") {
+    compat.supportsReasoningEffort = true;
   }
 
   return compat;
@@ -233,7 +236,7 @@ export function createPiModelFromConnection(
         ? 200_000
         : DEFAULT_CONTEXT_WINDOW,
     maxTokens: DEFAULT_MAX_TOKENS,
-    compat: resolveOpenAiCompat(connId, normalizedBaseUrl)
+    compat: resolveOpenAiCompat(connId, normalizedBaseUrl, reasoningEffort)
   };
   return { model, apiKey, thinkingLevel };
 }

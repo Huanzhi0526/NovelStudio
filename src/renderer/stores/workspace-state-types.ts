@@ -1,8 +1,11 @@
+import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import type { DocCreateCategory } from "../../shared/doc-templates";
 import { countNovelNetWords } from "../../shared/markdown-clean";
 import type {
   AppSettings,
   BookContextInfo,
+  BookshelfBookEntry,
+  BookshelfCatalogState,
   DraftRecoveryEntry,
   ExpansionSyntaxOptions,
   FileTreeNode,
@@ -15,6 +18,23 @@ import type {
   WorkspaceSnapshot,
   WorkspaceViewState
 } from "../../shared/types";
+
+export type AppViewMode = "home" | "workbench";
+
+export type RightRailTab =
+  | "assistant"
+  | "cards"
+  | "compare"
+  | "kb"
+  | "foreshadow"
+  | "docked-doc";
+
+export type PendingEditorJump = {
+  relPath: string;
+  snippet?: string;
+  line?: number;
+  ts: number;
+};
 
 export interface OpenFileBuffer {
   relPath: string;
@@ -41,6 +61,8 @@ export type UnsavedChangesAction =
   | { kind: "open-workspace"; targetPath?: string }
   | { kind: "create-demo" }
   | { kind: "close-workspace" }
+  | { kind: "open-bookshelf-book"; entry: BookshelfBookEntry }
+  | { kind: "close-book-to-home" }
   | { kind: "close-window"; requestId: string; reason: "close" | "quit" };
 
 export interface UnsavedChangesRequest {
@@ -103,6 +125,14 @@ export interface EvidenceReaderTarget {
 
 export interface WorkspaceState {
   initialized: boolean;
+  viewMode: AppViewMode;
+  rightRailTab: RightRailTab;
+  dockedDocRelPath: string | null;
+  entityModalRelPath: string | null;
+  compareRelPath: string | null;
+  bookshelfCatalog: BookshelfCatalogState | null;
+  bookshelfLoading: boolean;
+  pendingEditorJump: PendingEditorJump | null;
   theme: ThemeMode;
   settings: AppSettings | null;
   snapshot: WorkspaceSnapshot | null;
@@ -138,7 +168,24 @@ export interface WorkspaceState {
   createDocModal: CreateDocModalState | null;
   lastCreatedBookId: string | null;
 
-  init(options?: { restoreSession?: boolean }): Promise<void>;
+  init(options?: { restoreSession?: boolean; attachCurrentWorkspace?: boolean }): Promise<void>;
+  loadBookshelfCatalog(): Promise<void>;
+  enterHomeView(): void;
+  returnToActiveBook(): void;
+  openBookFromBookshelf(entry: BookshelfBookEntry): Promise<void>;
+  closeActiveBookToHome(options?: { confirmUnsaved?: boolean }): Promise<void>;
+  setRightRailTab(tab: RightRailTab): void;
+  openRightRailTab(tab: RightRailTab): void;
+  openEntityDocModal(relPath: string): void;
+  closeEntityDocModal(): void;
+  dockEntityDocToSidebar(relPath: string): void;
+  closeDockedDoc(): void;
+  setCompareRelPath(relPath: string | null): void;
+  jumpToDocumentLocation(
+    relPath: string,
+    opts?: { snippet?: string; line?: number }
+  ): Promise<void>;
+  clearPendingEditorJump(): void;
   setTheme(theme: ThemeMode): Promise<void>;
   applyThemeLocal(theme: ThemeMode): void;
   pickAndOpenFolder(): Promise<void>;
@@ -152,7 +199,11 @@ export interface WorkspaceState {
   toggleBookLock(): void;
   syncActiveBookFromFile(relPath: string): void;
 
-  openFile(relPath: string, forceReload?: boolean): Promise<boolean>;
+  openFile(
+    relPath: string,
+    forceReload?: boolean,
+    options?: { activate?: boolean }
+  ): Promise<boolean>;
   syncExternalFileChange(relPath: string): Promise<void>;
   setActiveRelPath(relPath: string | null): void;
   updateFileContent(relPath: string, content: string): void;
@@ -368,4 +419,35 @@ export function shiftOpenBuffersOnRename(
   preservedDraftPaths: string[];
 } {
   return shiftOpenBuffersBatch(openFiles, activeRelPath, [{ from: oldRelPath, to: newRelPath }]);
+}
+
+export function sameWorkspacePath(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  platform?: NodeJS.Platform
+): boolean {
+  const norm = (v: string | null | undefined) =>
+    String(v ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const na = norm(a);
+  const nb = norm(b);
+  if (!na || !nb) return false;
+  return platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
+
+export function findFirstChapterRelPath(
+  snapshot: WorkspaceSnapshot,
+  bookId: string
+): string | null {
+  const files = flattenWorkspaceFiles(snapshot.tree).filter((f) => {
+    if ((f.extension ?? "").toLowerCase() !== ".md") return false;
+    if (snapshot.mode === "single-book" || bookId === ".") return true;
+    return f.relPath.startsWith(`${bookId}/`);
+  });
+  if (files.length === 0) return null;
+  const manuscriptPrefix =
+    snapshot.mode === "single-book" || bookId === "."
+      ? `${MANUSCRIPT_DIR_NAME}/`
+      : `${bookId}/${MANUSCRIPT_DIR_NAME}/`;
+  const chapter = files.find((f) => f.relPath.startsWith(manuscriptPrefix));
+  return (chapter ?? files[0]).relPath;
 }

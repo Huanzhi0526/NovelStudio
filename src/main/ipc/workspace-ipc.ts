@@ -1,10 +1,11 @@
-import { BrowserWindow, dialog, ipcMain } from "electron";
+import { BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { realpathSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 import { stripDocExtension } from "../../shared/doc-templates";
 import type {
   AppSettings,
   BookContextInfo,
+  BookshelfCatalogState,
   IpcResult,
   NormalizeChaptersResult,
   ReadWorkspaceFileResult,
@@ -32,6 +33,16 @@ import {
 } from "../book/workspace-fs";
 import { createNewBook, resolveExistingDir } from "../book/workspace-scope";
 import { AppSettingsStore } from "../workspace/app-settings-store";
+import {
+  assertRegisteredBookshelfBook,
+  clearBookCover,
+  createBookshelfBook,
+  importLocalBookFolder,
+  listBookshelfCatalog,
+  removeBookFromBookshelf,
+  setBookCoverFromFile,
+  setPrimaryVaultFolder
+} from "../workspace/bookshelf-catalog";
 import { WorkspaceFileWatcher } from "../workspace/file-watcher";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
@@ -566,6 +577,163 @@ export class WorkspaceRuntimeController {
           const title = payload.title?.trim() || stripDocExtension(basename(file.relPath));
           const windowId = this.deps.openPopoutWindow(root, file.relPath, title);
           return { windowId };
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:list",
+      (event): Promise<IpcResult<BookshelfCatalogState>> =>
+        wrapIpc(() => {
+          assertTrustedIpcSender(event);
+          return listBookshelfCatalog(this.deps.settingsStore);
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:setPrimaryVault",
+      (
+        event,
+        folderPath?: string
+      ): Promise<IpcResult<{ canceled: boolean; catalog: BookshelfCatalogState }>> =>
+        wrapIpc(async () => {
+          assertTrustedIpcSender(event);
+          let targetPath = folderPath?.trim();
+          if (!targetPath) {
+            const parent = this.deps.getMainWindow();
+            const picked = parent
+              ? await dialog.showOpenDialog(parent, {
+                  title: "选择主书库根目录",
+                  properties: ["openDirectory", "createDirectory"]
+                })
+              : await dialog.showOpenDialog({
+                  title: "选择主书库根目录",
+                  properties: ["openDirectory", "createDirectory"]
+                });
+            if (picked.canceled || picked.filePaths.length === 0) {
+              return { canceled: true, catalog: listBookshelfCatalog(this.deps.settingsStore) };
+            }
+            targetPath = picked.filePaths[0];
+          }
+          const catalog = setPrimaryVaultFolder(this.deps.settingsStore, targetPath);
+          return { canceled: false, catalog };
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:importLocalBook",
+      (
+        event,
+        folderPath?: string
+      ): Promise<IpcResult<{ canceled: boolean; catalog: BookshelfCatalogState }>> =>
+        wrapIpc(async () => {
+          assertTrustedIpcSender(event);
+          let targetPath = folderPath?.trim();
+          if (!targetPath) {
+            const parent = this.deps.getMainWindow();
+            const picked = parent
+              ? await dialog.showOpenDialog(parent, {
+                  title: "选择本地作品或书库文件夹",
+                  properties: ["openDirectory"]
+                })
+              : await dialog.showOpenDialog({
+                  title: "选择本地作品或书库文件夹",
+                  properties: ["openDirectory"]
+                });
+            if (picked.canceled || picked.filePaths.length === 0) {
+              return { canceled: true, catalog: listBookshelfCatalog(this.deps.settingsStore) };
+            }
+            targetPath = picked.filePaths[0];
+          }
+          const catalog = importLocalBookFolder(this.deps.settingsStore, targetPath);
+          return { canceled: false, catalog };
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:createBook",
+      (
+        event,
+        payload: { title: string; parentDir?: string; coverImagePath?: string }
+      ): Promise<
+        IpcResult<{
+          bookRoot: string;
+          workspaceRoot: string;
+          bookId: string;
+          catalog: BookshelfCatalogState;
+        }>
+      > =>
+        wrapIpc(() => {
+          assertTrustedIpcSender(event);
+          return createBookshelfBook(this.deps.settingsStore, payload);
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:pickCoverImage",
+      (event): Promise<IpcResult<{ canceled: boolean; path?: string }>> =>
+        wrapIpc(async () => {
+          assertTrustedIpcSender(event);
+          const parent = this.deps.getMainWindow();
+          const picked = parent
+            ? await dialog.showOpenDialog(parent, {
+                title: "选择作品封面图片",
+                properties: ["openFile"],
+                filters: [{ name: "封面图片", extensions: ["png", "jpg", "jpeg", "webp"] }]
+              })
+            : await dialog.showOpenDialog({
+                title: "选择作品封面图片",
+                properties: ["openFile"],
+                filters: [{ name: "封面图片", extensions: ["png", "jpg", "jpeg", "webp"] }]
+              });
+          if (picked.canceled || picked.filePaths.length === 0) {
+            return { canceled: true };
+          }
+          return { canceled: false, path: picked.filePaths[0] };
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:setCover",
+      (
+        event,
+        payload: { bookRoot: string; imagePath: string }
+      ): Promise<IpcResult<BookshelfCatalogState>> =>
+        wrapIpc(() => {
+          assertTrustedIpcSender(event);
+          const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
+          setBookCoverFromFile(realBook, payload.imagePath);
+          return listBookshelfCatalog(this.deps.settingsStore);
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:clearCover",
+      (event, payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>> =>
+        wrapIpc(() => {
+          assertTrustedIpcSender(event);
+          const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
+          clearBookCover(realBook);
+          return listBookshelfCatalog(this.deps.settingsStore);
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:removeFromShelf",
+      (event, payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>> =>
+        wrapIpc(() => {
+          assertTrustedIpcSender(event);
+          return removeBookFromBookshelf(this.deps.settingsStore, payload.bookRoot);
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:revealFolder",
+      (event, payload: { bookRoot: string }): Promise<IpcResult<{ revealed: boolean }>> =>
+        wrapIpc(() => {
+          assertTrustedIpcSender(event);
+          const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
+          shell.showItemInFolder(realBook);
+          return { revealed: true };
         })
     );
   }

@@ -1,16 +1,18 @@
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import type {
-  BoardPatchOp,
-  BookVisualBoard,
-  FileWriteSnapshot,
-  KbCitation,
-  KbConnectorConfig,
-  KbDocKind,
-  KbReadDocResult,
-  KbReadRangeResult,
-  KbSearchResult,
-  KbTreeResult
+import {
+  isBookCardColor,
+  type BoardPatchOp,
+  type BookCardColor,
+  type BookVisualBoard,
+  type FileWriteSnapshot,
+  type KbCitation,
+  type KbConnectorConfig,
+  type KbDocKind,
+  type KbReadDocResult,
+  type KbReadRangeResult,
+  type KbSearchResult,
+  type KbTreeResult
 } from "../../shared/types";
 import { isStrictlyInside } from "../book/book-sandbox-fs";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
@@ -104,17 +106,24 @@ export interface ToolExecutionContext {
 }
 
 function collectBoardLinkedWarnings(adapter: VaultBookAdapter, board: BookVisualBoard): string[] {
+  const cards = adapter.readCards().cards;
+  const cardById = new Map(cards.map((c) => [c.id, c]));
   const relPaths = new Set<string>();
+  const warnings: string[] = [];
+
   for (const page of board.pages) {
-    for (const node of page.nodes) {
-      if (node.linkedRelPath) relPaths.add(node.linkedRelPath);
+    for (const placement of page.placements) {
+      const card = cardById.get(placement.cardId);
+      if (!card) {
+        warnings.push(`画布节点 ${placement.id} 引用的卡片不存在: ${placement.cardId}`);
+        continue;
+      }
+      if (card.origin.kind === "doc-whole" || card.origin.kind === "doc-excerpt") {
+        relPaths.add(card.origin.relPath);
+      }
     }
   }
-  for (const card of board.scratchpad) {
-    if (card.linkedRelPath) relPaths.add(card.linkedRelPath);
-  }
 
-  const warnings: string[] = [];
   for (const rel of relPaths) {
     const clean = rel.replace(/\\/g, "/").trim();
     if (!clean || clean.includes("..")) {
@@ -320,6 +329,131 @@ export async function executeBookMcpTool(
         addedLines: res.addedLines,
         removedLines: res.removedLines,
         warnings
+      };
+    }
+
+    case "card_list": {
+      const adapter = requireAdapter();
+      const allCards = adapter.readCards().cards;
+      const q = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+      const tag = typeof args.tag === "string" ? args.tag.trim().toLowerCase() : "";
+      const color = isBookCardColor(args.color) ? args.color : undefined;
+      const limit =
+        typeof args.limit === "number" && Number.isFinite(args.limit)
+          ? Math.min(200, Math.max(1, Math.trunc(args.limit)))
+          : 50;
+
+      const filtered = allCards.filter((card) => {
+        if (color && card.color !== color) return false;
+        if (tag && !card.tags.some((t) => t.toLowerCase() === tag)) return false;
+        if (q) {
+          const hay = `${card.title}\n${card.content}\n${card.tags.join(" ")}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      return {
+        total: filtered.length,
+        cards: filtered.slice(0, limit)
+      };
+    }
+
+    case "card_read": {
+      const adapter = requireAdapter();
+      const id = String(args.id ?? "").trim();
+      if (!id) throw new Error("缺少卡片 id");
+      const card = adapter.readCards().cards.find((c) => c.id === id);
+      if (!card) {
+        throw new Error(`找不到指定卡片: ${id}`);
+      }
+      return card;
+    }
+
+    case "card_create": {
+      const adapter = requireAdapter();
+      const title = String(args.title ?? "").trim();
+      if (!title) throw new Error("卡片标题不能为空");
+      const color: BookCardColor | undefined = isBookCardColor(args.color) ? args.color : undefined;
+      const tags = Array.isArray(args.tags) ? args.tags.map(String) : undefined;
+      const res = adapter.upsertCard({
+        title,
+        ...(typeof args.content === "string" ? { content: args.content } : {}),
+        ...(color ? { color } : {}),
+        ...(tags ? { tags } : {}),
+        ...(typeof args.pinnedTop === "boolean" ? { pinnedTop: args.pinnedTop } : {}),
+        origin: { kind: "manual" }
+      });
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : `新建卡片 · ${res.card.title}`;
+      const recorded = ctx.onWriteSnapshot?.(res, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: res.relPath,
+        addedLines: res.addedLines,
+        removedLines: res.removedLines,
+        card: res.card
+      };
+    }
+
+    case "card_update": {
+      const adapter = requireAdapter();
+      const id = String(args.id ?? "").trim();
+      if (!id) throw new Error("缺少卡片 id");
+      const existing = adapter.readCards().cards.find((c) => c.id === id);
+      if (!existing) {
+        throw new Error(`找不到指定卡片: ${id}`);
+      }
+      const nextTitle =
+        typeof args.title === "string" && args.title.trim() ? args.title.trim() : existing.title;
+      const color: BookCardColor | undefined = isBookCardColor(args.color) ? args.color : undefined;
+      const tags = Array.isArray(args.tags) ? args.tags.map(String) : undefined;
+      const res = adapter.upsertCard({
+        id,
+        title: nextTitle,
+        ...(typeof args.content === "string" ? { content: args.content } : {}),
+        ...(color ? { color } : {}),
+        ...(tags ? { tags } : {}),
+        ...(typeof args.pinnedTop === "boolean" ? { pinnedTop: args.pinnedTop } : {})
+      });
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : `更新卡片 · ${res.card.title}`;
+      const recorded = ctx.onWriteSnapshot?.(res, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: res.relPath,
+        addedLines: res.addedLines,
+        removedLines: res.removedLines,
+        card: res.card
+      };
+    }
+
+    case "card_delete": {
+      const adapter = requireAdapter();
+      const id = String(args.id ?? "").trim();
+      if (!id) throw new Error("缺少卡片 id");
+      const res = adapter.deleteCard(id);
+      if (!res.deleted) {
+        throw new Error(`找不到指定卡片: ${id}`);
+      }
+      const summary =
+        typeof args.summary === "string" && args.summary.trim()
+          ? args.summary.trim()
+          : `删除卡片 · ${id}`;
+      const recorded = ctx.onWriteSnapshot?.(res, summary);
+      return {
+        ok: true,
+        ...(recorded ? { changeId: recorded.changeId } : {}),
+        relPath: res.relPath,
+        addedLines: res.addedLines,
+        removedLines: res.removedLines,
+        deleted: true,
+        id
       };
     }
 

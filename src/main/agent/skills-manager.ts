@@ -353,6 +353,33 @@ export class SkillsManager {
     return skill;
   }
 
+  async importFromPath(
+    targetPath: string,
+    bookKey?: string
+  ): Promise<{ imported: SkillPackageInfo; overview: SkillsOverviewState }> {
+    const raw = typeof targetPath === "string" ? targetPath.trim() : "";
+    if (!raw || raw.includes("\0")) {
+      throw new Error("技能包路径无效");
+    }
+    const resolved = resolve(raw);
+    if (!existsSync(resolved)) {
+      throw new Error(`找不到指定的技能包路径: ${targetPath}`);
+    }
+    const lst = lstatSync(resolved);
+    if (lst.isSymbolicLink()) {
+      throw new Error(`禁止导入符号链接技能路径: ${targetPath}`);
+    }
+    if (lst.isDirectory()) {
+      const imported = this.importFolder(resolved);
+      return { imported, overview: this.listSkills(bookKey) };
+    }
+    if (lst.isFile() && resolved.toLowerCase().endsWith(".zip")) {
+      const imported = await this.importZip(resolved);
+      return { imported, overview: this.listSkills(bookKey) };
+    }
+    throw new Error("仅支持拖入或选择包含 SKILL.md 的技能文件夹或 .zip 压缩包");
+  }
+
   deleteSkill(skillId: string): boolean {
     const cleanId = skillId.trim();
     if (!cleanId || cleanId.includes("..") || cleanId.includes("/") || cleanId.includes("\\")) {

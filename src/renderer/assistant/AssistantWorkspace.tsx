@@ -1,6 +1,7 @@
-import { useEffect } from "react";
-import { AlertCircle, Lock, MessageSquarePlus, Trash2, X } from "lucide-react";
+import { ChatTeardropDots, Lock, Trash, WarningCircle, X } from "@phosphor-icons/react";
+import { useEffect, useMemo } from "react";
 import type { AssistantActiveDocument, BookContextInfo } from "../../shared/types";
+import { FlatSelect, type FlatSelectOption } from "../components/ui";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useAssistantStore } from "../stores/assistant-store";
 import { AssistantComposer } from "./AssistantComposer";
@@ -31,6 +32,15 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
     );
   }, [activeBook, syncBookScope]);
 
+  const threadOptions = useMemo<FlatSelectOption[]>(
+    () =>
+      (runtime?.threads ?? []).map((t) => ({
+        value: t.id,
+        label: `${t.title} (${t.messageCount})`
+      })),
+    [runtime?.threads]
+  );
+
   const handleSend = async (params: {
     text: string;
     mentions: string[];
@@ -53,19 +63,16 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
   return (
     <div className="ns-asst-workspace">
       <div className="ns-asst-thread-bar">
-        <select
-          aria-label="切换助手对话线程"
-          className="ns-select-compact ns-asst-thread-select"
+        <FlatSelect
+          compact
+          ariaLabel="切换助手对话线程"
+          className="ns-asst-thread-select"
           value={runtime?.activeThreadId ?? ""}
+          options={threadOptions}
+          placeholder="对话线程…"
           disabled={!runtime || runtime.busy}
-          onChange={(e) => void selectThread(e.target.value)}
-        >
-          {(runtime?.threads ?? []).map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.title} ({t.messageCount})
-            </option>
-          ))}
-        </select>
+          onChange={(val) => void selectThread(val)}
+        />
 
         <button
           type="button"
@@ -74,7 +81,7 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
           onClick={() => void newThread()}
           title="新建对话线程"
         >
-          <MessageSquarePlus size={14} />
+          <ChatTeardropDots size={15} />
         </button>
 
         <button
@@ -84,20 +91,20 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
           onClick={() => runtime && void deleteThread(runtime.activeThreadId)}
           title="删除当前对话线程"
         >
-          <Trash2 size={13} />
+          <Trash size={14} />
         </button>
       </div>
 
       {runtime?.pendingScopeSync && (
         <div className="ns-asst-freeze-banner">
-          <Lock size={12} />
+          <Lock size={13} />
           <span>回复生成中，已冻结切书上下文以防止串书；完成后将自动同步到新作品。</span>
         </div>
       )}
 
       {errorMessage && (
         <div className="ns-asst-error-banner" role="alert">
-          <AlertCircle size={13} />
+          <WarningCircle size={14} />
           <span className="ns-ellipsis" title={errorMessage}>
             {errorMessage}
           </span>

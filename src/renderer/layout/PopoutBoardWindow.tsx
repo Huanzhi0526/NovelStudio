@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
-import { BookOpen, ExternalLink } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowSquareOut, BookOpenText } from "@phosphor-icons/react";
 import type { ThemeMode } from "../../shared/types";
 import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
 import { BoardPageTabs } from "../board/BoardPageTabs";
+import { FlatSelect } from "../components/ui";
 import { useBoardStore } from "../stores/board-store";
+import { useCardStore } from "../stores/card-store";
+import { sameWorkspacePath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 export interface PopoutBoardWindowProps {
@@ -14,6 +17,7 @@ export interface PopoutBoardWindowProps {
 
 export function PopoutBoardWindow({
   initialBookId,
+  initialBookRoot,
   initialPageId
 }: PopoutBoardWindowProps) {
   const theme = useWorkspaceStore((s) => s.theme);
@@ -28,6 +32,10 @@ export function PopoutBoardWindow({
   const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
   const saveStatus = useBoardStore((s) => s.saveStatus);
 
+  const loadCards = useCardStore((s) => s.loadCards);
+  const clearCards = useCardStore((s) => s.clearCards);
+  const initCardsSubscription = useCardStore((s) => s.initCardsSubscription);
+
   const [popoutPageId, setPopoutPageId] = useState<string | undefined>(initialPageId);
 
   useEffect(() => {
@@ -35,14 +43,31 @@ export function PopoutBoardWindow({
   }, [theme]);
 
   useEffect(() => {
-    void init({ restoreSession: false }).then(() => {
-      if (initialBookId) {
+    void init({ restoreSession: false, attachCurrentWorkspace: true }).then(() => {
+      const snap = useWorkspaceStore.getState().snapshot;
+      if (!snap) return;
+      if (initialBookId && snap.books.some((b) => b.id === initialBookId)) {
         setActiveBook(initialBookId);
+        return;
+      }
+      if (initialBookRoot) {
+        const matched = snap.books.find((b) =>
+          sameWorkspacePath(b.bookRoot, initialBookRoot, window.novelApi?.platform)
+        );
+        if (matched) {
+          setActiveBook(matched.id);
+        }
       }
     });
     const unsubBoard = initBoardSubscription();
+    const unsubCards = initCardsSubscription();
     const api = window.novelApi;
-    if (!api) return () => unsubBoard();
+    if (!api) {
+      return () => {
+        unsubBoard();
+        unsubCards();
+      };
+    }
 
     const unsubTheme = api.onThemeChanged((nextTheme: ThemeMode) => {
       applyThemeLocal(nextTheme);
@@ -63,39 +88,53 @@ export function PopoutBoardWindow({
 
     return () => {
       unsubBoard();
+      unsubCards();
       unsubTheme();
       unsubWs();
       unsubRenamed();
     };
-  }, [init, initBoardSubscription, initialBookId, setActiveBook, applyThemeLocal, refreshWorkspace]);
+  }, [
+    init,
+    initBoardSubscription,
+    initCardsSubscription,
+    initialBookId,
+    initialBookRoot,
+    setActiveBook,
+    applyThemeLocal,
+    refreshWorkspace
+  ]);
 
   const activeBook =
     snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
 
   useEffect(() => {
-    if (!activeBook) return;
+    if (!activeBook) {
+      clearCards();
+      return;
+    }
     void loadBoard(activeBook.id, activeBook.bookRoot);
-  }, [activeBook?.id, activeBook?.bookRoot, loadBoard]);
+    void loadCards(activeBook.id, activeBook.bookRoot);
+  }, [activeBook?.id, activeBook?.bookRoot, loadBoard, loadCards, clearCards]);
+
+  const bookOptions = useMemo(
+    () => (snapshot?.books ?? []).map((b) => ({ value: b.id, label: `《${b.title}》` })),
+    [snapshot?.books]
+  );
 
   return (
     <div className="ns-popout-shell">
       <header className="ns-popout-header">
         <div className="ns-popout-title-group">
-          <BookOpen size={14} style={{ color: "var(--accent-primary)" }} />
+          <BookOpenText size={14} weight="duotone" style={{ color: "var(--accent-primary)" }} />
           <span className="ns-brand-name">故事看板</span>
-          {snapshot && snapshot.books.length > 0 && (
-            <select
-              className="ns-select-compact"
+          {bookOptions.length > 0 && (
+            <FlatSelect
+              compact
               value={activeBook?.id ?? ""}
-              onChange={(e) => setActiveBook(e.target.value)}
-              aria-label="切换作品看板"
-            >
-              {snapshot.books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  《{b.title}》
-                </option>
-              ))}
-            </select>
+              options={bookOptions}
+              onChange={(nextBookId) => setActiveBook(nextBookId)}
+              ariaLabel="切换作品看板"
+            />
           )}
         </div>
 
@@ -110,7 +149,7 @@ export function PopoutBoardWindow({
                 : "双击卡片在主窗口打开文档"}
           </span>
           <span className="ns-mode-pill">
-            <ExternalLink size={10} style={{ marginRight: 4 }} />
+            <ArrowSquareOut size={11} style={{ marginRight: 4 }} />
             独立副屏窗口
           </span>
         </div>

@@ -9,8 +9,11 @@ import {
 import type {
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
-  ExpansionTargetLength
+  ExpansionTargetLength,
+  ProviderProtocol,
+  ReasoningEffortLevel
 } from "../../shared/types";
+import type { AppSettingsStore } from "../workspace/app-settings-store";
 import {
   ExpansionContractError,
   type ExpansionChunkCallback
@@ -50,8 +53,76 @@ export type AcpExpansionFallback = (params: {
 
 export interface DirectExpansionEngineOptions {
   providerManager: ProviderManager;
+  settingsStore?: AppSettingsStore;
   acpFallback?: AcpExpansionFallback;
   timeoutMs?: number;
+}
+
+const ANTHROPIC_THINKING_BUDGETS: Record<
+  Exclude<ReasoningEffortLevel, "default" | "off">,
+  number
+> = {
+  low: 1024,
+  medium: 4096,
+  high: 8192,
+  xhigh: 16384,
+  max: 24576,
+  ultra: 24576
+};
+
+export function buildDirectExpansionReasoningParams(params: {
+  protocol: ProviderProtocol;
+  baseUrl: string;
+  maxTokens: number;
+  reasoningEffort?: ReasoningEffortLevel;
+}): {
+  maxTokens: number;
+  extraBody: Record<string, unknown>;
+} {
+  let isDeepSeek = false;
+  try {
+    isDeepSeek = new URL(params.baseUrl).hostname === "api.deepseek.com";
+  } catch {
+    isDeepSeek = false;
+  }
+
+  const effort = params.reasoningEffort;
+  if (!effort || effort === "default") {
+    return {
+      maxTokens: params.maxTokens,
+      extraBody: params.protocol === "openai" && isDeepSeek ? { thinking: { type: "disabled" } } : {}
+    };
+  }
+
+  if (effort === "off") {
+    return {
+      maxTokens: params.maxTokens,
+      extraBody: params.protocol === "openai" && isDeepSeek ? { thinking: { type: "disabled" } } : {}
+    };
+  }
+
+  if (params.protocol === "anthropic") {
+    const budgetTokens = ANTHROPIC_THINKING_BUDGETS[effort];
+    return {
+      maxTokens: Math.max(params.maxTokens, budgetTokens + 2048),
+      extraBody: {
+        thinking: { type: "enabled", budget_tokens: budgetTokens }
+      }
+    };
+  }
+
+  if (isDeepSeek) {
+    return {
+      maxTokens: Math.max(params.maxTokens, 4096),
+      extraBody: { thinking: { type: "enabled" } }
+    };
+  }
+
+  const mappedEffort = effort === "ultra" || effort === "max" ? "high" : effort;
+  return {
+    maxTokens: Math.max(params.maxTokens, 4096),
+    extraBody: { reasoning_effort: mappedEffort }
+  };
 }
 
 export function buildExpansionPayload(request: ExpansionGenerateRequest): {
@@ -149,11 +220,13 @@ export function buildExpansionPayload(request: ExpansionGenerateRequest): {
 
 export class DirectExpansionEngine {
   private readonly providerManager: ProviderManager;
+  private readonly settingsStore?: AppSettingsStore;
   private readonly acpFallback?: AcpExpansionFallback;
   private readonly timeoutMs: number;
 
   constructor(options: DirectExpansionEngineOptions) {
     this.providerManager = options.providerManager;
+    this.settingsStore = options.settingsStore;
     this.acpFallback = options.acpFallback;
     this.timeoutMs = options.timeoutMs ?? 90_000;
   }
@@ -219,6 +292,17 @@ export class DirectExpansionEngine {
 
     const endpoint = buildEndpointUrl(conn.baseUrl, conn.protocol);
     const isDeepSeek = new URL(conn.baseUrl).hostname === "api.deepseek.com";
+    const configuredEffort =
+      (request as { reasoningEffort?: ReasoningEffortLevel }).reasoningEffort ??
+      this.settingsStore?.load().expansionTarget?.reasoningEffort ??
+      (this.providerManager as unknown as { settingsStore?: AppSettingsStore }).settingsStore?.load()
+        .expansionTarget?.reasoningEffort;
+    const reasoningCfg = buildDirectExpansionReasoningParams({
+      protocol: conn.protocol,
+      baseUrl: conn.baseUrl,
+      maxTokens,
+      reasoningEffort: configuredEffort
+    });
     const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
     const combinedSignal = AbortSignal.any([signal, timeoutSignal]);
 
@@ -235,9 +319,10 @@ export class DirectExpansionEngine {
           },
           body: JSON.stringify({
             model: conn.model,
-            max_tokens: maxTokens,
+            max_tokens: reasoningCfg.maxTokens,
             stream: true,
             system: EXPANSION_SYSTEM_PROMPT,
+            ...reasoningCfg.extraBody,
             messages: [{ role: "user", content: userJson }]
           }),
           signal: combinedSignal
@@ -253,9 +338,9 @@ export class DirectExpansionEngine {
           headers,
           body: JSON.stringify({
             model: conn.model,
-            max_tokens: maxTokens,
+            max_tokens: reasoningCfg.maxTokens,
             stream: true,
-            ...(isDeepSeek ? { thinking: { type: "disabled" } } : {}),
+            ...reasoningCfg.extraBody,
             messages: [
               { role: "system", content: EXPANSION_SYSTEM_PROMPT },
               { role: "user", content: userJson }

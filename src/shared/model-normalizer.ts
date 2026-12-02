@@ -15,6 +15,14 @@ export const REASONING_EFFORT_ORDER: readonly ReasoningEffortLevel[] = [
   "ultra"
 ];
 
+export const DEFAULT_API_REASONING_EFFORTS: readonly ReasoningEffortLevel[] = [
+  "off",
+  "low",
+  "medium",
+  "high",
+  "xhigh"
+];
+
 export const REASONING_EFFORT_LABELS: Record<ReasoningEffortLevel, string> = {
   default: "默认",
   off: "关闭",
@@ -110,6 +118,18 @@ export function inferSupportedEfforts(
   }
 
   return [];
+}
+
+/**
+ * Returns selectable thinking effort levels for any API-imported model (`builtin-pi`),
+ * ensuring arbitrary model IDs (e.g. `deepseek-flash`, `qwen3-*`, gateway models) always expose effort choices.
+ */
+export function inferSupportedEffortsForApi(modelId: string): ReasoningEffortLevel[] {
+  const cleanModel = modelId.trim().toLowerCase();
+  if (/claude|(?:^|[-_/])o[134](?:[-_]|$)|gpt-5/.test(cleanModel)) {
+    return [...DEFAULT_API_REASONING_EFFORTS, "max"];
+  }
+  return [...DEFAULT_API_REASONING_EFFORTS];
 }
 
 interface ParsedVariant {

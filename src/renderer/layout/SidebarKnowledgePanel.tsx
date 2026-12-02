@@ -1,22 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BookOpen,
+  ArrowsClockwise,
+  BookOpenText,
+  Books,
   Check,
   Copy,
   FolderPlus,
-  Library,
-  Quote,
-  RefreshCw,
-  Search,
-  Settings2,
+  MagnifyingGlass,
+  Quotes,
+  SlidersHorizontal,
   X
-} from "lucide-react";
+} from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   KbDocKind,
   KbDocSummary,
   KbSearchHit,
   KbTreeResult
 } from "../../shared/types";
+import { FlatSelect, PathToken } from "../components/ui";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -37,6 +38,12 @@ interface KbListItem {
   tags: string[];
   charCount?: number;
 }
+
+const DOC_KIND_OPTIONS = [
+  { value: "", label: "全部类型" },
+  { value: "note", label: "技巧/卡片" },
+  { value: "long_work", label: "长篇原著" }
+] as const;
 
 export function SidebarKnowledgePanel() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
@@ -75,20 +82,14 @@ export function SidebarKnowledgePanel() {
     const reqId = ++treeReqIdRef.current;
     setLoading(true);
     const res = await api.kb.listTree({
-      bookKey,
-      mountId: selectedMountId || undefined,
-      folderPrefix: selectedFolder || undefined,
-      docKind: docKindFilter || undefined,
-      limit: 200
+      bookKey, mountId: selectedMountId || undefined, folderPrefix: selectedFolder || undefined,
+      docKind: docKindFilter || undefined, limit: 200
     });
     if (reqId !== treeReqIdRef.current) return;
     setLoading(false);
     if (res.ok) {
       setTree(res.data);
-      if (
-        selectedMountId &&
-        !res.data.mounts.some((m) => m.id === selectedMountId && m.effectiveEnabled)
-      ) {
+      if (selectedMountId && !res.data.mounts.some((m) => m.id === selectedMountId && m.effectiveEnabled)) {
         setSelectedMountId("");
         setSelectedFolder("");
       }
@@ -117,28 +118,16 @@ export function SidebarKnowledgePanel() {
       const api = window.novelApi;
       const trimmed = rawQuery.trim();
       const reqId = ++searchReqIdRef.current;
-      if (!api || !trimmed) {
-        setHits([]);
-        setSearchMessage(null);
-        return;
-      }
+      if (!api || !trimmed) { setHits([]); setSearchMessage(null); return; }
       setLoading(true);
       const res = await api.kb.search({
-        query: trimmed,
-        bookKey,
-        mountId: selectedMountId || undefined,
-        folderPrefix: selectedFolder || undefined,
-        docKind: docKindFilter || undefined,
-        limit: 24
+        query: trimmed, bookKey, mountId: selectedMountId || undefined,
+        folderPrefix: selectedFolder || undefined, docKind: docKindFilter || undefined, limit: 24
       });
       if (reqId !== searchReqIdRef.current) return;
       setLoading(false);
-      if (res.ok) {
-        setHits(res.data.hits);
-        setSearchMessage(res.data.message ?? null);
-      } else {
-        setSearchMessage(res.error);
-      }
+      if (res.ok) { setHits(res.data.hits); setSearchMessage(res.data.message ?? null); }
+      else setSearchMessage(res.error);
     },
     [bookKey, docKindFilter, selectedFolder, selectedMountId]
   );
@@ -189,75 +178,52 @@ export function SidebarKnowledgePanel() {
     return filtered.filter((f) => f.folderPath !== "");
   }, [selectedMountId, tree?.folders]);
 
-  const activeMounts = useMemo(
-    () => (tree?.mounts ?? []).filter((m) => m.effectiveEnabled),
-    [tree?.mounts]
+  const activeMounts = useMemo(() => (tree?.mounts ?? []).filter((m) => m.effectiveEnabled), [tree?.mounts]);
+  const mountSelectOptions = useMemo(
+    () => [{ value: "", label: `全部启用库 (${activeMounts.length})` }, ...activeMounts.map((m) => ({ value: m.id, label: `${m.name} (${m.docCount})` }))],
+    [activeMounts]
+  );
+  const folderSelectOptions = useMemo(
+    () => [{ value: "", label: "全部子目录" }, ...folderOptions.map((f) => ({ value: f.folderPath, label: `${f.folderPath} (${f.docCount})` }))],
+    [folderOptions]
   );
 
   const items = useMemo<KbListItem[]>(() => {
     if (query.trim()) {
       return hits.map((h) => ({
-        id: h.hitId,
-        docId: h.docId,
-        mountId: h.mountId,
-        mountName: h.mountName,
-        relPath: h.relPath,
-        title: h.title,
-        format: h.format,
-        docKind: h.docKind,
-        paragraphStart: h.paragraphStart,
-        paragraphEnd: h.paragraphEnd,
-        snippet: h.snippet,
-        chapterTitle: h.chapterTitle,
-        tags: h.tags
+        id: h.hitId, docId: h.docId, mountId: h.mountId, mountName: h.mountName,
+        relPath: h.relPath, title: h.title, format: h.format, docKind: h.docKind,
+        paragraphStart: h.paragraphStart, paragraphEnd: h.paragraphEnd,
+        snippet: h.snippet, chapterTitle: h.chapterTitle, tags: h.tags
       }));
     }
     return (tree?.docs ?? []).map((d: KbDocSummary) => ({
-      id: d.docId,
-      docId: d.docId,
-      mountId: d.mountId,
-      mountName: d.mountName,
-      relPath: d.relPath,
-      title: d.title,
-      format: d.format,
-      docKind: d.docKind,
-      paragraphStart: 1,
-      paragraphEnd: Math.max(1, Math.min(d.paragraphCount, 12)),
-      snippet: d.headings.length > 0 ? `目录：${d.headings.slice(0, 4).join(" · ")}` : `${d.charCount.toLocaleString("zh-CN")} 字 · ${d.paragraphCount} 段`,
-      tags: d.tags,
-      charCount: d.charCount
+      id: d.docId, docId: d.docId, mountId: d.mountId, mountName: d.mountName,
+      relPath: d.relPath, title: d.title, format: d.format, docKind: d.docKind,
+      paragraphStart: 1, paragraphEnd: Math.max(1, Math.min(d.paragraphCount, 12)),
+      snippet: d.headings.length > 0
+        ? `目录：${d.headings.slice(0, 4).join(" · ")}`
+        : `${d.charCount.toLocaleString("zh-CN")} 字 · ${d.paragraphCount} 段`,
+      tags: d.tags, charCount: d.charCount
     }));
   }, [hits, query, tree?.docs]);
 
-  const resolveExcerptText = async (item: KbListItem): Promise<{ text: string; startLine: number; endLine: number }> => {
+  const resolveExcerptText = async (
+    item: KbListItem
+  ): Promise<{ text: string; startLine: number; endLine: number }> => {
     const api = window.novelApi;
-    if (!api) {
-      return { text: item.snippet, startLine: item.paragraphStart, endLine: item.paragraphEnd };
-    }
+    if (!api) return { text: item.snippet, startLine: item.paragraphStart, endLine: item.paragraphEnd };
     if (item.docKind === "note") {
       const res = await api.kb.readDoc(item.docId, bookKey);
       if (res.ok && res.data.content) {
-        return {
-          text: res.data.content.slice(0, 4000),
-          startLine: 1,
-          endLine: Math.max(1, res.data.paragraphCount)
-        };
+        return { text: res.data.content.slice(0, 4000), startLine: 1, endLine: Math.max(1, res.data.paragraphCount) };
       }
     } else {
       const res = await api.kb.readRange({
-        docId: item.docId,
-        bookKey,
-        startIdx: item.paragraphStart,
-        endIdx: item.paragraphEnd,
-        beforeCount: 0,
-        afterCount: 0
+        docId: item.docId, bookKey, startIdx: item.paragraphStart, endIdx: item.paragraphEnd, beforeCount: 0, afterCount: 0
       });
       if (res.ok && res.data.paragraphs.length > 0) {
-        return {
-          text: res.data.paragraphs.map((p) => p.text).join("\n"),
-          startLine: res.data.startOrdinal,
-          endLine: res.data.endOrdinal
-        };
+        return { text: res.data.paragraphs.map((p) => p.text).join("\n"), startLine: res.data.startOrdinal, endLine: res.data.endOrdinal };
       }
     }
     return { text: item.snippet, startLine: item.paragraphStart, endLine: item.paragraphEnd };
@@ -304,7 +270,7 @@ export function SidebarKnowledgePanel() {
               title="立即同步本地知识库"
               aria-label="立即同步本地知识库"
             >
-              <RefreshCw size={13} className={syncing ? "ns-spin" : ""} />
+              <ArrowsClockwise size={14} className={syncing ? "ns-spin" : ""} />
             </button>
             <button
               type="button"
@@ -313,13 +279,13 @@ export function SidebarKnowledgePanel() {
               title="知识库挂载管理"
               aria-label="知识库挂载管理"
             >
-              <Settings2 size={13} />
+              <SlidersHorizontal size={14} />
             </button>
           </div>
         </div>
 
         <div className="ns-search-input-wrap">
-          <Search size={13} className="ns-search-icon" />
+          <MagnifyingGlass size={13} className="ns-search-icon" />
           <input
             type="text"
             className="ns-search-input"
@@ -344,58 +310,46 @@ export function SidebarKnowledgePanel() {
 
         {activeMounts.length > 0 && (
           <div className="ns-kb-filter-row">
-            <select
-              aria-label="按挂载库筛选"
-              className="ns-select-compact ns-kb-select"
+            <FlatSelect
+              compact
+              ariaLabel="按挂载库筛选"
+              className="ns-kb-select"
               value={selectedMountId}
-              onChange={(e) => {
-                setSelectedMountId(e.target.value);
+              options={mountSelectOptions}
+              onChange={(val) => {
+                setSelectedMountId(val);
                 setSelectedFolder("");
               }}
-            >
-              <option value="">全部启用库 ({activeMounts.length})</option>
-              {activeMounts.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.docCount})
-                </option>
-              ))}
-            </select>
+            />
 
-            <select
-              aria-label="按文档类型筛选"
-              className="ns-select-compact ns-kb-select-kind"
+            <FlatSelect
+              compact
+              ariaLabel="按文档类型筛选"
+              className="ns-kb-select-kind"
               value={docKindFilter}
-              onChange={(e) => setDocKindFilter(e.target.value as "" | KbDocKind)}
-            >
-              <option value="">全部类型</option>
-              <option value="note">技巧/卡片</option>
-              <option value="long_work">长篇原著</option>
-            </select>
+              options={DOC_KIND_OPTIONS}
+              onChange={(val) => setDocKindFilter(val as "" | KbDocKind)}
+            />
           </div>
         )}
 
         {folderOptions.length > 0 && (
-          <select
-            aria-label="按子文件夹筛选"
-            className="ns-select-compact ns-kb-folder-select"
+          <FlatSelect
+            compact
+            ariaLabel="按子文件夹筛选"
+            className="ns-kb-folder-select"
             value={selectedFolder}
-            onChange={(e) => setSelectedFolder(e.target.value)}
-          >
-            <option value="">全部子目录</option>
-            {folderOptions.map((f) => (
-              <option key={`${f.mountId}:${f.folderPath}`} value={f.folderPath}>
-                {f.folderPath} ({f.docCount})
-              </option>
-            ))}
-          </select>
+            options={folderSelectOptions}
+            onChange={setSelectedFolder}
+          />
         )}
       </div>
 
       <div className="ns-kb-results">
         {activeMounts.length === 0 ? (
           <div className="ns-kb-empty-state">
-            <Library size={22} style={{ color: "var(--text-muted)" }} />
-            <div className="ns-kb-empty-title">尚未启用外部本地知识库</div>
+            <Books size={24} className="ns-kb-empty-icon" />
+            <div className="ns-kb-empty-title">尚未启用内置本地知识库</div>
             <p className="ns-muted-text">
               只读挂载写作技巧、人设卡或参考小说目录（支持 .md / .txt / .epub / .docx / .canvas），绝不改动原文件夹。
             </p>
@@ -404,7 +358,7 @@ export function SidebarKnowledgePanel() {
               className="ns-btn ns-btn-compact ns-btn-primary"
               onClick={() => void handlePickMount()}
             >
-              <FolderPlus size={12} />
+              <FolderPlus size={13} />
               <span>挂载本地文件夹</span>
             </button>
           </div>
@@ -428,9 +382,9 @@ export function SidebarKnowledgePanel() {
                 </div>
 
                 <div className="ns-kb-card-source ns-ellipsis" title={`${item.mountName}/${item.relPath}`}>
-                  <span>{item.mountName}</span>
-                  <span>/</span>
-                  <span>{item.relPath}</span>
+                  <PathToken>
+                    {item.mountName}/{item.relPath}
+                  </PathToken>
                   {item.chapterTitle && <span> · {item.chapterTitle}</span>}
                 </div>
 
@@ -452,7 +406,7 @@ export function SidebarKnowledgePanel() {
                       })
                     }
                   >
-                    <BookOpen size={11} />
+                    <BookOpenText size={12} />
                     <span>打开精读</span>
                   </button>
                   <button
@@ -460,7 +414,7 @@ export function SidebarKnowledgePanel() {
                     className="ns-btn ns-btn-compact"
                     onClick={() => void handleCopyItem(item)}
                   >
-                    {copiedId === item.id ? <Check size={11} /> : <Copy size={11} />}
+                    {copiedId === item.id ? <Check size={12} /> : <Copy size={12} />}
                     <span>{copiedId === item.id ? "已复制" : "复制摘录"}</span>
                   </button>
                   <button
@@ -468,7 +422,7 @@ export function SidebarKnowledgePanel() {
                     className="ns-btn ns-btn-compact"
                     onClick={() => void handleQuoteItem(item)}
                   >
-                    <Quote size={11} />
+                    <Quotes size={12} />
                     <span>引用到助手</span>
                   </button>
                 </div>

@@ -27,7 +27,8 @@ import {
   sanitizeExpansionPrefs,
   sanitizeModelByChannel,
   sanitizeProviderConfigs,
-  sanitizeRecentEntries
+  sanitizeRecentEntries,
+  sanitizeStandaloneBookPaths
 } from "./settings-migration";
 
 const MAX_RECENT_WORKSPACES = 10;
@@ -135,6 +136,7 @@ export class AppSettingsStore {
     );
     const customClis = sanitizeCustomClis(raw.customClis);
     const expansionPrefs = sanitizeExpansionPrefs(raw.expansionPrefs);
+    const standaloneBookPaths = sanitizeStandaloneBookPaths(raw.standaloneBookPaths);
 
     return {
       version: 1,
@@ -165,7 +167,8 @@ export class AppSettingsStore {
         ? { externalReferenceDbPath: raw.externalReferenceDbPath.trim() }
         : raw.externalReferenceDbPath === null
           ? { externalReferenceDbPath: null }
-          : {})
+          : {}),
+      ...(standaloneBookPaths.length > 0 ? { standaloneBookPaths } : {})
     };
   }
 
@@ -362,5 +365,32 @@ export class AppSettingsStore {
 
   setLastWorkspacePath(targetPath: string | null): AppSettings {
     return this.update({ lastWorkspacePath: targetPath });
+  }
+
+  addStandaloneBookPath(bookRoot: string): AppSettings {
+    const clean = bookRoot.trim();
+    if (!clean) return this.load();
+    const current = this.load();
+    const key = process.platform === "win32" ? clean.toLowerCase() : clean;
+    const filtered = (current.standaloneBookPaths ?? []).filter(
+      (p) => (process.platform === "win32" ? p.toLowerCase() : p) !== key
+    );
+    return this.save({
+      ...current,
+      standaloneBookPaths: [clean, ...filtered]
+    });
+  }
+
+  removeStandaloneBookPath(bookRoot: string): AppSettings {
+    const clean = bookRoot.trim();
+    const current = this.load();
+    if (!clean) return current;
+    const key = process.platform === "win32" ? clean.toLowerCase() : clean;
+    return this.save({
+      ...current,
+      standaloneBookPaths: (current.standaloneBookPaths ?? []).filter(
+        (p) => (process.platform === "win32" ? p.toLowerCase() : p) !== key
+      )
+    });
   }
 }

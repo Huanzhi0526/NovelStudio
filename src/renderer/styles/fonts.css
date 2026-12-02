@@ -1,9 +1,13 @@
 /* Embedded SIL OFL 1.1 Open-Source Font Stack (WOFF2 only, zero legacy .woff bloat)
  * - Inter (UI Latin & tabular numbers)
- * - Noto Serif SC (Default manuscript serif, 400 & 700)
+ * - Noto Sans SC (Default UI & modern manuscript sans-serif, 400 / 500 / 700)
+ * - Noto Serif SC (Alternative manuscript serif, 400 & 700)
  * - LXGW WenKai Lite (Alternative manuscript calligraphic serif, 400 & 700)
  */
 
+@import "./noto-sans-sc-400.woff2.css";
+@import "./noto-sans-sc-500.woff2.css";
+@import "./noto-sans-sc-700.woff2.css";
 @import "./noto-serif-sc-400.woff2.css";
 @import "./noto-serif-sc-700.woff2.css";
 @import "lxgw-wenkai-lite-webfont/lxgwwenkailite-regular.css";

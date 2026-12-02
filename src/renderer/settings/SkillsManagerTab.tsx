@@ -1,6 +1,23 @@
-import { FileArchive, FolderOpen, FolderPlus, Puzzle, Trash2 } from "lucide-react";
+import {
+  FileArchive,
+  FolderOpen,
+  FolderPlus,
+  PuzzlePiece,
+  Trash,
+  UploadSimple
+} from "@phosphor-icons/react";
+import { useState } from "react";
+import type { IpcResult, SkillPackageInfo, SkillsOverviewState } from "../../shared/types";
+import { DropZoneBox, FlatSelect, PathToken, SwitchToggle } from "../components/ui";
 import { useAssistantStore } from "../stores/assistant-store";
 import { useSettingsStore } from "../stores/settings-store";
+
+interface SkillsApiWithImportPath {
+  importPath?: (
+    path: string,
+    bookKey?: string
+  ) => Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>>;
+}
 
 export function SkillsManagerTab() {
   const skillsOverview = useSettingsStore((s) => s.skillsOverview);
@@ -10,35 +27,79 @@ export function SkillsManagerTab() {
   const setSkillGlobalEnabled = useSettingsStore((s) => s.setSkillGlobalEnabled);
   const setSkillBookEnabled = useSettingsStore((s) => s.setSkillBookEnabled);
   const openSkillsFolder = useSettingsStore((s) => s.openSkillsFolder);
+  const loadSkills = useSettingsStore((s) => s.loadSkills);
 
   const runtime = useAssistantStore((s) => s.runtime);
   const bookKey = runtime?.bookKey && runtime.bookKey !== "__global__" ? runtime.bookKey : undefined;
   const bookTitle = runtime?.bookTitle;
 
+  const [importingDrop, setImportingDrop] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
   const skills = skillsOverview?.skills ?? [];
+
+  const handleDropSkillPaths = async (paths: string[]) => {
+    const skillsApi = window.novelApi?.skills as SkillsApiWithImportPath | undefined;
+    if (!skillsApi?.importPath) {
+      setErrorMsg("当前版本主进程尚未提供路径直导接口，请点击上方按钮选择文件夹或 .zip。");
+      return;
+    }
+    setImportingDrop(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    const importedNames: string[] = [];
+    const errors: string[] = [];
+
+    for (const droppedPath of paths) {
+      const res = await skillsApi.importPath(droppedPath, bookKey);
+      if (res.ok) {
+        if (res.data.imported?.name) {
+          importedNames.push(res.data.imported.name);
+        }
+      } else {
+        errors.push(res.error);
+      }
+    }
+
+    await loadSkills(bookKey);
+    setImportingDrop(false);
+
+    if (errors.length > 0) {
+      setErrorMsg(errors.join("；"));
+    }
+    if (importedNames.length > 0) {
+      setStatusMsg(`已导入技能包：${importedNames.join("、")}`);
+    } else if (errors.length === 0) {
+      setStatusMsg("技能包导入完成。");
+    }
+  };
 
   return (
     <div className="ns-settings-pane">
       <div className="ns-settings-toolbar">
         <div>
           <h4>创作技能包</h4>
-          <p>可随时导入自定义写作技巧与风格指令包，支持文件夹或 .zip 压缩包。</p>
+          <p>导入自定义写作技巧与风格指令包，支持直接拖入文件夹或 .zip 压缩包。</p>
         </div>
-        <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+        <div className="ns-kb-toolbar-btns">
           <button
             type="button"
             className="ns-btn ns-btn-compact ns-btn-primary"
+            disabled={importingDrop}
             onClick={() => void importSkillFolder(bookKey)}
           >
-            <FolderPlus size={12} />
+            <FolderPlus size={13} />
             <span>导入文件夹</span>
           </button>
           <button
             type="button"
             className="ns-btn ns-btn-compact"
+            disabled={importingDrop}
             onClick={() => void importSkillZip(bookKey)}
           >
-            <FileArchive size={12} />
+            <FileArchive size={13} />
             <span>导入 .zip</span>
           </button>
           <button
@@ -47,98 +108,129 @@ export function SkillsManagerTab() {
             onClick={() => void openSkillsFolder()}
             title={skillsOverview?.skillsDir}
           >
-            <FolderOpen size={12} />
+            <FolderOpen size={13} />
             <span>打开目录</span>
           </button>
         </div>
       </div>
 
+      {statusMsg && <div className="ns-ref-banner is-success">{statusMsg}</div>}
+      {errorMsg && <div className="ns-ref-banner is-error">{errorMsg}</div>}
+
       {skills.length === 0 ? (
-        <div className="ns-settings-empty-card">
-          <Puzzle size={22} style={{ color: "var(--text-muted)" }} />
-          <div>暂未导入任何自定义技能包</div>
-          <p>
-            点击上方「导入文件夹」或「导入 .zip」添加写作技能包，启用后将自动供当前作品的创作助手使用。
+        <DropZoneBox
+          disabled={importingDrop}
+          onDropPaths={(paths) => void handleDropSkillPaths(paths)}
+          onMissingPaths={() =>
+            setErrorMsg("未获取到本地路径，请点击上方「导入文件夹」或「导入 .zip」。")
+          }
+          ariaLabel="拖入技能文件夹或 .zip 压缩包以导入"
+        >
+          <PuzzlePiece size={24} className="ns-kb-empty-icon" />
+          <div className="ns-settings-empty-card-title">
+            {importingDrop ? "正在导入技能包…" : "拖入技能文件夹或 .zip 包"}
+          </div>
+          <p className="ns-ui-empty-plain-desc">
+            将包含 SKILL.md 的目录或 .zip 压缩包拖入此处即可自动导入，启用后供创作助手使用。
           </p>
-        </div>
+        </DropZoneBox>
       ) : (
-        <div className="ns-skills-list">
-          {skills.map((skill) => (
-            <div key={skill.id} className="ns-skill-card">
-              <div className="ns-skill-head">
-                <div>
-                  <div className="ns-skill-title">
-                    <span>{skill.name}</span>
-                    <span className="ns-badge">{skill.id}</span>
-                    <span className={`ns-badge ${skill.effectiveEnabled ? "is-success" : "is-muted"}`}>
-                      {skill.effectiveEnabled ? "当前作品已启用" : "已停用"}
-                    </span>
-                  </div>
-                  <div className="ns-skill-desc">{skill.description}</div>
-                </div>
+        <>
+          <DropZoneBox
+            className="ns-skill-dropzone-compact"
+            disabled={importingDrop}
+            onDropPaths={(paths) => void handleDropSkillPaths(paths)}
+            onMissingPaths={() =>
+              setErrorMsg("未获取到本地路径，请点击上方「导入文件夹」或「导入 .zip」。")
+            }
+            ariaLabel="拖入新的技能文件夹或 .zip 压缩包"
+          >
+            <UploadSimple size={15} />
+            <span>
+              {importingDrop ? "正在导入技能包…" : "将新的技能文件夹或 .zip 压缩包拖放到此处快速导入"}
+            </span>
+          </DropZoneBox>
 
-                <button
-                  type="button"
-                  className="ns-icon-btn"
-                  onClick={() => void deleteSkill(skill.id, bookKey)}
-                  title="移除此技能包"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
+          <div className="ns-skills-list">
+            {skills.map((skill) => {
+              const bookOverrideValue =
+                skill.enabledForBook === null ? "inherit" : skill.enabledForBook ? "on" : "off";
+              const overrideOptions = [
+                { value: "inherit", label: "跟随全局" },
+                { value: "on", label: "本书强制启用" },
+                { value: "off", label: "本书禁用" }
+              ];
 
-              <div className="ns-skill-files">
-                {skill.files.slice(0, 6).map((f) => (
-                  <span key={f} className="ns-skill-file-chip">
-                    {f}
-                  </span>
-                ))}
-                {skill.files.length > 6 && (
-                  <span className="ns-skill-file-chip">+{skill.files.length - 6}</span>
-                )}
-              </div>
+              return (
+                <div key={skill.id} className="ns-skill-card">
+                  <div className="ns-skill-head">
+                    <div>
+                      <div className="ns-skill-title">
+                        <span>{skill.name}</span>
+                        <span className="ns-badge">{skill.id}</span>
+                        <span className={`ns-badge ${skill.effectiveEnabled ? "is-success" : "is-muted"}`}>
+                          {skill.effectiveEnabled ? "当前作品已启用" : "已停用"}
+                        </span>
+                      </div>
+                      <div className="ns-skill-desc">{skill.description}</div>
+                    </div>
 
-              <div className="ns-skill-controls">
-                <label className="ns-skill-check">
-                  <input
-                    type="checkbox"
-                    checked={skill.enabledGlobally}
-                    onChange={(e) => void setSkillGlobalEnabled(skill.id, e.target.checked, bookKey)}
-                  />
-                  <span>全局默认启用</span>
-                </label>
-
-                {bookKey && (
-                  <label className="ns-skill-book-override">
-                    <span>《{bookTitle}》单独覆盖：</span>
-                    <select
-                      className="ns-select-compact"
-                      value={
-                        skill.enabledForBook === null
-                          ? "inherit"
-                          : skill.enabledForBook
-                            ? "on"
-                            : "off"
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        void setSkillBookEnabled(
-                          bookKey,
-                          skill.id,
-                          val === "inherit" ? null : val === "on"
-                        );
-                      }}
+                    <button
+                      type="button"
+                      className="ns-icon-btn"
+                      onClick={() => void deleteSkill(skill.id, bookKey)}
+                      title="移除此技能包"
                     >
-                      <option value="inherit">跟随全局</option>
-                      <option value="on">本书强制启用</option>
-                      <option value="off">本书禁用</option>
-                    </select>
-                  </label>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+                      <Trash size={14} />
+                    </button>
+                  </div>
+
+                  {skill.files.length > 0 && (
+                    <div className="ns-skill-files">
+                      {skill.files.slice(0, 6).map((f) => (
+                        <PathToken key={f} mono>
+                          {f}
+                        </PathToken>
+                      ))}
+                      {skill.files.length > 6 && (
+                        <span className="ns-muted-text">+{skill.files.length - 6}</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="ns-skill-controls">
+                    <SwitchToggle
+                      size="sm"
+                      checked={skill.enabledGlobally}
+                      onChange={(checked) => void setSkillGlobalEnabled(skill.id, checked, bookKey)}
+                      label="全局默认启用"
+                    />
+
+                    {bookKey && (
+                      <div className="ns-skill-book-override">
+                        <span className="ns-muted-text">《{bookTitle}》：</span>
+                        <FlatSelect
+                          compact
+                          className="ns-kb-scope-select"
+                          ariaLabel={`${skill.name} 本书启用策略`}
+                          value={bookOverrideValue}
+                          options={overrideOptions}
+                          onChange={(val) => {
+                            void setSkillBookEnabled(
+                              bookKey,
+                              skill.id,
+                              val === "inherit" ? null : val === "on"
+                            );
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );

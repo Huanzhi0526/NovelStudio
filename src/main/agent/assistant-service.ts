@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { BOARD_CONFIG_FILENAME, BOOK_CONFIG_DIR } from "../../shared/brand";
+import {
+  BOARD_CONFIG_FILENAME,
+  BOOK_CONFIG_DIR,
+  CARDS_CONFIG_FILENAME
+} from "../../shared/brand";
 import {
   CLI_DEFAULT_MODEL_ID,
   getDefaultModelForProvider,
@@ -12,10 +16,13 @@ import {
   type AssistantRuntimeState,
   type AssistantSendPayload,
   type AssistantStreamEvent,
+  type BookCardChangedEvent,
   type FileWriteSnapshot,
   type HarnessId,
   type KbCitation,
-  type ResolvedHarnessId
+  type ResolvedHarnessId,
+  type SkillPackageInfo,
+  type SkillsOverviewState
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
@@ -43,20 +50,31 @@ import { getToolDisplayMeta, type ToolExecutionContext } from "./mcp-tools";
 import { runPiAssistantTurn } from "./pi-assistant-runner";
 import { AssistantSessionStore, deriveThreadTitle } from "./session-store";
 
+export type AssistantServiceExtendedOptions = AssistantServiceOptions & {
+  onCardsChanged?: (event: BookCardChangedEvent) => void;
+};
+
 export type { AssistantServiceOptions };
 
 export class AssistantService {
   private readonly sessionsRoot: string;
-  private readonly opts: AssistantServiceOptions;
+  private readonly opts: AssistantServiceExtendedOptions;
   private readonly cliRegistry: CliRegistry;
   private readonly entries = new Map<string, BookEntry>();
   private activeBookKey: string = GLOBAL_BOOK_KEY;
 
-  constructor(options: AssistantServiceOptions) {
+  constructor(options: AssistantServiceExtendedOptions) {
     this.opts = options;
     this.sessionsRoot = join(resolve(options.userDataDir), "assistant-sessions");
     this.cliRegistry =
       options.cliRegistry ?? new CliRegistry({ settingsStore: options.settingsStore });
+  }
+
+  importSkillFromPath(
+    targetPath: string,
+    bookKey?: string
+  ): Promise<{ imported: SkillPackageInfo; overview: SkillsOverviewState }> {
+    return this.opts.skillsManager.importFromPath(targetPath, bookKey);
   }
 
   private emit(event: AssistantStreamEvent): void {
@@ -349,6 +367,16 @@ export class AssistantService {
       } catch {
         // ignore transient read failure after undo
       }
+    } else if (undone.relPath === `${BOOK_CONFIG_DIR}/${CARDS_CONFIG_FILENAME}`) {
+      try {
+        this.opts.onCardsChanged?.({
+          bookId: entry.bookId,
+          bookRoot: entry.adapter.bookRoot,
+          collection: entry.adapter.readCards()
+        });
+      } catch {
+        // ignore transient read failure after undo
+      }
     }
     const state = this.buildRuntimeState(entry);
     this.emit({ bookKey: entry.bookKey, type: "snapshot", state });
@@ -399,6 +427,16 @@ export class AssistantService {
         this.opts.onBoardChanged?.({
           bookRoot: entry.adapter.bookRoot,
           board: entry.adapter.readBoard()
+        });
+      } catch {
+        // ignore transient read failure
+      }
+    } else if (snapshot.relPath === `${BOOK_CONFIG_DIR}/${CARDS_CONFIG_FILENAME}` && entry.adapter) {
+      try {
+        this.opts.onCardsChanged?.({
+          bookId: entry.bookId,
+          bookRoot: entry.adapter.bookRoot,
+          collection: entry.adapter.readCards()
         });
       } catch {
         // ignore transient read failure
@@ -642,7 +680,8 @@ export class AssistantService {
         handoffMeta: {
           fromLabel: handoff.fromLabel,
           toLabel: handoff.toLabel,
-          omittedCount: handoff.omittedCount
+          omittedCount: handoff.omittedCount,
+          handoffSummary: handoff.summaryText
         }
       });
     }
@@ -667,6 +706,8 @@ export class AssistantService {
     };
     thread.messages.push(userMsg);
     if (thread.title === "新对话") thread.title = deriveThreadTitle([userMsg]);
+    thread.lastTargetSignature = targetIdentity.signature;
+    thread.lastTargetLabel = targetIdentity.label;
     entry.store.saveThread(thread);
     this.emit({ bookKey: entry.bookKey, type: "snapshot", state: this.buildRuntimeState(entry) });
 

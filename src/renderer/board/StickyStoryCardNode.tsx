@@ -1,0 +1,259 @@
+import {
+  FileText,
+  GitBranch,
+  PencilSimple,
+  PushPin,
+  Warning,
+  X
+} from "@phosphor-icons/react";
+import { Handle, Position, useViewport, type Node, type NodeProps } from "@xyflow/react";
+import type { BookCard } from "../../shared/types";
+import { PathToken } from "../components/ui";
+
+export interface StickyStoryCardNodeData extends Record<string, unknown> {
+  placementId: string;
+  cardId: string;
+  card: BookCard | null;
+  docPreview?: string;
+  isBrokenLink?: boolean;
+  isActiveFile: boolean;
+  onOpenFile: (bookRelPath: string) => void;
+  onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
+  onEditPlacement: (placementId: string) => void;
+  onPinCard: (cardId: string) => void;
+  onRemovePlacement: (placementId: string) => void;
+}
+
+export type StickyStoryCardFlowNode = Node<StickyStoryCardNodeData, "stickyCard">;
+
+function formatSparklineSvgPoints(points: ReadonlyArray<{ x: number; y: number }>): string {
+  return points.map((pt) => `${pt.x},${pt.y}`).join(" ");
+}
+
+function getFileDisplayName(relPath: string): string {
+  const leaf = relPath.split("/").pop() ?? relPath;
+  return leaf.replace(/\.md$/i, "");
+}
+
+export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCardFlowNode>) {
+  const { zoom } = useViewport();
+  const showBody = zoom >= 0.52;
+  const card = data.card;
+  const color = card?.color ?? "yellow";
+
+  if (!card) {
+    return (
+      <div
+        className={`ns-sticky-card is-missing ${selected ? "is-selected" : ""}`}
+        data-card-color="gray"
+      >
+        <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
+        <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
+        <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
+        <Handle id="left" type="source" position={Position.Left} className="ns-flow-handle" />
+
+        <div className="ns-sticky-card-strip" />
+        <div className="ns-sticky-card-inner">
+          <div className="ns-sticky-card-head">
+            <span className="ns-sticky-card-title">卡片已不在卡片盒</span>
+            <button
+              type="button"
+              className="ns-icon-btn ns-card-mini-btn nodrag"
+              title="从画布移除"
+              aria-label="从画布移除"
+              onClick={(e) => {
+                e.stopPropagation();
+                data.onRemovePlacement(data.placementId);
+              }}
+            >
+              <X size={12} />
+            </button>
+          </div>
+          {showBody && (
+            <p className="ns-sticky-card-body is-placeholder">
+              原卡片可能已被删除，可点击右上角移除此占位节点。
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const origin = card.origin;
+  const effectiveBody = card.content.trim() || data.docPreview?.trim() || "";
+  const isDocOrigin = origin.kind === "doc-excerpt" || origin.kind === "doc-whole";
+  const isStoryExport = origin.kind === "storyline-export";
+  const sparkPoints = isStoryExport ? (origin.sparklinePoints ?? []) : [];
+
+  const handleCardDoubleClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isDocOrigin && !data.isBrokenLink) {
+      data.onOpenFile(origin.relPath);
+    } else if (isStoryExport) {
+      data.onFocusBoardTarget(origin.pageId, origin.nodeIds);
+    } else {
+      data.onEditPlacement(data.placementId);
+    }
+  };
+
+  return (
+    <div
+      className={[
+        "ns-sticky-card",
+        selected ? "is-selected" : "",
+        data.isActiveFile ? "is-active-file" : "",
+        !showBody ? "is-zoomed-out" : ""
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      data-card-color={color}
+      onDoubleClick={handleCardDoubleClick}
+      title={
+        isDocOrigin && !data.isBrokenLink
+          ? `双击打开 ${origin.relPath}`
+          : isStoryExport
+            ? `双击跳转到「${origin.pageName}」`
+            : card.title
+      }
+    >
+      <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
+      <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
+      <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
+      <Handle id="left" type="source" position={Position.Left} className="ns-flow-handle" />
+
+      <div className="ns-sticky-card-strip" />
+
+      <div className="ns-sticky-card-inner">
+        <div className="ns-sticky-card-head">
+          <div className="ns-sticky-card-title">{card.title}</div>
+
+          <div className="ns-sticky-card-actions nodrag">
+            <button
+              type="button"
+              className="ns-icon-btn ns-card-mini-btn"
+              title="编辑卡片"
+              aria-label="编辑卡片"
+              onClick={(e) => {
+                e.stopPropagation();
+                data.onEditPlacement(data.placementId);
+              }}
+            >
+              <PencilSimple size={12} />
+            </button>
+            <button
+              type="button"
+              className={`ns-icon-btn ns-card-mini-btn ${card.pinnedTop ? "is-pinned" : ""}`}
+              title={card.pinnedTop ? "已在悬浮便签中（点击切换置顶）" : "钉为悬浮便签"}
+              aria-label="钉为悬浮便签"
+              onClick={(e) => {
+                e.stopPropagation();
+                data.onPinCard(card.id);
+              }}
+            >
+              <PushPin size={12} weight={card.pinnedTop ? "fill" : "regular"} />
+            </button>
+            <button
+              type="button"
+              className="ns-icon-btn ns-card-mini-btn is-remove"
+              title="从当前画布移除（不删除卡片盒原件）"
+              aria-label="从当前画布移除"
+              onClick={(e) => {
+                e.stopPropagation();
+                data.onRemovePlacement(data.placementId);
+              }}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+
+        {showBody && (
+          <>
+            {effectiveBody ? (
+              <p className="ns-sticky-card-body">{effectiveBody}</p>
+            ) : (
+              <p className="ns-sticky-card-body is-placeholder">选中后在底栏补全便签内容…</p>
+            )}
+
+            <div className="ns-sticky-card-footer nodrag">
+              {isDocOrigin && (
+                <button
+                  type="button"
+                  className={`ns-sticky-origin-link ${data.isBrokenLink ? "is-broken" : ""}`}
+                  title={
+                    data.isBrokenLink
+                      ? `原文档不存在：${origin.relPath}`
+                      : `打开来源文档：${origin.relPath}`
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (data.isBrokenLink) {
+                      data.onEditPlacement(data.placementId);
+                    } else {
+                      data.onOpenFile(origin.relPath);
+                    }
+                  }}
+                >
+                  {data.isBrokenLink ? (
+                    <Warning size={11} className="ns-sticky-origin-icon" />
+                  ) : (
+                    <FileText size={11} className="ns-sticky-origin-icon" />
+                  )}
+                  <PathToken className="ns-sticky-origin-token">
+                    {data.isBrokenLink ? "断链 · 点击重绑" : getFileDisplayName(origin.relPath)}
+                  </PathToken>
+                </button>
+              )}
+
+              {isStoryExport && (
+                <div className="ns-sticky-export-footer">
+                  {sparkPoints.length > 0 && (
+                    <svg
+                      className="ns-sticky-sparkline-svg"
+                      viewBox="0 0 188 36"
+                      preserveAspectRatio="none"
+                      aria-label="导出折线微缩走势"
+                    >
+                      <line x1="6" y1="18" x2="182" y2="18" className="ns-sparkline-baseline" />
+                      {sparkPoints.length > 1 && (
+                        <polyline
+                          fill="none"
+                          className="ns-sticky-sparkline-line"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={formatSparklineSvgPoints(sparkPoints)}
+                        />
+                      )}
+                      {sparkPoints.map((pt, idx) => (
+                        <circle
+                          key={idx}
+                          cx={pt.x}
+                          cy={pt.y}
+                          r="2.4"
+                          className="ns-sticky-sparkline-dot"
+                        />
+                      ))}
+                    </svg>
+                  )}
+                  <button
+                    type="button"
+                    className="ns-sticky-export-badge"
+                    title={`跳转到画布「${origin.pageName}」并高亮对应卡片`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      data.onFocusBoardTarget(origin.pageId, origin.nodeIds);
+                    }}
+                  >
+                    <GitBranch size={11} />
+                    <span className="ns-ellipsis">{origin.pageName}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

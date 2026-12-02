@@ -1,6 +1,11 @@
 import type { StoreApi } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
-import type { DraftRecoveryEntry, WorkspaceSnapshot, WorkspaceViewState } from "../../shared/types";
+import type {
+  BookshelfBookEntry,
+  DraftRecoveryEntry,
+  WorkspaceSnapshot,
+  WorkspaceViewState
+} from "../../shared/types";
 import { getDockviewApi, openWorkspaceTab } from "../layout/dockview-bridge";
 import { getWorkspaceEpoch } from "./workspace-file-ops";
 import {
@@ -35,6 +40,8 @@ export function createSessionStoreActions(
     performOpenWorkspace: (targetPath?: string) => Promise<void>;
     performCreateDemoVault: () => Promise<void>;
     performCloseWorkspace: () => Promise<void>;
+    performOpenBookshelfBook: (entry: BookshelfBookEntry) => Promise<void>;
+    performCloseBookToHome: () => Promise<void>;
   }
 ) {
   const openUnsavedPromptForAction = (
@@ -45,15 +52,21 @@ export function createSessionStoreActions(
     const isSwitch =
       action.kind === "open-workspace" ||
       action.kind === "create-demo" ||
-      action.kind === "close-workspace";
+      action.kind === "close-workspace" ||
+      action.kind === "open-bookshelf-book" ||
+      action.kind === "close-book-to-home";
 
     const title = isQuit
       ? "退出前保存未保存修改"
       : action.kind === "close-window"
         ? "关闭窗口前保存未保存修改"
-        : isSwitch
-          ? "切换工作区前保存未保存修改"
-          : "关闭标签页前保存未保存修改";
+        : action.kind === "close-book-to-home"
+          ? "关闭作品并返回书架前保存未保存修改"
+          : action.kind === "open-bookshelf-book"
+            ? "切换作品前保存未保存修改"
+            : isSwitch
+              ? "切换工作区前保存未保存修改"
+              : "关闭标签页前保存未保存修改";
 
     const saveLabel = isQuit
       ? "保存全部并退出"
@@ -249,6 +262,14 @@ export function createSessionStoreActions(
       }
       if (req.action.kind === "close-workspace") {
         await internals.performCloseWorkspace();
+        return;
+      }
+      if (req.action.kind === "open-bookshelf-book") {
+        await internals.performOpenBookshelfBook(req.action.entry);
+        return;
+      }
+      if (req.action.kind === "close-book-to-home") {
+        await internals.performCloseBookToHome();
         return;
       }
       if (req.action.kind === "close-window" && api) {

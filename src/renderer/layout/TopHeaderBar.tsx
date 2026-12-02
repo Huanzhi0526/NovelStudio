@@ -1,27 +1,25 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
+  ArrowsClockwise,
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  BookOpenText,
+  Books,
   Check,
   Command,
   Copy,
-  Download,
-  FolderOpen,
-  Library,
-  Maximize2,
-  Minimize2,
+  DownloadSimple,
+  GearSix,
   Minus,
   Palette,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  Pin,
-  PinOff,
-  RotateCw,
-  Settings,
-  Share2,
-  Sparkles,
+  Rows,
+  ShareNetwork,
+  Sidebar,
+  SidebarSimple,
+  Sparkle,
   Square,
   X
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import { APP_NAME } from "../../shared/brand";
 import { formatShortcut } from "../../shared/shortcut-label";
 import { CentaureaLogo } from "../components/CentaureaLogo";
@@ -32,19 +30,19 @@ import { openEntityGraphTab } from "./dockview-bridge";
 import { getThemeCardSpec, THEME_CATALOG } from "./theme-catalog";
 
 export function TopHeaderBar() {
+  const viewMode = useWorkspaceStore((s) => s.viewMode);
   const theme = useWorkspaceStore((s) => s.theme);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
-  const bookLocked = useWorkspaceStore((s) => s.bookLocked);
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const bottomDrawerOpen = useWorkspaceStore((s) => s.bottomDrawerOpen);
   const focusMode = useWorkspaceStore((s) => s.focusMode);
 
   const setTheme = useWorkspaceStore((s) => s.setTheme);
-  const pickAndOpenFolder = useWorkspaceStore((s) => s.pickAndOpenFolder);
-  const setActiveBook = useWorkspaceStore((s) => s.setActiveBook);
-  const toggleBookLock = useWorkspaceStore((s) => s.toggleBookLock);
+  const enterHomeView = useWorkspaceStore((s) => s.enterHomeView);
+  const returnToActiveBook = useWorkspaceStore((s) => s.returnToActiveBook);
+  const closeActiveBookToHome = useWorkspaceStore((s) => s.closeActiveBookToHome);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
   const toggleLeftSidebar = useWorkspaceStore((s) => s.toggleLeftSidebar);
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
@@ -104,6 +102,9 @@ export function TopHeaderBar() {
   }, [themeMenuOpen]);
 
   const books = snapshot?.books ?? [];
+  const activeBook =
+    books.find((b) => b.id === activeBookId) ?? books[0] ?? null;
+  const inWorkbench = viewMode === "workbench" && Boolean(snapshot);
   const activeThemeItem = getThemeCardSpec(theme);
   const cmdShortcut = formatShortcut("Mod+P");
   const focusShortcutLabel = `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`;
@@ -111,7 +112,11 @@ export function TopHeaderBar() {
   const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLElement>) => {
     if (platform !== "linux") return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest("button, select, input, a, .ns-theme-popover, .ns-no-drag")) {
+    if (
+      target?.closest(
+        "button, select, input, a, .ns-header-book-tab, .ns-theme-popover, .ns-no-drag"
+      )
+    ) {
       return;
     }
     void window.novelApi?.window?.toggleMaximize();
@@ -123,59 +128,49 @@ export function TopHeaderBar() {
       onDoubleClick={handleHeaderDoubleClick}
     >
       <div className="ns-topbar-group ns-topbar-left">
-        <div className="ns-brand-badge">
-          <CentaureaLogo size={16} />
-          <span className="ns-brand-name">{snapshot ? snapshot.workspaceName : APP_NAME}</span>
-          {snapshot && (
-            <span className="ns-mode-pill">
-              {snapshot.mode === "vault" ? "书库" : "单书"}
-            </span>
+        <nav className="ns-header-nav-tabs" aria-label="主导航">
+          <button
+            type="button"
+            className={`ns-header-nav-tab ${viewMode === "home" ? "is-active" : ""}`}
+            onClick={enterHomeView}
+            title={`${APP_NAME} · 书架主页`}
+          >
+            <CentaureaLogo size={15} />
+            <span>书架</span>
+          </button>
+
+          {snapshot && activeBook && (
+            <div
+              className={`ns-header-book-tab ${viewMode === "workbench" ? "is-active" : ""}`}
+            >
+              <button
+                type="button"
+                className="ns-header-book-tab-main"
+                onClick={returnToActiveBook}
+                title={`切换到《${activeBook.title}》写作工作台`}
+              >
+                <BookOpenText size={14} weight={viewMode === "workbench" ? "duotone" : "regular"} />
+                <span className="ns-header-book-tab-title">《{activeBook.title}》</span>
+              </button>
+              <button
+                type="button"
+                className="ns-header-book-tab-close"
+                aria-label={`关闭《${activeBook.title}》并返回书架`}
+                title="关闭作品并返回书架"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void closeActiveBookToHome({ confirmUnsaved: true });
+                }}
+              >
+                <X size={11} weight="bold" />
+              </button>
+            </div>
           )}
-        </div>
-
-        <button
-          type="button"
-          className="ns-btn ns-btn-compact"
-          onClick={() => void pickAndOpenFolder()}
-          title="打开小说工作区或单书文件夹"
-        >
-          <FolderOpen size={13} />
-          <span className="ns-btn-label">打开文件夹</span>
-        </button>
-
-        {snapshot && books.length > 0 && (
-          <div className="ns-book-switcher">
-            <select
-              aria-label="切换当前作品"
-              className="ns-select-compact"
-              value={activeBookId ?? books[0].id}
-              onChange={(e) => setActiveBook(e.target.value)}
-            >
-              {books.map((book) => (
-                <option key={book.id} value={book.id}>
-                  《{book.title}》
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className={`ns-icon-btn ${bookLocked ? "is-active" : ""}`}
-              onClick={toggleBookLock}
-              aria-pressed={bookLocked}
-              title={
-                bookLocked
-                  ? "已锁定当前作品（点击取消锁定，恢复自动跟随当前编辑文件）"
-                  : "自动跟随当前编辑文件切换作品（点击锁定当前作品）"
-              }
-            >
-              {bookLocked ? <Pin size={13} /> : <PinOff size={13} />}
-            </button>
-          </div>
-        )}
+        </nav>
       </div>
 
       <div className="ns-topbar-center">
-        {snapshot && (
+        {inWorkbench && (
           <button
             type="button"
             className="ns-cmd-trigger"
@@ -183,7 +178,7 @@ export function TopHeaderBar() {
             title={`打开命令与跳转面板 (${cmdShortcut})`}
           >
             <span className="ns-cmd-trigger-main">
-              <Command size={12} />
+              <Command size={13} />
               <span>搜索章节、设定或指令…</span>
             </span>
             <kbd>{cmdShortcut}</kbd>
@@ -192,26 +187,26 @@ export function TopHeaderBar() {
       </div>
 
       <div className="ns-topbar-group">
-        {snapshot && (
+        {inWorkbench && (
           <button
             type="button"
             className="ns-btn ns-btn-compact"
             onClick={() => openEntityGraphTab()}
             title="打开人物与设定关系图谱"
           >
-            <Share2 size={13} />
+            <ShareNetwork size={14} />
             <span className="ns-btn-label">关系图谱</span>
           </button>
         )}
 
-        {snapshot && books.length > 0 && (
+        {inWorkbench && books.length > 0 && (
           <button
             type="button"
             className="ns-btn ns-btn-compact"
             onClick={() => setExportModalOpen(true)}
             title="导出整书或分卷（TXT / EPUB / DOCX）"
           >
-            <Download size={13} />
+            <DownloadSimple size={14} />
             <span className="ns-btn-label">导出</span>
           </button>
         )}
@@ -222,7 +217,7 @@ export function TopHeaderBar() {
           onClick={() => void openSettingsModal("reference")}
           title="管理本地知识库与参考书架"
         >
-          <Library size={13} />
+          <Books size={14} />
           <span className="ns-btn-label">参考书架</span>
         </button>
 
@@ -260,7 +255,7 @@ export function TopHeaderBar() {
                       <span className="ns-theme-swatch-accent" />
                     </span>
                     <span className="ns-theme-option-label">{item.label}</span>
-                    {active && <Check size={12} style={{ marginLeft: "auto" }} />}
+                    {active && <Check size={12} weight="bold" style={{ marginLeft: "auto" }} />}
                   </button>
                 );
               })}
@@ -271,38 +266,43 @@ export function TopHeaderBar() {
         <div className="ns-divider-v" />
 
         <div className="ns-panel-toggles">
-          <button
-            type="button"
-            className={`ns-icon-btn ${leftSidebarOpen && !focusMode ? "is-active" : ""}`}
-            onClick={toggleLeftSidebar}
-            title="切换左侧目录栏"
-          >
-            <PanelLeft size={15} />
-          </button>
-          <button
-            type="button"
-            className={`ns-icon-btn ${bottomDrawerOpen && !focusMode ? "is-active" : ""}`}
-            onClick={toggleBottomDrawer}
-            title={`切换底部故事看板 (${formatShortcut("Alt+B")})`}
-          >
-            <PanelBottom size={15} />
-          </button>
-          <button
-            type="button"
-            className={`ns-icon-btn ${rightSidebarOpen && !focusMode ? "is-active" : ""}`}
-            onClick={toggleRightSidebar}
-            title="切换右侧创作助手栏"
-          >
-            <PanelRight size={15} />
-          </button>
-          <button
-            type="button"
-            className={`ns-icon-btn ${focusMode ? "is-active" : ""}`}
-            onClick={toggleFocusMode}
-            title={`专注模式 (${focusShortcutLabel})`}
-          >
-            {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-          </button>
+          {inWorkbench && (
+            <>
+              <button
+                type="button"
+                className={`ns-icon-btn ${leftSidebarOpen && !focusMode ? "is-active" : ""}`}
+                onClick={toggleLeftSidebar}
+                title="切换左侧目录栏"
+              >
+                <SidebarSimple size={15} />
+              </button>
+              <button
+                type="button"
+                className={`ns-icon-btn ${bottomDrawerOpen && !focusMode ? "is-active" : ""}`}
+                onClick={toggleBottomDrawer}
+                title={`切换底部故事看板 (${formatShortcut("Alt+B")})`}
+              >
+                <Rows size={15} />
+              </button>
+              <button
+                type="button"
+                className={`ns-icon-btn ${rightSidebarOpen && !focusMode ? "is-active" : ""}`}
+                onClick={toggleRightSidebar}
+                title="切换右侧辅助栏"
+              >
+                <Sidebar size={15} />
+              </button>
+              <button
+                type="button"
+                className={`ns-icon-btn ${focusMode ? "is-active" : ""}`}
+                onClick={toggleFocusMode}
+                title={`专注模式 (${focusShortcutLabel})`}
+              >
+                {focusMode ? <ArrowsInSimple size={15} /> : <ArrowsOutSimple size={15} />}
+              </button>
+            </>
+          )}
+
           {(updateState?.status === "available" ||
             updateState?.status === "downloading" ||
             updateState?.status === "downloaded") && (
@@ -319,9 +319,9 @@ export function TopHeaderBar() {
               }
             >
               {updateState.status === "downloaded" ? (
-                <RotateCw size={12} />
+                <ArrowsClockwise size={12} />
               ) : (
-                <Sparkles size={12} />
+                <Sparkle size={12} />
               )}
               <span>
                 {updateState.status === "downloaded"
@@ -339,7 +339,7 @@ export function TopHeaderBar() {
             title="打开创作设置中心"
             aria-label="打开设置中心"
           >
-            <Settings size={15} />
+            <GearSix size={15} />
           </button>
         </div>
 

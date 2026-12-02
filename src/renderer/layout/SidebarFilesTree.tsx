@@ -1,4 +1,11 @@
 import {
+  ArrowsClockwise,
+  BookBookmark,
+  FilePlus,
+  FolderPlus,
+  SquaresFour
+} from "@phosphor-icons/react";
+import {
   useEffect,
   useMemo,
   useRef,
@@ -6,15 +13,12 @@ import {
   type MouseEvent as ReactMouseEvent
 } from "react";
 import { Tree, type NodeApi, type TreeApi } from "react-arborist";
-import {
-  BookPlus,
-  FilePlus2,
-  FolderPlus,
-  LayoutGrid,
-  RefreshCw
-} from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { stripDocExtension } from "../../shared/doc-templates";
+import { cleanMarkdownForPureCopy } from "../../shared/markdown-clean";
 import type { BookContextInfo, FileTreeNode } from "../../shared/types";
+import { toBookRelPath } from "../stores/board-store";
+import { useCardStore } from "../stores/card-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import {
   syncDeletedWorkspaceTabs,
@@ -73,6 +77,7 @@ export function SidebarFilesTree() {
   const normalizeChapters = useWorkspaceStore((s) => s.normalizeChapters);
   const setPromptDialog = useWorkspaceStore((s) => s.setPromptDialog);
   const openCreateDocModal = useWorkspaceStore((s) => s.openCreateDocModal);
+  const openEntityDocModal = useWorkspaceStore((s) => s.openEntityDocModal);
   const clearLastCreatedBookId = useWorkspaceStore((s) => s.clearLastCreatedBookId);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
 
@@ -169,6 +174,38 @@ export function SidebarFilesTree() {
     });
   };
 
+  const handleCreateCardFromFile = async (node: FileTreeNode) => {
+    if (!snapshot) return;
+    const targetBook = getTargetBookForNode(node, snapshot.books, snapshot.mode, activeBookId);
+    if (!targetBook) {
+      flashStatus("未找到所属作品，无法生成卡片");
+      return;
+    }
+    const api = window.novelApi;
+    if (!api) return;
+    const readRes = await api.file.read(node.relPath, snapshot.workspaceRoot);
+    if (!readRes.ok) {
+      flashStatus(`读取文档失败：${readRes.error}`);
+      return;
+    }
+    const cleanText = cleanMarkdownForPureCopy(readRes.data.content).trim();
+    const cardTitle = stripDocExtension(node.name);
+    const bookRelPath = toBookRelPath(targetBook, snapshot.mode, node.relPath);
+    const cardStore = useCardStore.getState();
+    if (cardStore.bookRoot !== targetBook.bookRoot) {
+      await cardStore.loadCards(targetBook.id, targetBook.bookRoot);
+    }
+    await useCardStore.getState().upsertCard({
+      title: cardTitle,
+      content: cleanText || readRes.data.content.trim(),
+      origin: {
+        kind: "doc-whole",
+        relPath: bookRelPath
+      }
+    });
+    flashStatus(`已从「${cardTitle}」生成卡片`);
+  };
+
   const promptCreateBook = () => {
     setPromptDialog({
       kind: "input",
@@ -229,7 +266,7 @@ export function SidebarFilesTree() {
           disabled={snapshot.books.length === 0}
           onClick={() => openCreateDocModal({ category: "chapter" })}
         >
-          <FilePlus2 size={14} />
+          <FilePlus size={15} />
         </button>
         <button
           type="button"
@@ -238,7 +275,7 @@ export function SidebarFilesTree() {
           disabled={snapshot.books.length === 0}
           onClick={() => openCreateDocModal({ category: "setting" })}
         >
-          <FolderPlus size={14} />
+          <FolderPlus size={15} />
         </button>
         <button
           type="button"
@@ -247,7 +284,7 @@ export function SidebarFilesTree() {
           disabled={snapshot.books.length === 0}
           onClick={() => openCreateDocModal({ category: "canvas" })}
         >
-          <LayoutGrid size={14} />
+          <SquaresFour size={15} />
         </button>
         {snapshot.mode === "vault" && (
           <button
@@ -256,7 +293,7 @@ export function SidebarFilesTree() {
             title="新建作品"
             onClick={promptCreateBook}
           >
-            <BookPlus size={14} />
+            <BookBookmark size={15} />
           </button>
         )}
         <div className="ns-flex-spacer" />
@@ -266,7 +303,7 @@ export function SidebarFilesTree() {
           title="刷新目录树"
           onClick={() => void refreshWorkspace()}
         >
-          <RefreshCw size={13} />
+          <ArrowsClockwise size={14} />
         </button>
       </div>
 
@@ -279,7 +316,7 @@ export function SidebarFilesTree() {
               className="ns-btn ns-btn-compact ns-btn-primary"
               onClick={promptCreateBook}
             >
-              <BookPlus size={13} />
+              <BookBookmark size={14} />
               <span>新建第一部作品</span>
             </button>
           </div>
@@ -406,6 +443,8 @@ export function SidebarFilesTree() {
             const dirRel = toBookRelativeDirPath(folderRel, book, snapshot.mode);
             void normalizeChapters(book.bookRoot, dirRel);
           }}
+          onCreateCardFromFile={(targetNode) => void handleCreateCardFromFile(targetNode)}
+          onOpenEntityModal={(targetNode) => openEntityDocModal(targetNode.relPath)}
           onRenameNode={(nodeId) => {
             const apiNode: NodeApi<FileTreeNode> | null = treeRef.current?.get(nodeId) ?? null;
             void apiNode?.edit();

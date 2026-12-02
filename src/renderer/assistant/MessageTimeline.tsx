@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowDown,
-  ArrowRightLeft,
-  BookOpen,
+  ArrowsLeftRight,
+  BookOpenText,
+  Books,
+  CaretDown,
+  CaretRight,
   Check,
   Copy,
   FileText,
   Info,
-  Library,
   Paperclip,
-  Sparkles
-} from "lucide-react";
+  Sparkle
+} from "@phosphor-icons/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../../shared/diff";
 import type { AssistantRuntimeState } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -42,6 +44,7 @@ export function MessageTimeline({
   const isNearBottomRef = useRef(true);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedHandoffs, setExpandedHandoffs] = useState<Record<string, boolean>>({});
   const openEvidenceReader = useWorkspaceStore((s) => s.openEvidenceReader);
   const openKbReader = useWorkspaceStore((s) => s.openKbReader);
   const messages = runtime.activeThread.messages;
@@ -93,13 +96,17 @@ export function MessageTimeline({
     }
   };
 
+  const toggleHandoffDetail = (id: string) => {
+    setExpandedHandoffs((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   if (messages.length === 0 && !runtime.busy) {
     return (
       <div className="ns-asst-timeline-wrap">
         <div ref={scrollRef} className="ns-asst-timeline">
           <div className="ns-asst-welcome">
             <div className="ns-asst-welcome-icon">
-              <Sparkles size={18} />
+              <Sparkle size={20} weight="duotone" />
             </div>
             <h4>《{runtime.bookTitle}》创作助手</h4>
             <p>
@@ -132,7 +139,7 @@ export function MessageTimeline({
             return (
               <div key={msg.id} className="ns-asst-msg is-compact">
                 <div className="ns-asst-compact-head">
-                  <Archive size={12} />
+                  <Archive size={13} />
                   <span>上下文已压缩归档</span>
                   <span className="ns-asst-msg-time">{formatRelativeTime(msg.createdAt)}</span>
                 </div>
@@ -161,7 +168,7 @@ export function MessageTimeline({
                           })
                         }
                       >
-                        <Library size={11} />
+                        <Books size={12} />
                         <span className="ns-ellipsis">{cit.title}</span>
                         <span className="ns-kb-citation-mount">{cit.mountName}</span>
                       </button>
@@ -173,21 +180,51 @@ export function MessageTimeline({
           }
 
           if (msg.kind === "handoff") {
+            const meta = msg.handoffMeta;
+            const isExpanded = Boolean(expandedHandoffs[msg.id]);
             return (
-              <div key={msg.id} className="ns-asst-handoff-row" role="status">
-                <span className="ns-asst-handoff-line" aria-hidden="true" />
-                <span
-                  className="ns-asst-handoff-pill"
-                  title={
-                    msg.handoffMeta
-                      ? `${msg.handoffMeta.fromLabel} → ${msg.handoffMeta.toLabel}（已交接前序 ${msg.handoffMeta.omittedCount} 条消息上下文）`
-                      : msg.text
-                  }
-                >
-                  <ArrowRightLeft size={11} />
-                  <span className="ns-ellipsis">{msg.text}</span>
-                </span>
-                <span className="ns-asst-handoff-line" aria-hidden="true" />
+              <div key={msg.id} className="ns-asst-handoff-card" role="status">
+                <div className="ns-asst-handoff-row">
+                  <span className="ns-asst-handoff-line" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={`ns-asst-handoff-pill is-interactive ${isExpanded ? "is-expanded" : ""}`}
+                    aria-expanded={meta ? isExpanded : undefined}
+                    disabled={!meta}
+                    title={
+                      meta
+                        ? `${meta.fromLabel} → ${meta.toLabel}（点击查看交接摘要）`
+                        : msg.text
+                    }
+                    onClick={() => meta && toggleHandoffDetail(msg.id)}
+                  >
+                    <ArrowsLeftRight size={12} />
+                    <span className="ns-ellipsis">{msg.text}</span>
+                    {meta && (
+                      <span className="ns-asst-handoff-toggle">
+                        <span>{isExpanded ? "收起" : "查看摘要"}</span>
+                        {isExpanded ? <CaretDown size={11} /> : <CaretRight size={11} />}
+                      </span>
+                    )}
+                  </button>
+                  <span className="ns-asst-handoff-line" aria-hidden="true" />
+                </div>
+
+                {isExpanded && meta && (
+                  <div className="ns-asst-handoff-drawer">
+                    <div className="ns-asst-handoff-route">
+                      <span className="ns-asst-handoff-route-label">
+                        {meta.fromLabel} → {meta.toLabel}
+                      </span>
+                      {meta.omittedCount > 0 && (
+                        <span className="ns-badge">归档 {meta.omittedCount} 条早期消息</span>
+                      )}
+                    </div>
+                    <pre className="ns-asst-handoff-summary">
+                      {meta.handoffSummary || "已完整衔接前序对话脉络。"}
+                    </pre>
+                  </div>
+                )}
               </div>
             );
           }
@@ -196,7 +233,7 @@ export function MessageTimeline({
             return (
               <div key={msg.id} className="ns-asst-msg is-system">
                 <div className="ns-asst-compact-head">
-                  <Info size={12} />
+                  <Info size={13} />
                   <span>系统状态</span>
                   <span className="ns-asst-msg-time">{formatRelativeTime(msg.createdAt)}</span>
                 </div>
@@ -219,13 +256,13 @@ export function MessageTimeline({
                   <div className="ns-asst-msg-chips">
                     {msg.mentions?.map((m) => (
                       <span key={m} className="ns-asst-ref-chip">
-                        <FileText size={11} />
+                        <FileText size={12} />
                         <span>@{m}</span>
                       </span>
                     ))}
                     {msg.attachments?.map((a, idx) => (
                       <span key={`${a.filePath}-${idx}`} className="ns-asst-ref-chip">
-                        <Paperclip size={11} />
+                        <Paperclip size={12} />
                         <span>
                           {a.filePath.split("/").pop()}:L{a.startLine}-{a.endLine}
                         </span>
@@ -250,7 +287,7 @@ export function MessageTimeline({
                     title="复制回复"
                     aria-label="复制回复"
                   >
-                    {copiedId === msg.id ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedId === msg.id ? <Check size={13} /> : <Copy size={13} />}
                   </button>
                 )}
                 <span className="ns-asst-msg-time">{formatRelativeTime(msg.createdAt)}</span>
@@ -287,7 +324,7 @@ export function MessageTimeline({
                           })
                         }
                       >
-                        <BookOpen size={11} />
+                        <BookOpenText size={12} />
                         <span>精读前后文</span>
                       </button>
                     </div>
@@ -318,7 +355,7 @@ export function MessageTimeline({
                         })
                       }
                     >
-                      <Library size={11} />
+                      <Books size={12} />
                       <span className="ns-ellipsis">{cit.title}</span>
                       <span className="ns-kb-citation-mount">{cit.mountName}</span>
                     </button>

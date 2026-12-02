@@ -1,18 +1,24 @@
 import { isAbsolute } from "node:path";
 import {
+  isBookCardColor,
   isThemeMode,
   MAX_STORY_GROUP_DEPTH,
+  normalizeCardColor,
   type BoardPatchOp,
   type BookOrderConfig,
   type BookPreferences,
   type BookVisualBoard,
   type BookVisualBoardV1,
+  type BookVisualBoardV2,
   type CurvePoint,
   type CurveSeries,
   type OutlineTreeNode,
   type StoryBoardEdge,
   type StoryBoardNode,
+  type StoryCanvasCardPlacement,
+  type StoryCanvasFrame,
   type StoryCanvasPage,
+  type StoryCanvasPageV2,
   type StoryScratchCard,
   type StorylineCard,
   type StorylineEdge,
@@ -22,7 +28,8 @@ import {
 import {
   DEFAULT_MAIN_PAGE_ID,
   DEFAULT_MAIN_PAGE_NAME,
-  migrateBoardV1ToV2
+  migrateBoardV1ToV2,
+  migrateBoardV2ToV3
 } from "./board-migration";
 
 export class BookConfigValidationError extends Error {
@@ -62,7 +69,7 @@ function assertFiniteNumber(value: unknown, field: string): number {
 }
 
 /**
- * Validates and normalizes a book-relative Markdown path used in board links.
+ * Validates and normalizes a book-relative Markdown path used in board/card/foreshadow links.
  */
 export function validateLinkedRelPath(raw: unknown, field = "linkedRelPath"): string {
   if (typeof raw !== "string" || !raw.trim() || raw.includes("\0")) {
@@ -99,7 +106,7 @@ function validateOptionalRelDir(raw: unknown, field: string): string | undefined
   return parts.join("/");
 }
 
-/* ---------- Legacy v1 validation for safe v1 -> v2 migration ---------- */
+/* ---------- Legacy v1 validation for safe v1 -> v2 -> v3 migration ---------- */
 
 function validateV1Lane(raw: unknown, idx: number): StorylineLane {
   if (!isPlainRecord(raw)) {
@@ -204,7 +211,7 @@ function validateV1OutlineNode(raw: unknown, idx: number): OutlineTreeNode {
   };
 }
 
-function validateBoardV1(input: Record<string, unknown>): BookVisualBoardV1 {
+export function validateBoardV1(input: Record<string, unknown>): BookVisualBoardV1 {
   const updatedAt = assertNonEmptyString(input.updatedAt, "updatedAt");
   if (!isPlainRecord(input.storylineBoard)) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "storylineBoard must be an object");
@@ -256,9 +263,9 @@ function validateBoardV1(input: Record<string, unknown>): BookVisualBoardV1 {
   };
 }
 
-/* ---------- v2 validation ---------- */
+/* ---------- Legacy v2 validation for safe v2 -> v3 migration ---------- */
 
-function validateStoryNode(raw: unknown, pageIdx: number, nodeIdx: number): StoryBoardNode {
+function validateStoryNodeV2(raw: unknown, pageIdx: number, nodeIdx: number): StoryBoardNode {
   if (!isPlainRecord(raw)) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `pages[${pageIdx}].nodes[${nodeIdx}] must be an object`);
   }
@@ -368,7 +375,7 @@ function validateStoryEdge(raw: unknown, pageIdx: number, edgeIdx: number): Stor
   };
 }
 
-function validateCanvasPage(raw: unknown, idx: number): StoryCanvasPage {
+function validateCanvasPageV2(raw: unknown, idx: number): StoryCanvasPageV2 {
   if (!isPlainRecord(raw)) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `pages[${idx}] must be an object`);
   }
@@ -385,7 +392,7 @@ function validateCanvasPage(raw: unknown, idx: number): StoryCanvasPage {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `pages[${idx}].nodes and edges must be arrays`);
   }
 
-  const nodes = raw.nodes.map((node, nIdx) => validateStoryNode(node, idx, nIdx));
+  const nodes = raw.nodes.map((node, nIdx) => validateStoryNodeV2(node, idx, nIdx));
   validateStoryNodeHierarchy(nodes, idx);
   const nodeIdSet = new Set(nodes.map((n) => n.id));
   const rawEdges = raw.edges.map((edge, eIdx) => validateStoryEdge(edge, idx, eIdx));
@@ -393,7 +400,6 @@ function validateCanvasPage(raw: unknown, idx: number): StoryCanvasPage {
   const edges: StoryBoardEdge[] = [];
   for (const edge of rawEdges) {
     if (!nodeIdSet.has(edge.source) || !nodeIdSet.has(edge.target)) {
-      // Drop dangling edges referencing non-existent nodes cleanly
       continue;
     }
     if (seenEdgeIds.has(edge.id)) {
@@ -416,7 +422,7 @@ function validateCanvasPage(raw: unknown, idx: number): StoryCanvasPage {
   };
 }
 
-function validateScratchCard(raw: unknown, idx: number): StoryScratchCard {
+function validateScratchCardV2(raw: unknown, idx: number): StoryScratchCard {
   if (!isPlainRecord(raw)) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `scratchpad[${idx}] must be an object`);
   }
@@ -431,43 +437,12 @@ function validateScratchCard(raw: unknown, idx: number): StoryScratchCard {
   };
 }
 
-export function createEmptyBoard(nowIso = new Date().toISOString()): BookVisualBoard {
-  return {
-    version: 2,
-    updatedAt: nowIso,
-    activePageId: DEFAULT_MAIN_PAGE_ID,
-    pages: [
-      {
-        id: DEFAULT_MAIN_PAGE_ID,
-        name: DEFAULT_MAIN_PAGE_NAME,
-        edgeStyle: "polyline",
-        showPacingGuides: false,
-        presetEnabled: false,
-        nodes: [],
-        edges: []
-      }
-    ],
-    scratchpad: []
-  };
-}
-
-export function validateBoard(input: unknown): BookVisualBoard {
-  if (!isPlainRecord(input)) {
-    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json root must be an object");
-  }
-  if (input.version === 1) {
-    const v1 = validateBoardV1(input);
-    return validateBoard(migrateBoardV1ToV2(v1));
-  }
-  if (input.version !== 2) {
-    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json version must be 1 or 2");
-  }
-
+export function validateBoardV2(input: Record<string, unknown>): BookVisualBoardV2 {
   const updatedAt = assertNonEmptyString(input.updatedAt, "updatedAt");
   if (!Array.isArray(input.pages) || input.pages.length === 0) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "pages must be a non-empty array");
   }
-  const pages = input.pages.map((page, idx) => validateCanvasPage(page, idx));
+  const pages = input.pages.map((page, idx) => validateCanvasPageV2(page, idx));
   const pageIds = new Set<string>();
   for (const page of pages) {
     if (pageIds.has(page.id)) {
@@ -484,7 +459,7 @@ export function validateBoard(input: unknown): BookVisualBoard {
   if (!Array.isArray(input.scratchpad)) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "scratchpad must be an array");
   }
-  const rawScratchpad = input.scratchpad.map((card, idx) => validateScratchCard(card, idx));
+  const rawScratchpad = input.scratchpad.map((card, idx) => validateScratchCardV2(card, idx));
   const seenScratchIds = new Set<string>();
   const scratchpad: StoryScratchCard[] = [];
   for (const card of rawScratchpad) {
@@ -499,6 +474,220 @@ export function validateBoard(input: unknown): BookVisualBoard {
     activePageId,
     pages,
     scratchpad
+  };
+}
+
+/* ---------- v3 validation ---------- */
+
+function validateSizeObject(
+  raw: unknown,
+  field: string
+): { width: number; height: number } {
+  if (!isPlainRecord(raw)) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `${field} must be an object`);
+  }
+  const width = assertFiniteNumber(raw.width, `${field}.width`);
+  const height = assertFiniteNumber(raw.height, `${field}.height`);
+  if (width <= 0 || height <= 0) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `${field} dimensions must be > 0`);
+  }
+  return { width, height };
+}
+
+function validatePlacementV3(
+  raw: unknown,
+  pageIdx: number,
+  idx: number
+): StoryCanvasCardPlacement {
+  if (!isPlainRecord(raw)) {
+    throw new BookConfigValidationError(
+      "INVALID_BOARD_SCHEMA",
+      `pages[${pageIdx}].placements[${idx}] must be an object`
+    );
+  }
+  if (!isPlainRecord(raw.position)) {
+    throw new BookConfigValidationError(
+      "INVALID_BOARD_SCHEMA",
+      `pages[${pageIdx}].placements[${idx}].position must be an object`
+    );
+  }
+  const size =
+    raw.size !== undefined
+      ? validateSizeObject(raw.size, `pages[${pageIdx}].placements[${idx}].size`)
+      : undefined;
+
+  return {
+    id: assertNonEmptyString(raw.id, `pages[${pageIdx}].placements[${idx}].id`),
+    cardId: assertNonEmptyString(raw.cardId, `pages[${pageIdx}].placements[${idx}].cardId`),
+    position: {
+      x: assertFiniteNumber(raw.position.x, `pages[${pageIdx}].placements[${idx}].position.x`),
+      y: assertFiniteNumber(raw.position.y, `pages[${pageIdx}].placements[${idx}].position.y`)
+    },
+    ...(size ? { size } : {})
+  };
+}
+
+function validateFrameV3(
+  raw: unknown,
+  pageIdx: number,
+  idx: number
+): StoryCanvasFrame {
+  if (!isPlainRecord(raw)) {
+    throw new BookConfigValidationError(
+      "INVALID_BOARD_SCHEMA",
+      `pages[${pageIdx}].frames[${idx}] must be an object`
+    );
+  }
+  if (!isPlainRecord(raw.position)) {
+    throw new BookConfigValidationError(
+      "INVALID_BOARD_SCHEMA",
+      `pages[${pageIdx}].frames[${idx}].position must be an object`
+    );
+  }
+  let color: StoryCanvasFrame["color"] | undefined;
+  if (raw.color !== undefined) {
+    if (!isBookCardColor(raw.color)) {
+      throw new BookConfigValidationError(
+        "INVALID_BOARD_SCHEMA",
+        `pages[${pageIdx}].frames[${idx}].color must be a valid BookCardColor`
+      );
+    }
+    color = raw.color;
+  }
+
+  return {
+    id: assertNonEmptyString(raw.id, `pages[${pageIdx}].frames[${idx}].id`),
+    title: assertNonEmptyString(raw.title, `pages[${pageIdx}].frames[${idx}].title`),
+    ...(color ? { color } : {}),
+    position: {
+      x: assertFiniteNumber(raw.position.x, `pages[${pageIdx}].frames[${idx}].position.x`),
+      y: assertFiniteNumber(raw.position.y, `pages[${pageIdx}].frames[${idx}].position.y`)
+    },
+    size: validateSizeObject(raw.size, `pages[${pageIdx}].frames[${idx}].size`)
+  };
+}
+
+function validateCanvasPageV3(raw: unknown, idx: number): StoryCanvasPage {
+  if (!isPlainRecord(raw)) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `pages[${idx}] must be an object`);
+  }
+  if (raw.edgeStyle !== "polyline" && raw.edgeStyle !== "smooth") {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `pages[${idx}].edgeStyle must be 'polyline' or 'smooth'`);
+  }
+  if (!Array.isArray(raw.frames) || !Array.isArray(raw.placements) || !Array.isArray(raw.edges)) {
+    throw new BookConfigValidationError(
+      "INVALID_BOARD_SCHEMA",
+      `pages[${idx}].frames, placements, and edges must be arrays`
+    );
+  }
+
+  const rawFrames = raw.frames.map((frame, fIdx) => validateFrameV3(frame, idx, fIdx));
+  const seenFrameIds = new Set<string>();
+  const frames: StoryCanvasFrame[] = [];
+  for (const frame of rawFrames) {
+    if (seenFrameIds.has(frame.id)) {
+      throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `pages[${idx}] duplicate frame id: ${frame.id}`);
+    }
+    seenFrameIds.add(frame.id);
+    frames.push(frame);
+  }
+
+  const rawPlacements = raw.placements.map((placement, pIdx) => validatePlacementV3(placement, idx, pIdx));
+  const seenPlacementIds = new Set<string>();
+  const placements: StoryCanvasCardPlacement[] = [];
+  for (const placement of rawPlacements) {
+    if (seenPlacementIds.has(placement.id)) {
+      throw new BookConfigValidationError(
+        "INVALID_BOARD_SCHEMA",
+        `pages[${idx}] duplicate placement id: ${placement.id}`
+      );
+    }
+    seenPlacementIds.add(placement.id);
+    placements.push(placement);
+  }
+
+  const rawEdges = raw.edges.map((edge, eIdx) => validateStoryEdge(edge, idx, eIdx));
+  const seenEdgeIds = new Set<string>();
+  const edges: StoryBoardEdge[] = [];
+  for (const edge of rawEdges) {
+    if (!seenPlacementIds.has(edge.source) || !seenPlacementIds.has(edge.target)) {
+      continue;
+    }
+    if (seenEdgeIds.has(edge.id)) {
+      continue;
+    }
+    seenEdgeIds.add(edge.id);
+    edges.push(edge);
+  }
+
+  return {
+    id: assertNonEmptyString(raw.id, `pages[${idx}].id`),
+    name: assertNonEmptyString(raw.name, `pages[${idx}].name`),
+    edgeStyle: raw.edgeStyle,
+    frames,
+    placements,
+    edges
+  };
+}
+
+export function createEmptyBoard(nowIso = new Date().toISOString()): BookVisualBoard {
+  return {
+    version: 3,
+    updatedAt: nowIso,
+    activePageId: DEFAULT_MAIN_PAGE_ID,
+    pages: [
+      {
+        id: DEFAULT_MAIN_PAGE_ID,
+        name: DEFAULT_MAIN_PAGE_NAME,
+        edgeStyle: "polyline",
+        frames: [],
+        placements: [],
+        edges: []
+      }
+    ]
+  };
+}
+
+export function validateBoard(input: unknown): BookVisualBoard {
+  if (!isPlainRecord(input)) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json root must be an object");
+  }
+  if (input.version === 1) {
+    const v1 = validateBoardV1(input);
+    const v2 = migrateBoardV1ToV2(v1);
+    return migrateBoardV2ToV3(v2).board;
+  }
+  if (input.version === 2) {
+    const v2 = validateBoardV2(input);
+    return migrateBoardV2ToV3(v2).board;
+  }
+  if (input.version !== 3) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json version must be 1, 2, or 3");
+  }
+
+  const updatedAt = assertNonEmptyString(input.updatedAt, "updatedAt");
+  if (!Array.isArray(input.pages) || input.pages.length === 0) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "pages must be a non-empty array");
+  }
+  const pages = input.pages.map((page, idx) => validateCanvasPageV3(page, idx));
+  const pageIds = new Set<string>();
+  for (const page of pages) {
+    if (pageIds.has(page.id)) {
+      throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `Duplicate page id: ${page.id}`);
+    }
+    pageIds.add(page.id);
+  }
+
+  const activePageId = assertNonEmptyString(input.activePageId, "activePageId");
+  if (!pageIds.has(activePageId)) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", `activePageId not found in pages: ${activePageId}`);
+  }
+
+  return {
+    version: 3,
+    updatedAt,
+    activePageId,
+    pages
   };
 }
 
@@ -519,32 +708,19 @@ function resolveTargetPage(board: BookVisualBoard, pageId?: string): StoryCanvas
   throw new BookConfigValidationError("PAGE_NOT_FOUND", `Canvas page not found: ${targetId}`);
 }
 
-function removeNodeFromPage(page: StoryCanvasPage, nodeId: string): void {
-  const removed = page.nodes.find((n) => n.id === nodeId);
-  page.nodes = page.nodes.filter((n) => n.id !== nodeId);
-  page.edges = page.edges.filter((e) => e.source !== nodeId && e.target !== nodeId);
-  if (removed) {
-    for (const child of page.nodes) {
-      if (child.parentId === nodeId) {
-        child.parentId = removed.parentId;
-        child.position = {
-          x: child.position.x + removed.position.x,
-          y: child.position.y + removed.position.y
-        };
-      }
-    }
-  }
+function removePlacementFromPage(page: StoryCanvasPage, placementId: string): void {
+  page.placements = page.placements.filter((p) => p.id !== placementId);
+  page.edges = page.edges.filter((e) => e.source !== placementId && e.target !== placementId);
 }
 
 function rebuildCurvePageOrderEdges(page: StoryCanvasPage): void {
-  const cardNodes = page.nodes.filter((n) => n.kind === "card");
-  cardNodes.sort((a, b) => a.position.x - b.position.x);
+  const ordered = [...page.placements].sort((a, b) => a.position.x - b.position.x);
   page.edges = [];
-  for (let i = 1; i < cardNodes.length; i++) {
+  for (let i = 1; i < ordered.length; i++) {
     page.edges.push({
       id: `edge-${page.id}-${i}`,
-      source: cardNodes[i - 1].id,
-      target: cardNodes[i].id
+      source: ordered[i - 1].id,
+      target: ordered[i].id
     });
   }
 }
@@ -579,14 +755,24 @@ export function applyBoardPatch(
         resolveTargetPage(next, op.id);
         next.activePageId = op.id;
         break;
-      case "upsertNode": {
+      case "upsertPlacement": {
         const page = resolveTargetPage(next, op.pageId);
-        upsertById(page.nodes, op.node);
+        upsertById(page.placements, op.placement);
         break;
       }
-      case "deleteNode": {
+      case "deletePlacement": {
         const page = resolveTargetPage(next, op.pageId);
-        removeNodeFromPage(page, op.id);
+        removePlacementFromPage(page, op.id);
+        break;
+      }
+      case "upsertFrame": {
+        const page = resolveTargetPage(next, op.pageId);
+        upsertById(page.frames, op.frame);
+        break;
+      }
+      case "deleteFrame": {
+        const page = resolveTargetPage(next, op.pageId);
+        page.frames = page.frames.filter((f) => f.id !== op.id);
         break;
       }
       case "upsertEdge": {
@@ -599,66 +785,80 @@ export function applyBoardPatch(
         page.edges = page.edges.filter((e) => e.id !== op.id);
         break;
       }
-      case "upsertScratchCard":
-        upsertById(next.scratchpad, op.card);
-        break;
-      case "deleteScratchCard":
-        next.scratchpad = next.scratchpad.filter((c) => c.id !== op.id);
-        break;
       case "replacePageContent": {
         const page = resolveTargetPage(next, op.pageId);
-        page.nodes = op.nodes;
+        page.frames = op.frames;
+        page.placements = op.placements;
         page.edges = op.edges;
         if (op.name !== undefined) page.name = op.name;
         if (op.edgeStyle !== undefined) page.edgeStyle = op.edgeStyle;
-        if (op.showPacingGuides !== undefined) page.showPacingGuides = op.showPacingGuides;
-        if (op.presetEnabled !== undefined) page.presetEnabled = op.presetEnabled;
-        if (op.presetSourceDir !== undefined) page.presetSourceDir = op.presetSourceDir;
         break;
       }
-      /* Legacy v1 compatibility mappings */
+      /* Legacy v2 / v1 compatibility mappings */
+      case "upsertNode": {
+        const page = resolveTargetPage(next, op.pageId);
+        if (op.node.kind === "group") {
+          upsertById(page.frames, {
+            id: op.node.id,
+            title: op.node.title,
+            ...(op.node.color ? { color: normalizeCardColor(op.node.color) } : {}),
+            position: op.node.position,
+            size: op.node.expandedSize ?? { width: 420, height: 260 }
+          });
+        } else {
+          upsertById(page.placements, {
+            id: op.node.id,
+            cardId: op.node.id,
+            position: op.node.position,
+            ...(op.node.expandedSize ? { size: op.node.expandedSize } : {})
+          });
+        }
+        break;
+      }
+      case "deleteNode": {
+        const page = resolveTargetPage(next, op.pageId);
+        page.frames = page.frames.filter((f) => f.id !== op.id);
+        removePlacementFromPage(page, op.id);
+        break;
+      }
+      case "upsertScratchCard":
+      case "deleteScratchCard":
       case "upsertLane":
       case "deleteLane":
       case "setCurveRange":
       case "setOutlineMode":
+      case "upsertOutlineNode":
+      case "deleteOutlineNode":
         break;
       case "upsertCard": {
         const page = resolveTargetPage(next);
-        upsertById(page.nodes, {
+        upsertById(page.placements, {
           id: op.card.id,
-          kind: "card",
-          title: op.card.title,
-          ...(op.card.summary !== undefined ? { summary: op.card.summary } : {}),
-          ...(op.card.linkedRelPath !== undefined ? { linkedRelPath: op.card.linkedRelPath } : {}),
+          cardId: op.card.id,
           position: op.card.position
         });
         break;
       }
       case "deleteCard": {
         for (const page of next.pages) {
-          removeNodeFromPage(page, op.id);
+          removePlacementFromPage(page, op.id);
         }
         break;
       }
       case "upsertSeries": {
         const pageId = `page-curve-${op.series.id}`;
         const sorted = [...op.series.points].sort((a, b) => a.order - b.order);
-        const nodes: StoryBoardNode[] = sorted.map((pt, idx) => ({
+        const placements: StoryCanvasCardPlacement[] = sorted.map((pt, idx) => ({
           id: `curve-${pt.id}`,
-          kind: "card",
-          title: pt.label,
-          ...(pt.note !== undefined ? { summary: pt.note } : {}),
-          ...(pt.linkedRelPath !== undefined ? { linkedRelPath: pt.linkedRelPath } : {}),
-          ...(op.series.color ? { color: op.series.color } : {}),
+          cardId: `curve-${pt.id}`,
           position: { x: 80 + idx * 270, y: Math.round(420 - pt.value * 30) }
         }));
         const page: StoryCanvasPage = {
           id: pageId,
           name: op.series.name || "节奏曲线",
           edgeStyle: "polyline",
-          showPacingGuides: true,
-          presetEnabled: false,
-          nodes,
+          frames: [],
+          placements,
           edges: []
         };
         rebuildCurvePageOrderEdges(page);
@@ -683,19 +883,15 @@ export function applyBoardPatch(
             id: pageId,
             name: op.seriesId,
             edgeStyle: "polyline",
-            showPacingGuides: true,
-            presetEnabled: false,
-            nodes: [],
+            frames: [],
+            placements: [],
             edges: []
           };
           next.pages.push(page);
         }
-        upsertById(page.nodes, {
+        upsertById(page.placements, {
           id: `curve-${op.point.id}`,
-          kind: "card",
-          title: op.point.label,
-          ...(op.point.note !== undefined ? { summary: op.point.note } : {}),
-          ...(op.point.linkedRelPath !== undefined ? { linkedRelPath: op.point.linkedRelPath } : {}),
+          cardId: `curve-${op.point.id}`,
           position: {
             x: 80 + Math.max(0, op.point.order) * 270,
             y: Math.round(420 - op.point.value * 30)
@@ -708,24 +904,11 @@ export function applyBoardPatch(
         const pageId = `page-curve-${op.seriesId}`;
         const page = next.pages.find((p) => p.id === pageId);
         if (page) {
-          removeNodeFromPage(page, `curve-${op.pointId}`);
+          removePlacementFromPage(page, `curve-${op.pointId}`);
           rebuildCurvePageOrderEdges(page);
         }
         break;
       }
-      case "upsertOutlineNode":
-        upsertById(next.scratchpad, {
-          id: `outline-${op.node.id}`,
-          title: op.node.title,
-          ...(op.node.synopsis !== undefined ? { summary: op.node.synopsis } : {}),
-          ...(op.node.linkedRelPath !== undefined ? { linkedRelPath: op.node.linkedRelPath } : {})
-        });
-        break;
-      case "deleteOutlineNode":
-        next.scratchpad = next.scratchpad.filter(
-          (c) => c.id !== op.id && c.id !== `outline-${op.id}`
-        );
-        break;
       default:
         throw new BookConfigValidationError("INVALID_BOARD_PATCH", "Unknown board patch operation");
     }

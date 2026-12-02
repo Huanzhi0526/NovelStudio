@@ -1,14 +1,16 @@
+import { ArrowsInSimple, Files, MagnifyingGlass, WarningCircle, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Bookmark, Files, Library, Minimize2, Search, X } from "lucide-react";
 import { formatShortcut, matchGlobalWorkbenchShortcut } from "../../shared/shortcut-label";
 import { EvidenceReaderModal } from "../assistant/EvidenceReaderModal";
 import { KbReaderModal } from "../assistant/KbReaderModal";
+import { FloatingStickyCards } from "../cards/FloatingStickyCards";
+import { BookshelfHomeView } from "../home/BookshelfHomeView";
 import { ExportBookModal } from "../settings/ExportBookModal";
 import { SettingsModal } from "../settings/SettingsModal";
 import { useAssistantStore } from "../stores/assistant-store";
 import { useBoardStore } from "../stores/board-store";
+import { useCardStore } from "../stores/card-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
-import { ForeshadowSidebarPanel } from "../features/foreshadow/ForeshadowSidebarPanel";
 import { useForeshadowStore } from "../features/foreshadow/foreshadow-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
@@ -20,9 +22,10 @@ import { CreateDocumentModal } from "./CreateDocumentModal";
 import { openWorkspaceTab } from "./dockview-bridge";
 import { DockviewWorkspace } from "./DockviewWorkspace";
 import { DraftRecoveryModal } from "./DraftRecoveryModal";
-import { RightAssistantShell } from "./RightAssistantShell";
+import { EntityDocModal } from "./EntityDocModal";
+import { RightDockShell } from "./RightDockShell";
+import { RightUtilityRail } from "./RightUtilityRail";
 import { SidebarFilesTree } from "./SidebarFilesTree";
-import { SidebarKnowledgePanel } from "./SidebarKnowledgePanel";
 import { SidebarSearchPanel } from "./SidebarSearchPanel";
 import { TopHeaderBar } from "./TopHeaderBar";
 import { UnsavedChangesModal } from "./UnsavedChangesModal";
@@ -32,6 +35,7 @@ import { WorkspacePromptModal } from "./WorkspacePromptModal";
 
 export function WorkbenchShell() {
   const theme = useWorkspaceStore((s) => s.theme);
+  const viewMode = useWorkspaceStore((s) => s.viewMode);
   const sidebarTab = useWorkspaceStore((s) => s.sidebarTab);
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const leftSidebarWidth = useWorkspaceStore((s) => s.leftSidebarWidth);
@@ -61,6 +65,9 @@ export function WorkbenchShell() {
   const loadOutlinePresetData = useBoardStore((s) => s.loadOutlinePresetData);
   const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
   const clearBoard = useBoardStore((s) => s.clearBoard);
+  const loadCards = useCardStore((s) => s.loadCards);
+  const initCardsSubscription = useCardStore((s) => s.initCardsSubscription);
+  const clearCards = useCardStore((s) => s.clearCards);
   const loadForeshadows = useForeshadowStore((s) => s.loadForeshadows);
   const initForeshadowSubscription = useForeshadowStore((s) => s.initSubscription);
   const clearForeshadows = useForeshadowStore((s) => s.clearForeshadows);
@@ -70,6 +77,7 @@ export function WorkbenchShell() {
   const applyThemeLocal = useWorkspaceStore((s) => s.applyThemeLocal);
   const handleWorkspaceChanged = useWorkspaceStore((s) => s.handleWorkspaceChanged);
   const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
+  const openRightRailTab = useWorkspaceStore((s) => s.openRightRailTab);
   const setLeftSidebarOpen = useWorkspaceStore((s) => s.setLeftSidebarOpen);
   const setLeftSidebarWidth = useWorkspaceStore((s) => s.setLeftSidebarWidth);
   const toggleFocusMode = useWorkspaceStore((s) => s.toggleFocusMode);
@@ -92,7 +100,7 @@ export function WorkbenchShell() {
   const layoutBudget = useLayoutBudget({
     containerRef: mainAreaRef,
     leftWidth: leftSidebarWidth,
-    rightWidth: rightSidebarWidth,
+    rightWidth: rightSidebarWidth + 44,
     leftOpen: leftSidebarOpen,
     rightOpen: rightSidebarOpen
   });
@@ -118,11 +126,13 @@ export function WorkbenchShell() {
   useEffect(() => {
     if (!activeBookIdResolved || !activeBookRoot) {
       clearBoard();
+      clearCards();
       clearForeshadows();
       return;
     }
     void loadBookContextData(activeBookIdResolved, activeBookRoot);
     void loadBoard(activeBookIdResolved, activeBookRoot);
+    void loadCards(activeBookIdResolved, activeBookRoot);
     void loadForeshadows(activeBookIdResolved, activeBookRoot);
   }, [
     activeBookIdResolved,
@@ -130,6 +140,8 @@ export function WorkbenchShell() {
     loadBookContextData,
     loadBoard,
     clearBoard,
+    loadCards,
+    clearCards,
     loadForeshadows,
     clearForeshadows
   ]);
@@ -144,6 +156,7 @@ export function WorkbenchShell() {
     void init();
     const unsubAsst = initAssistantSubscription();
     const unsubBoard = initBoardSubscription();
+    const unsubCards = initCardsSubscription();
     const unsubForeshadow = initForeshadowSubscription();
     const unsubUpdater = initUpdaterSubscription();
     const api = window.novelApi;
@@ -151,6 +164,7 @@ export function WorkbenchShell() {
       return () => {
         unsubAsst();
         unsubBoard();
+        unsubCards();
         unsubForeshadow();
         unsubUpdater();
       };
@@ -215,6 +229,7 @@ export function WorkbenchShell() {
     return () => {
       unsubAsst();
       unsubBoard();
+      unsubCards();
       unsubForeshadow();
       unsubUpdater();
       unsubWs();
@@ -227,6 +242,7 @@ export function WorkbenchShell() {
     init,
     initAssistantSubscription,
     initBoardSubscription,
+    initCardsSubscription,
     initForeshadowSubscription,
     initUpdaterSubscription,
     handleWorkspaceChanged,
@@ -272,7 +288,7 @@ export function WorkbenchShell() {
       }
       if (action === "sidebar-kb") {
         e.preventDefault();
-        setSidebarTab("kb");
+        openRightRailTab("kb");
         return;
       }
       if (action === "toggle-board") {
@@ -303,11 +319,12 @@ export function WorkbenchShell() {
               ws.exportModalOpen ||
               ws.evidenceReaderTarget ||
               ws.kbReaderTarget ||
+              ws.entityModalRelPath ||
               settingsOpen
           ) ||
           Boolean(
             document.querySelector(
-              "dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer, .ns-floating-bar, .ns-editor-context-menu, .ns-foreshadow-popover"
+              "dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer, .ns-floating-bar, .ns-editor-context-menu, .ns-foreshadow-popover, .ns-appearance-popover"
             )
           );
         if (ws.focusMode && !hasFloatingOverlay) {
@@ -319,8 +336,9 @@ export function WorkbenchShell() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setCommandPaletteOpen, setSidebarTab, toggleBottomDrawer, toggleFocusMode, saveFile]);
+  }, [setCommandPaletteOpen, setSidebarTab, openRightRailTab, toggleBottomDrawer, toggleFocusMode, saveFile]);
 
+  const isHomeView = viewMode === "home" || !snapshot;
   const showLeftSidebar = !focusMode && leftSidebarOpen && !layoutBudget.autoCollapsedLeft;
   const showRightSidebar = !focusMode && rightSidebarOpen;
   const activeBookStats = activeBook ? writingStatsById[activeBook.id] : undefined;
@@ -339,12 +357,14 @@ export function WorkbenchShell() {
         : "linux");
 
   return (
-    <div className={`ns-workbench-root is-platform-${platform} ${focusMode ? "is-focus-mode" : ""}`}>
-      {!focusMode && <TopHeaderBar />}
+    <div
+      className={`ns-workbench-root is-platform-${platform} ${focusMode && !isHomeView ? "is-focus-mode" : ""}`}
+    >
+      {(!focusMode || isHomeView) && <TopHeaderBar />}
 
       {errorMessage && (
         <div className="ns-error-banner" role="alert">
-          <AlertCircle size={14} />
+          <WarningCircle size={15} />
           <span>{errorMessage}</span>
           <button
             type="button"
@@ -357,93 +377,75 @@ export function WorkbenchShell() {
         </div>
       )}
 
-      <div ref={mainAreaRef} className="ns-workbench-main">
-        {!focusMode && (
-          <aside
-            className={`ns-left-sidebar ${!showLeftSidebar ? "is-collapsed" : ""} ${isLeftResizing ? "is-resizing" : ""}`}
-            style={showLeftSidebar ? { width: `${leftSidebarWidth}px` } : undefined}
-            aria-hidden={!showLeftSidebar || undefined}
-            aria-label="左侧作品目录与全书搜索"
-          >
-            <div className="ns-sidebar-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sidebarTab === "files"}
-                className={`ns-sidebar-tab ${sidebarTab === "files" ? "is-active" : ""}`}
-                onClick={() => setSidebarTab("files")}
-              >
-                <Files size={13} />
-                <span>目录</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sidebarTab === "search"}
-                className={`ns-sidebar-tab ${sidebarTab === "search" ? "is-active" : ""}`}
-                onClick={() => setSidebarTab("search")}
-              >
-                <Search size={13} />
-                <span>搜索</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sidebarTab === "kb"}
-                className={`ns-sidebar-tab ${sidebarTab === "kb" ? "is-active" : ""}`}
-                onClick={() => setSidebarTab("kb")}
-              >
-                <Library size={13} />
-                <span>知识库</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sidebarTab === "foreshadow"}
-                className={`ns-sidebar-tab ${sidebarTab === "foreshadow" ? "is-active" : ""}`}
-                onClick={() => setSidebarTab("foreshadow")}
-              >
-                <Bookmark size={13} />
-                <span>伏笔</span>
-              </button>
-            </div>
-
-            <div className="ns-sidebar-content">
-              {sidebarTab === "files" ? (
-                <SidebarFilesTree />
-              ) : sidebarTab === "search" ? (
-                <SidebarSearchPanel />
-              ) : sidebarTab === "kb" ? (
-                <SidebarKnowledgePanel />
-              ) : (
-                <ForeshadowSidebarPanel />
-              )}
-            </div>
-
-            <div
-              className="ns-sash-vertical is-right"
-              onPointerDown={handleLeftResizePointerDown}
-              title="左右拖拽调节左侧栏宽度"
-            />
-          </aside>
-        )}
-
-        <div className="ns-center-column">
-          <div className="ns-center-editor-area">
-            <DockviewWorkspace />
-          </div>
-          {!focusMode && <BottomBoardDrawer />}
+      {isHomeView ? (
+        <div className="ns-home-stage">
+          <BookshelfHomeView />
         </div>
+      ) : (
+        <div ref={mainAreaRef} className="ns-workbench-main">
+          {!focusMode && (
+            <aside
+              className={`ns-left-sidebar ${!showLeftSidebar ? "is-collapsed" : ""} ${isLeftResizing ? "is-resizing" : ""}`}
+              style={showLeftSidebar ? { width: `${leftSidebarWidth}px` } : undefined}
+              aria-hidden={!showLeftSidebar || undefined}
+              aria-label="左侧作品目录与全书搜索"
+            >
+              <div className="ns-sidebar-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sidebarTab !== "search"}
+                  className={`ns-sidebar-tab ${sidebarTab !== "search" ? "is-active" : ""}`}
+                  onClick={() => setSidebarTab("files")}
+                >
+                  <Files size={14} />
+                  <span>目录</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sidebarTab === "search"}
+                  className={`ns-sidebar-tab ${sidebarTab === "search" ? "is-active" : ""}`}
+                  onClick={() => setSidebarTab("search")}
+                >
+                  <MagnifyingGlass size={14} />
+                  <span>搜索</span>
+                </button>
+              </div>
 
-        {!focusMode && (
-          <RightAssistantShell
-            overlay={layoutBudget.rightOverlay}
-            collapsed={!showRightSidebar}
-          />
-        )}
-      </div>
+              <div className="ns-sidebar-content">
+                {sidebarTab === "search" ? <SidebarSearchPanel /> : <SidebarFilesTree />}
+              </div>
 
-      {focusMode && (
+              <div
+                className="ns-sash-vertical is-right"
+                onPointerDown={handleLeftResizePointerDown}
+                title="左右拖拽调节左侧栏宽度"
+              />
+            </aside>
+          )}
+
+          <div className="ns-center-column">
+            <div className="ns-center-editor-area">
+              <DockviewWorkspace />
+              {!focusMode && <FloatingStickyCards />}
+            </div>
+            {!focusMode && <BottomBoardDrawer />}
+          </div>
+
+          {!focusMode && (
+            <>
+              <RightDockShell
+                overlay={layoutBudget.rightOverlay}
+                collapsed={!showRightSidebar}
+              />
+              <RightUtilityRail />
+            </>
+          )}
+        </div>
+      )}
+
+      {focusMode && !isHomeView && (
         <>
           {focusEnterToast && (
             <div className="ns-focus-enter-toast" role="status">
@@ -456,7 +458,7 @@ export function WorkbenchShell() {
             onClick={toggleFocusMode}
             title={`退出专注模式 (${focusShortcutHint})`}
           >
-            <Minimize2 size={13} />
+            <ArrowsInSimple size={14} />
             <span>退出专注模式</span>
           </button>
           {(activeRelPath || activeBookStats) && (
@@ -483,6 +485,7 @@ export function WorkbenchShell() {
       <EvidenceReaderModal />
       <KbReaderModal />
       <ExportBookModal />
+      <EntityDocModal />
 
       {quittingLocked && (
         <div className="ns-quit-lock-overlay" role="status" aria-live="polite">

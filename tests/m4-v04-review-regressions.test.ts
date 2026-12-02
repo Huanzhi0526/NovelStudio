@@ -301,9 +301,10 @@ describe("v0.4.0 review regressions: updater, board validation, outline scanner 
       updatedAt: "2026-12-01T00:00:00.000Z"
     });
 
+    expect(validated.version).toBe(3);
     expect(validated.pages[0].edges).toHaveLength(1);
     expect(validated.pages[0].edges[0].id).toBe("e1");
-    expect(validated.scratchpad).toHaveLength(1);
+    expect(validated.pages[0].placements).toHaveLength(2);
   });
 
   it("blocks symlinks pointing to hidden files in scanOutlinePresetData", () => {

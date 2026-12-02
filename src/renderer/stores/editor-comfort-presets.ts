@@ -3,6 +3,29 @@ import type { SelectionQuickAction } from "../../shared/types";
 export type EditorComfortPreset = "compact" | "standard" | "relaxed";
 export type EditorWidthPreset = "standard" | "wide" | "full";
 export type EditorFontPreset = "noto-serif" | "lxgw-wenkai" | "sans" | "custom";
+export type EditorGridLinesMode = "none" | "solid" | "dashed";
+
+export const DEFAULT_EDITOR_FONT_SIZE = 17;
+export const DEFAULT_EDITOR_LINE_HEIGHT = 1.9;
+export const DEFAULT_EDITOR_LINE_WIDTH_PX = 900;
+
+export function clampEditorFontSize(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_EDITOR_FONT_SIZE;
+  const clamped = Math.max(14, Math.min(26, value));
+  return Math.round(clamped * 2) / 2;
+}
+
+export function clampEditorLineHeight(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_EDITOR_LINE_HEIGHT;
+  const clamped = Math.max(1.5, Math.min(2.4, value));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function clampEditorLineWidthPx(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_EDITOR_LINE_WIDTH_PX;
+  if (value <= 0) return 0;
+  return Math.round(Math.max(620, Math.min(1280, value)));
+}
 
 export const EDITOR_COMFORT_PRESETS: Record<
   EditorComfortPreset,
@@ -70,6 +93,18 @@ export const EDITOR_WIDTH_PRESETS: Record<
   }
 };
 
+export const COMFORT_TO_METRICS: Record<EditorComfortPreset, { fontSize: number; lineHeight: number }> = {
+  compact: { fontSize: 15.5, lineHeight: 1.75 },
+  standard: { fontSize: 17, lineHeight: 1.9 },
+  relaxed: { fontSize: 18.5, lineHeight: 2.05 }
+};
+
+export const WIDTH_PRESET_TO_PX: Record<EditorWidthPreset, number> = {
+  standard: 740,
+  wide: 900,
+  full: 0
+};
+
 export const EDITOR_FONT_PRESETS: Record<
   EditorFontPreset,
   {
@@ -78,11 +113,11 @@ export const EDITOR_FONT_PRESETS: Record<
     fontFamily: string;
   }
 > = {
-  "noto-serif": {
-    label: "思源宋体（默认）",
-    desc: "典雅出版印刷衬线体",
+  sans: {
+    label: "思源黑体（默认）",
+    desc: "清晰现代开源无衬线黑体",
     fontFamily:
-      '"Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif'
+      '"Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif'
   },
   "lxgw-wenkai": {
     label: "霞鹜文楷",
@@ -90,17 +125,17 @@ export const EDITOR_FONT_PRESETS: Record<
     fontFamily:
       '"LXGW WenKai Lite", "LXGW WenKai", "Kaiti SC", "STKaiti", "Noto Serif SC", serif'
   },
-  sans: {
-    label: "现代黑体",
-    desc: "清晰利落无衬线体",
+  "noto-serif": {
+    label: "思源宋体",
+    desc: "典雅出版印刷衬线体",
     fontFamily:
-      '"Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif'
+      '"Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif'
   },
   custom: {
     label: "自定义字体",
     desc: "填写本机已安装字体名称",
     fontFamily:
-      '"Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif'
+      '"Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif'
   }
 };
 
@@ -112,11 +147,11 @@ export function resolveEditorFontFamily(preset: EditorFontPreset, customFont: st
     if (cleaned) {
       const hasCommaOrQuote = cleaned.includes(",") || cleaned.includes('"') || cleaned.includes("'");
       const primary = hasCommaOrQuote ? cleaned : `"${cleaned}"`;
-      return `${primary}, "Noto Serif SC", "PingFang SC", sans-serif`;
+      return `${primary}, "Noto Sans SC", "PingFang SC", sans-serif`;
     }
     return EDITOR_FONT_PRESETS["noto-serif"].fontFamily;
   }
-  return (EDITOR_FONT_PRESETS[preset] ?? EDITOR_FONT_PRESETS["noto-serif"]).fontFamily;
+  return (EDITOR_FONT_PRESETS[preset] ?? EDITOR_FONT_PRESETS["sans"]).fontFamily;
 }
 
 export function applyEditorComfortCssVars(preset: EditorComfortPreset): void {
@@ -143,6 +178,31 @@ export function applyEditorFontCssVar(preset: EditorFontPreset, customFont: stri
     "--font-editor",
     resolveEditorFontFamily(preset, customFont)
   );
+}
+
+export function applyEditorTypographyCssVars(params: {
+  fontSize: number;
+  lineHeight: number;
+  lineWidthPx: number;
+  boldText: boolean;
+  paragraphGap: boolean;
+  gridLines: EditorGridLinesMode;
+}): void {
+  if (typeof document === "undefined") return;
+  const size = clampEditorFontSize(params.fontSize);
+  const lh = clampEditorLineHeight(params.lineHeight);
+  const widthPx = clampEditorLineWidthPx(params.lineWidthPx);
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty("--editor-font-size", `${size}px`);
+  rootStyle.setProperty("--editor-line-height", String(lh));
+  rootStyle.setProperty("--editor-line-stride", `${(size * lh).toFixed(2)}px`);
+  rootStyle.setProperty("--editor-font-weight", params.boldText ? "600" : "400");
+  rootStyle.setProperty("--editor-paragraph-gap", params.paragraphGap ? "0.65em" : "0px");
+  rootStyle.setProperty(
+    "--editor-page-width",
+    widthPx === 0 ? "100%" : `min(88%, ${widthPx}px)`
+  );
+  document.documentElement.dataset.editorGrid = params.gridLines;
 }
 
 export const DEFAULT_SELECTION_QUICK_ACTIONS: SelectionQuickAction[] = [

@@ -1,52 +1,92 @@
-import { Activity, FolderPlus, PanelRight, Plus, Spline, Wand2 } from "lucide-react";
+import {
+  BezierCurve,
+  Cursor,
+  Export,
+  FrameCorners,
+  HandGrabbing,
+  LineSegment,
+  Plus,
+  TreeStructure
+} from "@phosphor-icons/react";
 import type { StoryCanvasPage } from "../../shared/types";
-import { ModalShell } from "../layout/ModalShell";
+
+export type BoardToolMode = "select" | "pan";
 
 export interface StoryCanvasToolbarProps {
   page: StoryCanvasPage;
-  selectedCount: number;
-  scratchpadCount: number;
-  scratchpadOpen: boolean;
+  toolMode: BoardToolMode;
+  selectedPlacementCount: number;
+  importingOutline?: boolean;
+  onChangeToolMode: (mode: BoardToolMode) => void;
   onAddCard: () => void;
-  onAddGroup: () => void;
-  onPackSelected: () => void;
+  onAddFrame: () => void;
   onToggleEdgeStyle: () => void;
-  onTogglePacingGuides: () => void;
-  onTogglePreset: () => void;
-  onToggleScratchpad: () => void;
+  onExportSelectedToCard: () => void;
+  onExportPageToCard: () => void;
+  onImportFromOutline: () => void;
 }
 
 export function StoryCanvasToolbar({
   page,
-  selectedCount,
-  scratchpadCount,
-  scratchpadOpen,
+  toolMode,
+  selectedPlacementCount,
+  importingOutline = false,
+  onChangeToolMode,
   onAddCard,
-  onAddGroup,
-  onPackSelected,
+  onAddFrame,
   onToggleEdgeStyle,
-  onTogglePacingGuides,
-  onTogglePreset,
-  onToggleScratchpad
+  onExportSelectedToCard,
+  onExportPageToCard,
+  onImportFromOutline
 }: StoryCanvasToolbarProps) {
+  const hasPlacements = page.placements.length > 0;
+
   return (
     <div className="ns-board-toolbar">
-      <button type="button" className="ns-btn ns-btn-compact ns-btn-primary" onClick={onAddCard}>
-        <Plus size={13} />
+      <div className="ns-tool-segmented" role="group" aria-label="画布指针模式">
+        <button
+          type="button"
+          className={`ns-tool-seg-btn ${toolMode === "select" ? "is-active" : ""}`}
+          title="选择 / 左键拉框多选 (V) · 按住空格可临时拖动画布"
+          aria-pressed={toolMode === "select"}
+          onClick={() => onChangeToolMode("select")}
+        >
+          <Cursor size={14} weight={toolMode === "select" ? "fill" : "regular"} />
+          <span>选择</span>
+        </button>
+        <button
+          type="button"
+          className={`ns-tool-seg-btn ${toolMode === "pan" ? "is-active" : ""}`}
+          title="抓手拖动画布 (H)"
+          aria-pressed={toolMode === "pan"}
+          onClick={() => onChangeToolMode("pan")}
+        >
+          <HandGrabbing size={14} weight={toolMode === "pan" ? "fill" : "regular"} />
+          <span>抓手</span>
+        </button>
+      </div>
+
+      <span className="ns-toolbar-divider" aria-hidden="true" />
+
+      <button
+        type="button"
+        className="ns-btn ns-btn-compact ns-btn-primary"
+        title="新建便签卡并放置到画布"
+        onClick={onAddCard}
+      >
+        <Plus size={13} weight="bold" />
         <span>卡片</span>
       </button>
 
-      <button type="button" className="ns-btn ns-btn-compact" onClick={onAddGroup}>
-        <FolderPlus size={13} />
-        <span>分组</span>
+      <button
+        type="button"
+        className="ns-btn ns-btn-compact"
+        title="添加自由缩放背景画框"
+        onClick={onAddFrame}
+      >
+        <FrameCorners size={14} />
+        <span>画框</span>
       </button>
-
-      {selectedCount >= 2 && (
-        <button type="button" className="ns-btn ns-btn-compact" onClick={onPackSelected}>
-          <FolderPlus size={13} />
-          <span>打包选中 ({selectedCount})</span>
-        </button>
-      )}
 
       <button
         type="button"
@@ -54,84 +94,51 @@ export function StoryCanvasToolbar({
         title="切换折线 / 平滑曲线"
         onClick={onToggleEdgeStyle}
       >
-        <Spline size={13} />
+        {page.edgeStyle === "smooth" ? <BezierCurve size={14} /> : <LineSegment size={14} />}
         <span>{page.edgeStyle === "smooth" ? "平滑线" : "折线"}</span>
       </button>
 
+      <span className="ns-toolbar-divider" aria-hidden="true" />
+
+      {selectedPlacementCount >= 2 && (
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact ns-btn-primary"
+          title="将框选的局部折线段汇总导出为卡片盒中的新便签卡"
+          onClick={onExportSelectedToCard}
+        >
+          <Export size={13} />
+          <span>导出选中为卡片 ({selectedPlacementCount})</span>
+        </button>
+      )}
+
       <button
         type="button"
-        className={`ns-btn ns-btn-compact ${page.showPacingGuides ? "is-active" : ""}`}
-        title="开启或关闭高潮/推进/铺垫/低谷参考带"
-        onClick={onTogglePacingGuides}
+        className="ns-btn ns-btn-compact"
+        disabled={!hasPlacements}
+        title="将整张故事线画布导出为一张汇总卡片存入卡片盒"
+        onClick={onExportPageToCard}
       >
-        <Activity size={13} />
-        <span>起伏参考线</span>
+        <Export size={13} />
+        <span>整图导出为卡片</span>
       </button>
 
       <button
         type="button"
-        className={`ns-btn ns-btn-compact ${page.presetEnabled ? "is-active" : ""}`}
-        title="按 大纲/ 子目录结构自动生成嵌套分组与串联线"
-        onClick={onTogglePreset}
+        className="ns-btn ns-btn-compact"
+        disabled={importingOutline}
+        title="一次性读取 大纲/ 目录文档生成便签卡并串联放置到画布"
+        onClick={onImportFromOutline}
       >
-        <Wand2 size={13} />
-        <span>目录自动串联</span>
+        <TreeStructure size={14} />
+        <span>{importingOutline ? "导入中…" : "从大纲导入"}</span>
       </button>
 
       <div className="ns-flex-spacer" />
 
-      <span className="ns-board-hint">双击空白建卡 · 按住 Shift 框选可打包分组</span>
-
-      <button
-        type="button"
-        className={`ns-btn ns-btn-compact ${scratchpadOpen ? "is-active" : ""}`}
-        title={scratchpadOpen ? "收起暂存便签槽" : "展开暂存便签槽"}
-        onClick={onToggleScratchpad}
-      >
-        <PanelRight size={13} />
-        <span>便签 ({scratchpadCount})</span>
-      </button>
+      <span className="ns-board-hint">
+        V 选择 · H 抓手 · 空格临时平移 · Ctrl/Cmd+滚轮缩放
+      </span>
     </div>
-  );
-}
-
-export interface PresetDisableConfirmModalProps {
-  open: boolean;
-  onCancel: () => void;
-  onRemovePreset: () => void;
-  onKeepAsFreeform: () => void;
-}
-
-export function PresetDisableConfirmModal({
-  open,
-  onCancel,
-  onRemovePreset,
-  onKeepAsFreeform
-}: PresetDisableConfirmModalProps) {
-  return (
-    <ModalShell
-      open={open}
-      onClose={onCancel}
-      title="关闭目录自动串联预设"
-      subtitle="检测到部分预设节点已被手工调整过位置或内容"
-      size="sm"
-      footer={
-        <>
-          <button type="button" className="ns-btn" onClick={onCancel}>
-            取消
-          </button>
-          <button type="button" className="ns-btn ns-btn-danger" onClick={onRemovePreset}>
-            清空预设节点
-          </button>
-          <button type="button" className="ns-btn ns-btn-primary" onClick={onKeepAsFreeform}>
-            保留现有卡片转为自由编排
-          </button>
-        </>
-      }
-    >
-      <p className="ns-dialog-message">
-        您可以将当前卡片与分组保留为自由编排节点，或仅清空未独立创建的预设节点与连线。
-      </p>
-    </ModalShell>
   );
 }

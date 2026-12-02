@@ -69,13 +69,20 @@ function bumpBuffersGenForPairs(
 
 export function createFileStoreActions(set: SetState, get: GetState) {
   return {
-    openFile: async (relPath: string, forceReload = false): Promise<boolean> => {
+    openFile: async (
+      relPath: string,
+      forceReload = false,
+      options?: { activate?: boolean }
+    ): Promise<boolean> => {
       const api = getApi();
       if (!api) return false;
+      const activate = options?.activate !== false;
       const existing = get().openFiles[relPath];
       if (existing && !forceReload && !existing.error) {
-        set({ activeRelPath: relPath });
-        get().syncActiveBookFromFile(relPath);
+        if (activate) {
+          set({ activeRelPath: relPath });
+          get().syncActiveBookFromFile(relPath);
+        }
         return true;
       }
 
@@ -89,7 +96,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       const dotIdx = name.lastIndexOf(".");
       const extension = dotIdx >= 0 ? name.slice(dotIdx).toLowerCase() : "";
       set((state) => ({
-        activeRelPath: relPath,
+        ...(activate ? { activeRelPath: relPath } : {}),
         openFiles: {
           ...state.openFiles,
           [relPath]: existing
@@ -106,7 +113,9 @@ export function createFileStoreActions(set: SetState, get: GetState) {
               }
         }
       }));
-      get().syncActiveBookFromFile(relPath);
+      if (activate) {
+        get().syncActiveBookFromFile(relPath);
+      }
 
       const res = await api.file.read(relPath, reqRoot ?? undefined);
       const currentState = get();

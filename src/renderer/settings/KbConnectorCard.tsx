@@ -1,16 +1,17 @@
 import {
-  ChevronDown,
-  ChevronUp,
+  ArrowsClockwise,
+  CaretDown,
+  CaretUp,
   Database,
   FileText,
+  FloppyDisk,
   Globe,
-  RefreshCw,
-  Save,
-  Sparkles,
+  Sparkle,
   Terminal,
-  Trash2
-} from "lucide-react";
+  Trash
+} from "@phosphor-icons/react";
 import type { KbConnectorStatus } from "../../shared/types";
+import { FlatSelect, PathToken, SwitchToggle } from "../components/ui";
 
 export interface KbConnectorCardProps {
   conn: KbConnectorStatus;
@@ -80,17 +81,25 @@ export function KbConnectorCard({
   const metaParts: string[] = [
     conn.lastProbedAt
       ? `最近探查：${new Date(conn.lastProbedAt).toLocaleString("zh-CN")}`
-      : "尚未执行识库探查"
+      : "尚未探查"
   ];
   if (conn.discoveredTools && conn.discoveredTools.length > 0) {
     metaParts.push(`${conn.discoveredTools.length} 个只读工具`);
   }
   if (conn.hasAuthToken) {
-    metaParts.push("已加密保存令牌");
+    metaParts.push("令牌已加密");
   }
   if (conn.lastError) {
     metaParts.push(`错误：${conn.lastError}`);
   }
+
+  const scopeOptions = [
+    { value: "inherit", label: `跟随全局（${conn.enabledByDefault ? "启用" : "停用"}）` },
+    { value: "enable", label: "仅本书强制启用" },
+    { value: "disable", label: "仅本书停用" }
+  ];
+
+  const targetSummary = connectorSummaryTarget(conn);
 
   return (
     <div className="ns-kb-mount-card">
@@ -98,11 +107,11 @@ export function KbConnectorCard({
         <div className="ns-kb-mount-info">
           <div className="ns-ref-work-title">
             {conn.kind === "local-data" ? (
-              <Database size={13} />
+              <Database size={14} />
             ) : conn.kind === "mcp-stdio" ? (
-              <Terminal size={13} />
+              <Terminal size={14} />
             ) : (
-              <Globe size={13} />
+              <Globe size={14} />
             )}
             <span>{conn.name}</span>
             <span className="ns-badge">{kindLabel(conn)}</span>
@@ -114,7 +123,13 @@ export function KbConnectorCard({
             </span>
           </div>
 
-          <code className="ns-ref-path">{connectorSummaryTarget(conn)}</code>
+          {targetSummary && (
+            <div>
+              <PathToken mono title={targetSummary}>
+                {targetSummary}
+              </PathToken>
+            </div>
+          )}
           <div className="ns-ref-work-sub">{metaParts.join(" · ")}</div>
         </div>
 
@@ -126,7 +141,7 @@ export function KbConnectorCard({
             onClick={onOnboard}
             title="由助手自动探查结构或工具并生成《知识库调用指南》"
           >
-            {isOnboarding ? <RefreshCw size={12} className="ns-spin" /> : <Sparkles size={12} />}
+            {isOnboarding ? <ArrowsClockwise size={13} className="ns-spin" /> : <Sparkle size={13} />}
             <span>
               {isOnboarding ? "识别中…" : conn.hasProfile ? "重新识别" : "识别适配"}
             </span>
@@ -137,41 +152,35 @@ export function KbConnectorCard({
             onClick={onToggleProfile}
             title="查看或微调《知识库调用指南》"
           >
-            <FileText size={12} />
+            <FileText size={13} />
             <span>调用指南</span>
-            {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            {isExpanded ? <CaretUp size={12} /> : <CaretDown size={12} />}
           </button>
           <button type="button" className="ns-icon-btn" title="移除此连接器" onClick={onRemove}>
-            <Trash2 size={14} />
+            <Trash size={14} />
           </button>
         </div>
       </div>
 
       <div className="ns-kb-mount-scopes">
-        <label className="ns-checkbox-label">
-          <input
-            type="checkbox"
-            checked={conn.enabledByDefault}
-            onChange={(e) => onToggleDefault(e.target.checked)}
-          />
-          <span>全局默认启用</span>
-        </label>
+        <SwitchToggle
+          size="sm"
+          checked={conn.enabledByDefault}
+          onChange={onToggleDefault}
+          label="全局默认启用"
+        />
 
         {bookKey && activeBookTitle && (
           <div className="ns-kb-book-scope">
-            <span className="ns-muted-text">《{activeBookTitle}》独立开关：</span>
-            <select
-              aria-label={`${conn.name} 本书启用策略`}
-              className="ns-select-compact"
+            <span className="ns-muted-text">《{activeBookTitle}》：</span>
+            <FlatSelect
+              compact
+              className="ns-kb-scope-select"
+              ariaLabel={`${conn.name} 本书启用策略`}
               value={bookMode}
-              onChange={(e) =>
-                onBookScopeChange(e.target.value as "inherit" | "enable" | "disable")
-              }
-            >
-              <option value="inherit">跟随全局（{conn.enabledByDefault ? "启用" : "停用"}）</option>
-              <option value="enable">仅本书强制启用</option>
-              <option value="disable">仅本书停用</option>
-            </select>
+              options={scopeOptions}
+              onChange={(val) => onBookScopeChange(val as "inherit" | "enable" | "disable")}
+            />
           </div>
         )}
       </div>
@@ -199,7 +208,7 @@ export function KbConnectorCard({
               disabled={isSavingProfile}
               onClick={onSaveProfile}
             >
-              <Save size={12} />
+              <FloppyDisk size={13} />
               <span>{isSavingProfile ? "保存中…" : "保存指南"}</span>
             </button>
           </div>

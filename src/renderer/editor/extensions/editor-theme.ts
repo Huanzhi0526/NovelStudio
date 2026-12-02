@@ -21,7 +21,7 @@ const novelEditorBaseTheme = EditorView.theme({
     letterSpacing: "var(--editor-letter-spacing)"
   },
   ".cm-content": {
-    width: "var(--editor-page-width, min(84%, 920px))",
+    width: "var(--editor-page-width, min(88%, 900px))",
     maxWidth: "100%",
     margin: "0 auto",
     padding: "44px var(--editor-page-pad-x, clamp(24px, 4.5vw, 56px)) 40vh",
@@ -29,7 +29,9 @@ const novelEditorBaseTheme = EditorView.theme({
     minHeight: "100%"
   },
   ".cm-line": {
-    padding: "1px 2px",
+    padding: "0 2px",
+    lineHeight: "var(--editor-line-stride, var(--editor-line-height))",
+    fontWeight: "var(--editor-font-weight, 400)",
     wordBreak: "break-word"
   },
   ".cm-cursor, .cm-dropCursor": {

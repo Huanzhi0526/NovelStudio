@@ -196,11 +196,12 @@ describe("VaultBookAdapter", () => {
     expect(readFileSync(join(bookDir, "正文", "第一卷", "第01章.md"), "utf8")).toContain("夜雨落青瓦");
   });
 
-  it("validates, patches, and restores .novel-studio/board.json, order.json, and book.json", () => {
+  it("validates, patches, and restores .novel-studio/board.json (v3), cards.json, order.json, and book.json", () => {
     const adapter = new VaultBookAdapter({ bookRoot: bookDir });
 
     // Initial defaults when files do not exist yet
-    expect(adapter.readBoard().version).toBe(2);
+    expect(adapter.readBoard().version).toBe(3);
+    expect(adapter.readCards().cards).toEqual([]);
     expect(adapter.readOrder().orderByDir).toEqual({});
     expect(adapter.readBookPrefs().dailyWordGoal).toBe(4000);
 
@@ -210,53 +211,57 @@ describe("VaultBookAdapter", () => {
     expect(snap1.relPath).toBe(".novel-studio/board.json");
     expect(snap1.existedBefore).toBe(false);
 
+    const cardRes = adapter.upsertCard({
+      id: "c1",
+      title: "卷一开篇",
+      content: "开篇梗概",
+      color: "blue",
+      origin: { kind: "doc-whole", relPath: "大纲/总纲.md" }
+    });
+    expect(cardRes.relPath).toBe(".novel-studio/cards.json");
+
     const patchRes = adapter.patchBoard([
       {
-        op: "upsertNode",
-        node: {
-          id: "c1",
-          kind: "card",
-          title: "卷一开篇",
-          color: "2",
-          linkedRelPath: "大纲/总纲.md",
+        op: "upsertPlacement",
+        placement: {
+          id: "p1",
+          cardId: "c1",
           position: { x: 100, y: 120 }
         }
       },
       {
-        op: "upsertScratchCard",
-        card: {
-          id: "sc1",
-          title: "雨夜破庙",
-          linkedRelPath: "正文/第一卷/第01章.md"
+        op: "upsertFrame",
+        frame: {
+          id: "f1",
+          title: "第一卷",
+          position: { x: 40, y: 60 },
+          size: { width: 420, height: 260 }
         }
       }
     ]);
     expect(patchRes.existedBefore).toBe(true);
-    expect(adapter.readBoard().pages[0].nodes).toHaveLength(1);
-    expect(adapter.readBoard().scratchpad[0].linkedRelPath).toBe("正文/第一卷/第01章.md");
+    expect(adapter.readBoard().pages[0].placements).toHaveLength(1);
+    expect(adapter.readBoard().pages[0].frames).toHaveLength(1);
 
     // Restore board snapshot back to initialBoard
     adapter.restoreSnapshot(patchRes);
-    expect(adapter.readBoard().pages[0].nodes).toHaveLength(0);
+    expect(adapter.readBoard().pages[0].placements).toHaveLength(0);
+    expect(adapter.readBoard().pages[0].frames).toHaveLength(0);
 
     // Restore snap1 (which had existedBefore: false) removes board.json
     adapter.restoreSnapshot(snap1);
     expect(existsSync(join(bookDir, ".novel-studio", "board.json"))).toBe(false);
 
-    // Reject invalid board schemas & unsafe linkedRelPath
+    // Restore cardRes (which had existedBefore: false) removes cards.json
+    adapter.restoreSnapshot(cardRes);
+    expect(existsSync(join(bookDir, ".novel-studio", "cards.json"))).toBe(false);
+
+    // Reject invalid card origin paths & invalid board schemas
     expect(() =>
-      adapter.patchBoard([
-        {
-          op: "upsertNode",
-          node: {
-            id: "bad",
-            kind: "card",
-            title: "越界卡片",
-            linkedRelPath: "../outside/secret.md",
-            position: { x: 0, y: 0 }
-          }
-        }
-      ])
+      adapter.upsertCard({
+        title: "越界卡片",
+        origin: { kind: "doc-whole", relPath: "../outside/secret.md" }
+      })
     ).toThrow();
 
     expect(() =>
@@ -267,16 +272,10 @@ describe("VaultBookAdapter", () => {
     ).toThrow();
 
     expect(() =>
-      adapter.patchBoard([
-        {
-          op: "upsertScratchCard",
-          card: {
-            id: "n1",
-            title: "非法隐藏路径",
-            linkedRelPath: ".git/HEAD.md"
-          }
-        }
-      ])
+      adapter.upsertCard({
+        title: "非法隐藏路径",
+        origin: { kind: "doc-whole", relPath: ".git/HEAD.md" }
+      })
     ).toThrow();
 
     // Order config

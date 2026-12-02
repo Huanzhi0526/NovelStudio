@@ -1,7 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { selectAll } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
-import { Ban, CheckSquare, Copy, Scissors } from "lucide-react";
+import {
+  BookBookmark,
+  Cards,
+  CheckSquare,
+  Copy,
+  MagnifyingGlass,
+  Prohibit,
+  Scissors,
+  UserPlus
+} from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   EDITOR_MARK_COLORS,
   stripInlineColorTags,
@@ -9,6 +18,7 @@ import {
   type EditorMarkColor
 } from "../../shared/editor-formatting";
 import { countNovelNetWords } from "../../shared/markdown-clean";
+import { formatShortcut } from "../../shared/shortcut-label";
 import { copyTextToClipboard } from "./cm6-setup";
 import { getSelectionHeadingLevel } from "./extensions/writer-keymap";
 import {
@@ -32,11 +42,11 @@ const COLOR_LABELS: Record<EditorMarkColor, string> = {
   purple: "紫色标记"
 };
 
-const HEADING_OPTIONS: ReadonlyArray<{ level: EditorHeadingLevel; label: string }> = [
-  { level: 0, label: "正文" },
-  { level: 3, label: "小标题" },
-  { level: 2, label: "中标题" },
-  { level: 1, label: "大标题" }
+const HEADING_OPTIONS: ReadonlyArray<{ level: EditorHeadingLevel; label: string; title: string }> = [
+  { level: 0, label: "正文", title: "正文段落" },
+  { level: 3, label: "小", title: "小标题" },
+  { level: 2, label: "中", title: "中标题" },
+  { level: 1, label: "大", title: "大标题" }
 ];
 
 export interface SelectionFloatingBarProps {
@@ -49,6 +59,9 @@ export interface SelectionFloatingBarProps {
   disabled?: boolean;
   onApplyHeadingLevel: (level: EditorHeadingLevel) => void;
   onApplyColor: (color: EditorMarkColor | null) => void;
+  onSearchSelection?: (cleanSelected: string) => void;
+  onCreateCardFromSelection?: (cleanSelected: string, fromOffset: number) => void;
+  onQuickCreateEntity?: (kind: "character" | "setting", cleanSelected: string) => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
@@ -63,6 +76,9 @@ export function SelectionFloatingBar({
   disabled = false,
   onApplyHeadingLevel,
   onApplyColor,
+  onSearchSelection,
+  onCreateCardFromSelection,
+  onQuickCreateEntity,
   onClose,
   onNotify
 }: SelectionFloatingBarProps) {
@@ -115,8 +131,8 @@ export function SelectionFloatingBar({
     const rect = barRef.current.getBoundingClientRect();
     const nextPos = computeFloatingBarPosition({
       selectionRect: selectionSnapshot.anchorRect,
-      barWidth: rect.width || 300,
-      barHeight: rect.height || 108,
+      barWidth: rect.width || 242,
+      barHeight: rect.height || 340,
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       pointerPoint: anchorPoint
@@ -221,34 +237,13 @@ export function SelectionFloatingBar({
   return (
     <div
       ref={barRef}
-      className={`ns-floating-bar ${pos.placedBelow ? "is-below" : "is-above"}`}
+      className={`ns-floating-bar is-vertical ${pos.placedBelow ? "is-below" : "is-above"}`}
       style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-      role="toolbar"
-      aria-label="选中文本操作栏"
+      role="menu"
+      aria-label="选中文本操作菜单"
       onMouseDown={preventFocusLoss}
     >
-      {primaryTopItems.length > 0 && (
-        <div className="ns-floating-primary-row">
-          {primaryTopItems.map((item) => {
-            const label = typeof item.label === "function" ? item.label(actionContext) : item.label;
-            const title = typeof item.title === "function" ? item.title(actionContext) : item.title;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="ns-btn ns-btn-compact ns-btn-primary ns-floating-ai-btn"
-                title={title}
-                onClick={() => void item.onSelect(actionContext)}
-              >
-                {item.icon}
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="ns-floating-row ns-floating-stats-row">
+      <div className="ns-floating-stats-row">
         <span className="ns-floating-count">
           已选 {selectionSnapshot.netWords.toLocaleString("zh-CN")} 字
         </span>
@@ -260,7 +255,7 @@ export function SelectionFloatingBar({
             aria-label="清除颜色标记"
             onClick={() => onApplyColor(null)}
           >
-            <Ban size={12} />
+            <Prohibit size={11} />
           </button>
           {EDITOR_MARK_COLORS.map((color) => (
             <button
@@ -275,34 +270,71 @@ export function SelectionFloatingBar({
         </div>
       </div>
 
-      <div className="ns-floating-row">
-        <div className="ns-segmented ns-floating-headings" role="group" aria-label="段落字号">
-          {HEADING_OPTIONS.map((opt) => (
-            <button
-              key={opt.level}
-              type="button"
-              className={`ns-seg-btn ${selectionSnapshot.headingLevel === opt.level ? "is-active" : ""}`}
-              onClick={() => onApplyHeadingLevel(opt.level)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+      <div className="ns-segmented ns-floating-headings" role="group" aria-label="段落字号">
+        {HEADING_OPTIONS.map((opt) => (
+          <button
+            key={opt.level}
+            type="button"
+            title={opt.title}
+            className={`ns-seg-btn ${selectionSnapshot.headingLevel === opt.level ? "is-active" : ""}`}
+            onClick={() => onApplyHeadingLevel(opt.level)}
+          >
+            {opt.label}
+          </button>
+        ))}
       </div>
 
-      <div className="ns-floating-row ns-floating-actions-row">
-        <button type="button" className="ns-btn ns-btn-compact" onClick={() => void handleCut()}>
-          <Scissors size={12} />
-          <span>剪切</span>
+      <div className="ns-ctx-sep" />
+
+      <div className="ns-floating-menu-list">
+        <button type="button" role="menuitem" className="ns-ctx-item" onClick={() => void handleCut()}>
+          <Scissors size={14} />
+          <span className="ns-ctx-item-label">剪切</span>
+          <span className="ns-ctx-shortcut">{formatShortcut("Mod+X")}</span>
         </button>
-        <button type="button" className="ns-btn ns-btn-compact" onClick={() => void handleCopy()}>
-          <Copy size={12} />
-          <span>复制</span>
+        <button type="button" role="menuitem" className="ns-ctx-item" onClick={() => void handleCopy()}>
+          <Copy size={14} />
+          <span className="ns-ctx-item-label">复制</span>
+          <span className="ns-ctx-shortcut">{formatShortcut("Mod+C")}</span>
         </button>
-        <button type="button" className="ns-btn ns-btn-compact" onClick={handleSelectAll}>
-          <CheckSquare size={12} />
-          <span>全选</span>
+        <button type="button" role="menuitem" className="ns-ctx-item" onClick={handleSelectAll}>
+          <CheckSquare size={14} />
+          <span className="ns-ctx-item-label">全选</span>
+          <span className="ns-ctx-shortcut">{formatShortcut("Mod+A")}</span>
         </button>
+
+        <div className="ns-ctx-sep" />
+
+        {onSearchSelection && (
+          <button
+            type="button"
+            role="menuitem"
+            className="ns-ctx-item"
+            onClick={() => {
+              onSearchSelection(selectionSnapshot.cleanSelected);
+              onClose();
+            }}
+          >
+            <MagnifyingGlass size={14} />
+            <span className="ns-ctx-item-label">全书搜索</span>
+          </button>
+        )}
+
+        {onCreateCardFromSelection && (
+          <button
+            type="button"
+            role="menuitem"
+            className="ns-ctx-item"
+            onClick={() => {
+              onCreateCardFromSelection(selectionSnapshot.cleanSelected, selectionSnapshot.from);
+              onClose();
+            }}
+          >
+            <Cards size={14} />
+            <span className="ns-ctx-item-label">创建为卡片</span>
+          </button>
+        )}
+
         {bottomActionItems.map((item) => {
           const label = typeof item.label === "function" ? item.label(actionContext) : item.label;
           const title = typeof item.title === "function" ? item.title(actionContext) : item.title;
@@ -310,15 +342,64 @@ export function SelectionFloatingBar({
             <button
               key={item.id}
               type="button"
-              className={`ns-btn ns-btn-compact ${item.variant === "primary" ? "ns-btn-primary" : ""}`}
+              role="menuitem"
+              className={`ns-ctx-item ${item.variant === "primary" ? "is-ai-primary" : ""}`}
               title={title}
               onClick={() => void item.onSelect(actionContext)}
             >
               {item.icon}
-              <span>{label}</span>
+              <span className="ns-ctx-item-label">{label}</span>
             </button>
           );
         })}
+
+        {primaryTopItems.map((item) => {
+          const label = typeof item.label === "function" ? item.label(actionContext) : item.label;
+          const title = typeof item.title === "function" ? item.title(actionContext) : item.title;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              className="ns-ctx-item is-ai-primary"
+              title={title}
+              onClick={() => void item.onSelect(actionContext)}
+            >
+              {item.icon}
+              <span className="ns-ctx-item-label">{label}</span>
+            </button>
+          );
+        })}
+
+        {onQuickCreateEntity && (
+          <>
+            <div className="ns-ctx-sep" />
+            <button
+              type="button"
+              role="menuitem"
+              className="ns-ctx-item"
+              onClick={() => {
+                onQuickCreateEntity("character", selectionSnapshot.cleanSelected);
+                onClose();
+              }}
+            >
+              <UserPlus size={14} />
+              <span className="ns-ctx-item-label">新建人物</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="ns-ctx-item"
+              onClick={() => {
+                onQuickCreateEntity("setting", selectionSnapshot.cleanSelected);
+                onClose();
+              }}
+            >
+              <BookBookmark size={14} />
+              <span className="ns-ctx-item-label">新建设定</span>
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

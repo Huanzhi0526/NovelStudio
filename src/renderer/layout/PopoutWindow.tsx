@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, FileClock } from "lucide-react";
+import { BookOpenText, ClockCounterClockwise } from "@phosphor-icons/react";
 import { APP_NAME } from "../../shared/brand";
 import { stripDocExtension } from "../../shared/doc-templates";
 import type { DraftRecoveryEntry, ThemeMode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
+import { useCardStore } from "../stores/card-store";
+import { resolveBookIdForRelPath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { UnsavedChangesDialog } from "./UnsavedChangesModal";
 
@@ -32,6 +34,9 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   } | null>(null);
 
   const initWorkspace = useWorkspaceStore((s) => s.init);
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const loadCards = useCardStore((s) => s.loadCards);
+  const initCardsSubscription = useCardStore((s) => s.initCardsSubscription);
   const isCanvas = currentRelPath.toLowerCase().endsWith(".canvas");
   const dirty = content !== savedContent;
   const dirtyRef = useRef(false);
@@ -98,7 +103,8 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     const api = window.novelApi;
     if (!api) return;
 
-    void initWorkspace({ restoreSession: false });
+    void initWorkspace({ restoreSession: false, attachCurrentWorkspace: true });
+    const unsubCards = initCardsSubscription();
     void api.workspace.getSettings().then((res) => {
       if (res.ok) setTheme(res.data.theme);
     });
@@ -171,13 +177,24 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     });
 
     return () => {
+      unsubCards();
       unsubTheme();
       unsubWs();
       unsubRenamed();
       unsubClose();
       unsubQuitCancelled();
     };
-  }, [relPath, loadFile, initWorkspace]);
+  }, [relPath, loadFile, initWorkspace, initCardsSubscription]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const bookId = resolveBookIdForRelPath(snapshot, currentRelPath) ?? snapshot.books[0]?.id;
+    const book = snapshot.books.find((b) => b.id === bookId) ?? snapshot.books[0] ?? null;
+    if (book) {
+      useWorkspaceStore.getState().setActiveBook(book.id);
+      void loadCards(book.id, book.bookRoot);
+    }
+  }, [snapshot, currentRelPath, loadCards]);
 
   // Report live dirty state to main process so export modal in main window can warn about popout edits
   useEffect(() => {
@@ -305,7 +322,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     <div className="ns-popout-shell">
       <header className="ns-popout-header">
         <div className="ns-popout-title-group">
-          <BookOpen size={14} style={{ color: "var(--accent-primary)" }} />
+          <BookOpenText size={14} weight="duotone" style={{ color: "var(--accent-primary)" }} />
           <span className="ns-popout-path" title={displayRelPath}>
             {displayRelPath}
           </span>
@@ -316,7 +333,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       {recoverableDraft && (
         <div className="ns-first-edit-hint" role="status">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <FileClock size={13} style={{ color: "var(--color-warning)" }} />
+            <ClockCounterClockwise size={13} style={{ color: "var(--color-warning)" }} />
             检测到上次未保存草稿（{recoverableDraft.content.length.toLocaleString("zh-CN")} 字符），是否恢复？
           </span>
           <div style={{ display: "inline-flex", gap: 6 }}>

@@ -1,16 +1,16 @@
-import type { DragEvent } from "react";
-import type { NodeRendererProps } from "react-arborist";
 import {
-  BookMarked,
-  BookOpen,
-  ChevronDown,
-  ChevronRight,
+  BookBookmark,
+  BookOpenText,
+  CaretDown,
+  CaretRight,
+  DotsSixVertical,
   FileText,
   Folder,
   FolderOpen,
-  GripVertical,
-  LayoutGrid
-} from "lucide-react";
+  Graph
+} from "@phosphor-icons/react";
+import type { DragEvent } from "react";
+import type { NodeRendererProps } from "react-arborist";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { stripDocExtension } from "../../shared/doc-templates";
 import type { FileTreeNode } from "../../shared/types";
@@ -121,29 +121,37 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
     >
       <span className="ns-tree-chevron">
         {isFolder ? (
-          node.isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />
+          node.isOpen ? <CaretDown size={12} /> : <CaretRight size={12} />
         ) : (
-          <span style={{ width: 13 }} />
+          <span style={{ width: 12 }} />
         )}
       </span>
 
       <span className="ns-tree-icon">
         {isBookRoot ? (
-          node.isOpen ? (
-            <BookOpen size={15} style={{ color: "var(--accent-primary)" }} />
-          ) : (
-            <BookMarked size={15} style={{ color: "var(--text-secondary)" }} />
-          )
+          <BookOpenText
+            size={16}
+            weight="duotone"
+            style={{ color: node.isOpen ? "var(--accent-primary)" : "var(--text-secondary)" }}
+          />
         ) : isFolder ? (
           data.name === MANUSCRIPT_DIR_NAME ? (
-            <BookMarked size={14} style={{ color: "var(--accent-primary)" }} />
+            <BookBookmark
+              size={14}
+              weight="duotone"
+              style={{ color: "var(--accent-primary)" }}
+            />
           ) : node.isOpen ? (
-            <FolderOpen size={14} style={{ color: "var(--accent-primary)" }} />
+            <FolderOpen
+              size={14}
+              weight="duotone"
+              style={{ color: "var(--accent-primary)" }}
+            />
           ) : (
             <Folder size={14} style={{ color: "var(--text-secondary)" }} />
           )
         ) : isCanvas ? (
-          <LayoutGrid size={14} style={{ color: "var(--color-info)" }} />
+          <Graph size={14} style={{ color: "var(--color-info)" }} />
         ) : (
           <FileText size={14} style={{ color: "var(--text-secondary)" }} />
         )}
@@ -188,7 +196,7 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
           onClick={(e) => e.stopPropagation()}
           onDragStart={handleBoardDragStart}
         >
-          <GripVertical size={12} />
+          <DotsSixVertical size={12} />
         </span>
       )}
     </div>

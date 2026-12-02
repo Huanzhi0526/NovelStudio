@@ -1,7 +1,14 @@
+import {
+  CaretDown,
+  CaretRight,
+  FileText,
+  MagnifyingGlass,
+  X
+} from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FileText, Search, X } from "lucide-react";
 import { stripDocExtension } from "../../shared/doc-templates";
 import type { WorkspaceSearchCategory, WorkspaceSearchMatch } from "../../shared/types";
+import { MinimalCheck, PathToken } from "../components/ui";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
 
@@ -99,7 +106,7 @@ export function SidebarSearchPanel() {
     <div className="ns-search-panel">
       <div className="ns-search-controls">
         <div className="ns-search-input-wrap">
-          <Search size={13} className="ns-search-icon" />
+          <MagnifyingGlass size={13} className="ns-search-icon" />
           <input
             ref={inputRef}
             type="text"
@@ -127,14 +134,11 @@ export function SidebarSearchPanel() {
 
         <div className="ns-search-meta">
           {snapshot.mode === "vault" && (
-            <label className="ns-checkbox-label">
-              <input
-                type="checkbox"
-                checked={searchOnlyActiveBook}
-                onChange={(e) => setSearchOnlyActiveBook(e.target.checked)}
-              />
-              <span>仅搜当前作品</span>
-            </label>
+            <MinimalCheck
+              checked={searchOnlyActiveBook}
+              onChange={setSearchOnlyActiveBook}
+              label="仅搜当前作品"
+            />
           )}
           <span className="ns-search-count">
             {searchLoading
@@ -162,34 +166,39 @@ export function SidebarSearchPanel() {
                 className="ns-search-group-header"
                 onClick={() => toggleCategory(cat)}
               >
-                {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                {isCollapsed ? <CaretRight size={12} /> : <CaretDown size={12} />}
                 <span>{CATEGORY_LABELS[cat]}</span>
                 <span className="ns-count-badge">{items.length}</span>
               </button>
 
               {!isCollapsed && (
                 <div className="ns-search-group-list">
-                  {items.map((match, idx) => (
-                    <button
-                      key={`${match.relPath}:${match.lineNumber}:${idx}`}
-                      type="button"
-                      className="ns-search-hit"
-                      onClick={() => void openWorkspaceTab(match.relPath)}
-                    >
-                      <div className="ns-search-hit-file">
-                        <FileText size={12} />
-                        <span className="ns-ellipsis">{stripDocExtension(match.relPath)}</span>
-                        <span className="ns-search-lineno">L{match.lineNumber}</span>
-                      </div>
-                      <div className="ns-search-hit-line">
-                        <HighlightedLine
-                          text={match.lineText}
-                          start={match.matchStart}
-                          end={match.matchEnd}
-                        />
-                      </div>
-                    </button>
-                  ))}
+                  {items.map((match, idx) => {
+                    const cleanPath = stripDocExtension(match.relPath);
+                    return (
+                      <button
+                        key={`${match.relPath}:${match.lineNumber}:${idx}`}
+                        type="button"
+                        className="ns-search-hit"
+                        onClick={() => void openWorkspaceTab(match.relPath)}
+                      >
+                        <div className="ns-search-hit-file">
+                          <FileText size={12} />
+                          <PathToken className="ns-ellipsis" title={cleanPath}>
+                            {cleanPath}
+                          </PathToken>
+                          <span className="ns-search-lineno">L{match.lineNumber}</span>
+                        </div>
+                        <div className="ns-search-hit-line">
+                          <HighlightedLine
+                            text={match.lineText}
+                            start={match.matchStart}
+                            end={match.matchEnd}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

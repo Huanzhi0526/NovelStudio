@@ -473,17 +473,31 @@ rl.on("line", (line) => {
     expect(extractAgyStreamJsonText(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "片段" } } })).delta).toBe("片段");
   });
 
-  it("builds bounded escaped <handoff_context> only when target changes and chat history > 8, and integrates with AssistantService", async () => {
-    const shortHistory = makeChatMessages(8);
+  it("builds bounded escaped <handoff_context> once chat history >= 1 and target changes, and integrates with AssistantService", async () => {
+    // 0 messages does not trigger
     expect(
       buildHandoffContext({
         previousTargetSignature: "external-cli:agy:gemini-4-carbon",
         previousTargetLabel: "Antigravity (gemini-4-carbon)",
         nextTargetSignature: "builtin-pi:ds:deepseek-chat",
         nextTargetLabel: "DeepSeek (deepseek-chat)",
-        messages: shortHistory
+        messages: []
       }).triggered
     ).toBe(false);
+
+    // >= 1 chat message triggers immediately when model/channel changes
+    const singleTurn = makeChatMessages(2);
+    const singleHandoff = buildHandoffContext({
+      previousTargetSignature: "external-cli:agy:gemini-4-carbon",
+      previousTargetLabel: "Antigravity (gemini-4-carbon)",
+      nextTargetSignature: "builtin-pi:ds:deepseek-chat",
+      nextTargetLabel: "DeepSeek (deepseek-chat)",
+      messages: singleTurn
+    });
+    expect(singleHandoff.triggered).toBe(true);
+    expect(singleHandoff.retainedMessages).toHaveLength(2);
+    expect(singleHandoff.omittedCount).toBe(0);
+    expect(singleHandoff.summaryText.length).toBeGreaterThan(10);
 
     const longHistory = makeChatMessages(12);
     // Same signature does not trigger
@@ -614,6 +628,7 @@ rl.on("line", (line) => {
     expect(handoffMsgs).toHaveLength(1);
     expect(handoffMsgs[0].text).toContain("已切换至 Antigravity (model-beta)");
     expect(handoffMsgs[0].handoffMeta?.omittedCount).toBe(4);
+    expect(handoffMsgs[0].handoffMeta?.handoffSummary).toBeTruthy();
     expect(state.activeThread.lastTargetSignature).toBe("external-cli:agy:model-beta");
 
     // Verify captured prompt for model-beta contains <handoff_context> and only recent 6 messages

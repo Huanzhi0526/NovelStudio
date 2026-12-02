@@ -13,6 +13,7 @@ import {
   BOARD_CONFIG_FILENAME,
   BOOK_CONFIG_DIR,
   BOOK_PREFS_FILENAME,
+  CARDS_CONFIG_FILENAME,
   CREATION_LOG_FILENAME,
   DEFAULT_LOG_TEMPLATE,
   DEFAULT_MATERIAL_FOLDERS,
@@ -25,6 +26,9 @@ import { cleanMarkdownForPrompt, parseSimpleFrontmatter } from "../../shared/mar
 import { classifyMaterialKind } from "../../shared/materials-rank";
 import type {
   BoardPatchOp,
+  BookCard,
+  BookCardCollection,
+  BookCardUpsertInput,
   BookOrderConfig,
   BookPreferences,
   BookVisualBoard,
@@ -32,6 +36,7 @@ import type {
   LineDiffResult,
   MaterialKind
 } from "../../shared/types";
+import { migrateBoardV1ToV2, migrateBoardV2ToV3 } from "./board-migration";
 import {
   applyBoardPatch,
   BookConfigValidationError,
@@ -39,9 +44,18 @@ import {
   createEmptyBoard,
   createEmptyOrder,
   validateBoard,
+  validateBoardV1,
+  validateBoardV2,
   validateBookPrefs,
   validateOrderConfig
 } from "./book-config-schema";
+import {
+  CARDS_REL_PATH,
+  deleteBookCard,
+  readBookCards,
+  upsertBookCard,
+  validateCardCollection
+} from "./card-store";
 import {
   assertNoSymlinkInChain,
   assertSafePathInput,
@@ -426,15 +440,17 @@ export class VaultBookAdapter {
 
   readCurrentFileForConflictCheck(relPath: string): { exists: boolean; content: string | null } {
     assertSafePathInput(relPath, "检查文件");
-    if (relPath.split(/[\\/]+/).filter(Boolean).join("/") === BOARD_REL_PATH) {
-      const targetAbs = resolveBookConfigFile(this.bookRoot, BOARD_CONFIG_FILENAME);
+    const normRel = relPath.split(/[\\/]+/).filter(Boolean).join("/");
+    if (normRel === BOARD_REL_PATH || normRel === CARDS_REL_PATH) {
+      const cfgFile = normRel === CARDS_REL_PATH ? CARDS_CONFIG_FILENAME : BOARD_CONFIG_FILENAME;
+      const targetAbs = resolveBookConfigFile(this.bookRoot, cfgFile);
       resolveCanonicalBookRelPath(this.bookRoot, targetAbs, {
         allowManuscript: false,
         allowConfigJson: true
       });
       if (!existsSync(targetAbs)) return { exists: false, content: null };
       if (!statSync(targetAbs).isFile()) {
-        throw new SandboxError("NOT_A_FILE", `目标路径不是文件: ${BOARD_REL_PATH}`);
+        throw new SandboxError("NOT_A_FILE", `目标路径不是文件: ${normRel}`);
       }
       return { exists: true, content: readFileSync(realpathSync(targetAbs), "utf8") };
     }
@@ -451,8 +467,17 @@ export class VaultBookAdapter {
 
   restoreSnapshot(input: RestoreSnapshotInput): { relPath: string; restored: boolean; existedBefore: boolean } {
     assertSafePathInput(input.relPath, "快照路径");
-    if (input.relPath.split(/[\\/]+/).filter(Boolean).join("/") === BOARD_REL_PATH) {
-      return this.restoreBoardSnapshot(input);
+    const normRel = input.relPath.split(/[\\/]+/).filter(Boolean).join("/");
+    if (normRel === BOARD_REL_PATH) {
+      return this.restoreConfigJsonSnapshot(input, BOARD_CONFIG_FILENAME, BOARD_REL_PATH, validateBoard);
+    }
+    if (normRel === CARDS_REL_PATH) {
+      return this.restoreConfigJsonSnapshot(
+        input,
+        CARDS_CONFIG_FILENAME,
+        CARDS_REL_PATH,
+        validateCardCollection
+      );
     }
 
     const { normalizedRel, targetAbs } = this.resolveWritableTarget(input.relPath);
@@ -561,7 +586,42 @@ export class VaultBookAdapter {
     if (!isStrictlyInside(this.bookRoot, realTarget)) {
       throw new SandboxError("PATH_TRAVERSAL", "board.json 路径越界");
     }
-    return validateBoard(parseJsonConfigFile(realTarget, "board.json"));
+    const parsed = parseJsonConfigFile(realTarget, "board.json");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, unknown>;
+      if (rec.version === 1 || rec.version === 2) {
+        const v2 =
+          rec.version === 1
+            ? migrateBoardV1ToV2(validateBoardV1(rec))
+            : validateBoardV2(rec);
+        const existingCards = this.readCards();
+        const { board: v3, migratedCards } = migrateBoardV2ToV3(v2, existingCards);
+        if (migratedCards.length > 0) {
+          const existingIds = new Set(existingCards.cards.map((c) => c.id));
+          const mergedCards = [...existingCards.cards];
+          for (const card of migratedCards) {
+            if (!existingIds.has(card.id)) {
+              existingIds.add(card.id);
+              mergedCards.push(card);
+            }
+          }
+          const nextCollection: BookCardCollection = validateCardCollection({
+            version: 1,
+            updatedAt: new Date().toISOString(),
+            cards: mergedCards
+          });
+          writeBookConfigJson(
+            this.bookRoot,
+            CARDS_CONFIG_FILENAME,
+            CARDS_REL_PATH,
+            nextCollection
+          );
+        }
+        writeBookConfigJson(this.bookRoot, BOARD_CONFIG_FILENAME, BOARD_REL_PATH, v3);
+        return v3;
+      }
+    }
+    return validateBoard(parsed);
   }
 
   writeBoard(board: unknown): FileWriteSnapshot {
@@ -572,6 +632,44 @@ export class VaultBookAdapter {
     const nextBoard = applyBoardPatch(this.readBoard(), ops);
     const snapshot = writeBookConfigJson(this.bookRoot, BOARD_CONFIG_FILENAME, BOARD_REL_PATH, nextBoard);
     return { ...snapshot, board: nextBoard };
+  }
+
+  readCards(): BookCardCollection {
+    return readBookCards(this.bookRoot);
+  }
+
+  writeCards(collection: unknown): FileWriteSnapshot {
+    return writeBookConfigJson(
+      this.bookRoot,
+      CARDS_CONFIG_FILENAME,
+      CARDS_REL_PATH,
+      validateCardCollection(collection)
+    );
+  }
+
+  upsertCard(
+    input: BookCardUpsertInput
+  ): FileWriteSnapshot & { card: BookCard; collection: BookCardCollection } {
+    const res = upsertBookCard(this.bookRoot, input);
+    return { ...res.snapshot, card: res.card, collection: res.collection };
+  }
+
+  deleteCard(id: string): FileWriteSnapshot & { deleted: boolean; collection: BookCardCollection } {
+    const res = deleteBookCard(this.bookRoot, id);
+    if (res.snapshot) {
+      return { ...res.snapshot, deleted: res.deleted, collection: res.collection };
+    }
+    return {
+      relPath: CARDS_REL_PATH,
+      existedBefore: false,
+      beforeContent: "",
+      afterContent: "",
+      addedLines: 0,
+      removedLines: 0,
+      diffLines: [],
+      deleted: false,
+      collection: res.collection
+    };
   }
 
   readOrder(): BookOrderConfig {
@@ -612,8 +710,13 @@ export class VaultBookAdapter {
     );
   }
 
-  private restoreBoardSnapshot(input: RestoreSnapshotInput): { relPath: string; restored: boolean; existedBefore: boolean } {
-    const targetAbs = resolveBookConfigFile(this.bookRoot, BOARD_CONFIG_FILENAME);
+  private restoreConfigJsonSnapshot(
+    input: RestoreSnapshotInput,
+    filename: string,
+    relPath: string,
+    validator: (parsed: unknown) => unknown
+  ): { relPath: string; restored: boolean; existedBefore: boolean } {
+    const targetAbs = resolveBookConfigFile(this.bookRoot, filename);
     resolveCanonicalBookRelPath(this.bookRoot, targetAbs, {
       allowManuscript: false,
       allowConfigJson: true
@@ -626,7 +729,7 @@ export class VaultBookAdapter {
         }
         const realTarget = realpathSync(targetAbs);
         if (!isStrictlyInside(this.bookRoot, realTarget)) {
-          throw new SandboxError("PATH_TRAVERSAL", "board.json 路径越界");
+          throw new SandboxError("PATH_TRAVERSAL", `${filename} 路径越界`);
         }
         rmSync(targetAbs, { force: true });
       } catch (err) {
@@ -635,22 +738,22 @@ export class VaultBookAdapter {
           throw err;
         }
       }
-      return { relPath: BOARD_REL_PATH, restored: true, existedBefore: false };
+      return { relPath, restored: true, existedBefore: false };
     }
 
     const beforeContent = input.beforeContent ?? "";
     if (typeof beforeContent !== "string" || beforeContent.includes("\0")) {
-      throw new SandboxError("INVALID_SNAPSHOT", "board.json 快照内容无效，无法恢复");
+      throw new SandboxError("INVALID_SNAPSHOT", `${filename} 快照内容无效，无法恢复`);
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(beforeContent) as unknown;
     } catch {
-      throw new BookConfigValidationError("INVALID_JSON", "board.json 快照不是合法 JSON");
+      throw new BookConfigValidationError("INVALID_JSON", `${filename} 快照不是合法 JSON`);
     }
-    const normalizedJson = `${JSON.stringify(validateBoard(parsed), null, 2)}\n`;
+    const normalizedJson = `${JSON.stringify(validator(parsed), null, 2)}\n`;
     atomicWriteInsideRoot(this.bookRoot, targetAbs, normalizedJson);
-    return { relPath: BOARD_REL_PATH, restored: true, existedBefore: true };
+    return { relPath, restored: true, existedBefore: true };
   }
 
   resolveBookPath(

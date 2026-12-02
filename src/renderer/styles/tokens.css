@@ -98,6 +98,21 @@
   /* Scrollbar */
   --scrollbar-thumb: rgba(27, 35, 59, 0.18);
   --scrollbar-thumb-hover: rgba(27, 35, 59, 0.32);
+
+  /* Editor ruled paper grid & sticky card palette */
+  --editor-grid-line: rgba(27, 35, 59, 0.08);
+  --card-yellow-bg: #fef9e6;
+  --card-yellow-border: #e8d89c;
+  --card-blue-bg: #eef3fe;
+  --card-blue-border: #c0d0fa;
+  --card-green-bg: #edf7f1;
+  --card-green-border: #b4dec5;
+  --card-pink-bg: #fdf0f3;
+  --card-pink-border: #f0c4cf;
+  --card-purple-bg: #f3effd;
+  --card-purple-border: #d2c4f6;
+  --card-gray-bg: #f3f5fa;
+  --card-gray-border: #d2d8e6;
 }
 
 [data-theme="bamboo"] {
@@ -178,6 +193,20 @@
 
   --scrollbar-thumb: rgba(26, 46, 37, 0.19);
   --scrollbar-thumb-hover: rgba(26, 46, 37, 0.33);
+
+  --editor-grid-line: rgba(26, 46, 37, 0.085);
+  --card-yellow-bg: #fbf7e4;
+  --card-yellow-border: #e2d49a;
+  --card-blue-bg: #ebf5f7;
+  --card-blue-border: #b7d9e2;
+  --card-green-bg: #eaf6ee;
+  --card-green-border: #b0dac0;
+  --card-pink-bg: #fbf0f2;
+  --card-pink-border: #ecc2ca;
+  --card-purple-bg: #f3effa;
+  --card-purple-border: #cfc2eb;
+  --card-gray-bg: #edf3ef;
+  --card-gray-border: #c7d6cc;
 }
 
 [data-theme="iris"] {
@@ -258,6 +287,20 @@
 
   --scrollbar-thumb: rgba(35, 27, 56, 0.18);
   --scrollbar-thumb-hover: rgba(35, 27, 56, 0.32);
+
+  --editor-grid-line: rgba(35, 27, 56, 0.08);
+  --card-yellow-bg: #fdf8e6;
+  --card-yellow-border: #e6d59c;
+  --card-blue-bg: #eef2fc;
+  --card-blue-border: #c2cef6;
+  --card-green-bg: #edf7f2;
+  --card-green-border: #b5ddc8;
+  --card-pink-bg: #fdf0f5;
+  --card-pink-border: #efc2d4;
+  --card-purple-bg: #f2ecfd;
+  --card-purple-border: #cbbcf7;
+  --card-gray-bg: #f3f1fa;
+  --card-gray-border: #d3cee3;
 }
 
 [data-theme="light"] {
@@ -338,6 +381,20 @@
 
   --scrollbar-thumb: rgba(31, 35, 40, 0.18);
   --scrollbar-thumb-hover: rgba(31, 35, 40, 0.32);
+
+  --editor-grid-line: rgba(31, 35, 40, 0.08);
+  --card-yellow-bg: #fdf8e4;
+  --card-yellow-border: #e5d295;
+  --card-blue-bg: #eef4fc;
+  --card-blue-border: #bed2f2;
+  --card-green-bg: #eef7f0;
+  --card-green-border: #b6dcc0;
+  --card-pink-bg: #fdf0f2;
+  --card-pink-border: #eec3ca;
+  --card-purple-bg: #f4effc;
+  --card-purple-border: #d3c4f0;
+  --card-gray-bg: #f3f1ec;
+  --card-gray-border: #d4d0c7;
 }
 
 [data-theme="sepia"] {
@@ -418,6 +475,20 @@
 
   --scrollbar-thumb: rgba(74, 56, 34, 0.20);
   --scrollbar-thumb-hover: rgba(74, 56, 34, 0.34);
+
+  --editor-grid-line: rgba(74, 56, 34, 0.10);
+  --card-yellow-bg: #faf0d4;
+  --card-yellow-border: #dcc483;
+  --card-blue-bg: #eaeff2;
+  --card-blue-border: #b8c9d4;
+  --card-green-bg: #eaf2e8;
+  --card-green-border: #b5ceb0;
+  --card-pink-bg: #f7eae8;
+  --card-pink-border: #dfb9b4;
+  --card-purple-bg: #f0eaf4;
+  --card-purple-border: #cbbbd8;
+  --card-gray-bg: #efe8da;
+  --card-gray-border: #cfc3ae;
 }
 
 [data-theme="dark"] {
@@ -498,6 +569,20 @@
 
   --scrollbar-thumb: rgba(232, 236, 247, 0.17);
   --scrollbar-thumb-hover: rgba(232, 236, 247, 0.30);
+
+  --editor-grid-line: rgba(232, 236, 247, 0.08);
+  --card-yellow-bg: rgba(250, 204, 21, 0.13);
+  --card-yellow-border: rgba(250, 204, 21, 0.34);
+  --card-blue-bg: rgba(116, 143, 252, 0.15);
+  --card-blue-border: rgba(116, 143, 252, 0.36);
+  --card-green-bg: rgba(74, 222, 128, 0.13);
+  --card-green-border: rgba(74, 222, 128, 0.34);
+  --card-pink-bg: rgba(244, 114, 182, 0.14);
+  --card-pink-border: rgba(244, 114, 182, 0.35);
+  --card-purple-bg: rgba(177, 151, 252, 0.15);
+  --card-purple-border: rgba(177, 151, 252, 0.36);
+  --card-gray-bg: rgba(232, 236, 247, 0.07);
+  --card-gray-border: rgba(232, 236, 247, 0.20);
 }
 
 /* Theme card dual-swatch preview tokens */
@@ -539,7 +624,7 @@
 
 :root {
   /* Chinese & Latin typography stacks */
-  --font-sans: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-sans: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-editor: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
   --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
 

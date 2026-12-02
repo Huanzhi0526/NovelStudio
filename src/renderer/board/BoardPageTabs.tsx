@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GitBranch, Plus, X } from "lucide-react";
+import { GitBranch, Plus, X } from "@phosphor-icons/react";
 import type { StoryCanvasPage } from "../../shared/types";
 import { useBoardStore } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -51,9 +51,8 @@ export function BoardPageTabs({ activePageId, onSelectPage }: BoardPageTabsProps
       id: createBoardItemId("page"),
       name: `支线画布 ${board.pages.length + 1}`,
       edgeStyle: "polyline",
-      showPacingGuides: false,
-      presetEnabled: false,
-      nodes: [],
+      frames: [],
+      placements: [],
       edges: []
     };
     void patchBoard(
@@ -98,14 +97,15 @@ export function BoardPageTabs({ activePageId, onSelectPage }: BoardPageTabsProps
 
   const handleDeletePage = (page: StoryCanvasPage) => {
     if (board.pages.length <= 1) return;
-    if (page.nodes.length === 0) {
+    const itemCount = page.placements.length + page.frames.length;
+    if (itemCount === 0) {
       performDeletePage(page);
       return;
     }
     setPromptDialog({
       kind: "confirm",
       title: "删除故事线画布",
-      message: `确定删除画布「${page.name}」吗？该页内的 ${page.nodes.length} 个节点与连线将被移除。`,
+      message: `确定删除画布「${page.name}」吗？该页内的 ${page.placements.length} 张卡片排布、${page.frames.length} 个画框与连线将被移除（卡片盒原件不受影响）。`,
       confirmLabel: "删除画布",
       danger: true,
       onConfirm: () => performDeletePage(page)

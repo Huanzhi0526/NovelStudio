@@ -1,7 +1,8 @@
+import { ArrowsClockwise, Check, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
-import { Check, Loader2, RefreshCw, X } from "lucide-react";
 import {
   inferSupportedEfforts,
+  inferSupportedEffortsForApi,
   normalizeCliModels,
   REASONING_EFFORT_LABELS,
   resolveNormalizedSelectionForUi
@@ -17,6 +18,7 @@ import {
   type ReasoningEffortLevel
 } from "../../shared/types";
 import { useSettingsStore } from "../stores/settings-store";
+import { FlatSelect, type FlatSelectGroup, type FlatSelectOption } from "./ui";
 
 export interface ChannelTargetControlsProps {
   slot: AiChannelSlot;
@@ -135,11 +137,11 @@ export function ChannelTargetControls({
   );
 
   const supportedEfforts: ReasoningEffortLevel[] = useMemo(() => {
-    const channelId =
-      currentTarget.kind === "external-cli"
-        ? activeCli?.id ?? currentTarget.cliInstanceId ?? ""
-        : activeConn?.id ?? "builtin-pi";
-    if (currentTarget.kind === "external-cli" && baseModelId === CLI_DEFAULT_MODEL_ID) {
+    if (currentTarget.kind === "builtin-pi") {
+      return inferSupportedEffortsForApi(baseModelId || currentTarget.modelId || "");
+    }
+    const channelId = activeCli?.id ?? currentTarget.cliInstanceId ?? "";
+    if (baseModelId === CLI_DEFAULT_MODEL_ID) {
       const defRaw = activeCli?.probe.defaultModelId;
       if (defRaw) {
         const defBase = resolveNormalizedSelectionForUi(normalizedModels, defRaw).baseModelId;
@@ -152,7 +154,7 @@ export function ChannelTargetControls({
     const matched = normalizedModels.find((m) => m.id === baseModelId);
     if (matched?.supportedEfforts !== undefined) return matched.supportedEfforts;
     return inferSupportedEfforts(channelId, baseModelId);
-  }, [activeCli, activeConn, baseModelId, currentTarget, normalizedModels]);
+  }, [activeCli, baseModelId, currentTarget, normalizedModels]);
 
   const defaultCliModelLabel = useMemo(() => {
     const rawDefault = activeCli?.probe.defaultModelId;
@@ -192,12 +194,11 @@ export function ChannelTargetControls({
   const applyModelSelection = (nextModelId: string) => {
     const cleanModel = nextModelId.trim();
     if (!cleanModel) return;
-    const channelId =
-      currentTarget.kind === "external-cli"
-        ? activeCli?.id ?? currentTarget.cliInstanceId ?? ""
-        : activeConn?.id ?? "builtin-pi";
-    const nextOption = normalizedModels.find((m) => m.id === cleanModel);
-    const nextEfforts = nextOption?.supportedEfforts ?? inferSupportedEfforts(channelId, cleanModel);
+    const nextEfforts =
+      currentTarget.kind === "builtin-pi"
+        ? inferSupportedEffortsForApi(cleanModel)
+        : (normalizedModels.find((m) => m.id === cleanModel)?.supportedEfforts ??
+          inferSupportedEfforts(activeCli?.id ?? currentTarget.cliInstanceId ?? "", cleanModel));
     const keepEffort =
       effort !== "default" && nextEfforts.includes(effort) ? effort : undefined;
 
@@ -262,42 +263,92 @@ export function ChannelTargetControls({
     baseModelId !== CLI_DEFAULT_MODEL_ID &&
     !normalizedModels.some((m) => m.id === baseModelId);
 
+  const channelGroups = useMemo<FlatSelectGroup[]>(() => {
+    const groups: FlatSelectGroup[] = [];
+    if (showUnconfiguredOption) {
+      groups.push({
+        label: "",
+        options: [
+          {
+            value: UNCONFIGURED_CHANNEL_VALUE,
+            label: apiConnections.length === 0 ? "未配置 API 接口" : "未选择渠道"
+          }
+        ]
+      });
+    }
+    if (apiConnections.length > 0) {
+      groups.push({
+        label: "API 接口",
+        options: apiConnections.map((conn) => ({
+          value: `api:${conn.id}`,
+          label: conn.name
+        }))
+      });
+    }
+    if (installedClis.length > 0) {
+      groups.push({
+        label: "本机工具",
+        options: installedClis.map((cli) => ({
+          value: `cli:${cli.id}`,
+          label: `${cli.name}${cli.probe.status === "auth_required" ? "（需登录）" : ""}`,
+          disabled: !cli.available
+        }))
+      });
+    }
+    return groups;
+  }, [apiConnections, installedClis, showUnconfiguredOption]);
+
+  const modelOptions = useMemo<FlatSelectOption[]>(() => {
+    if (showUnconfiguredOption) {
+      return [{ value: "", label: "请先添加 API 接口" }];
+    }
+    const opts: FlatSelectOption[] = [];
+    if (currentTarget.kind === "external-cli") {
+      opts.push({ value: CLI_DEFAULT_MODEL_ID, label: defaultCliModelLabel });
+    } else if (normalizedModels.length === 0 && !hasUnknownModelOption) {
+      opts.push({ value: "", label: "请先添加模型" });
+    }
+    for (const m of normalizedModels) {
+      opts.push({ value: m.id, label: m.name || m.id });
+    }
+    if (hasUnknownModelOption) {
+      opts.push({ value: baseModelId, label: baseModelId });
+    }
+    opts.push({ value: CUSTOM_MODEL_SENTINEL, label: "手动输入模型…" });
+    return opts;
+  }, [
+    baseModelId,
+    currentTarget.kind,
+    defaultCliModelLabel,
+    hasUnknownModelOption,
+    normalizedModels,
+    showUnconfiguredOption
+  ]);
+
+  const effortOptions = useMemo<FlatSelectOption[]>(
+    () => [
+      { value: "default", label: compact ? "思考：默认" : "默认" },
+      ...supportedEfforts.map((lvl) => ({
+        value: lvl,
+        label: compact ? `思考：${REASONING_EFFORT_LABELS[lvl]}` : REASONING_EFFORT_LABELS[lvl]
+      }))
+    ],
+    [compact, supportedEfforts]
+  );
+
   return (
     <div className={`ns-target-controls ${compact ? "is-compact" : "is-full"}`}>
       <div className="ns-target-cell">
         {!compact && <span className="ns-target-sublabel">渠道</span>}
-        <select
-          aria-label={slot === "assistant" ? "助手渠道" : "扩写渠道"}
-          className={compact ? "ns-select-compact ns-target-pill-select" : "ns-input ns-target-select"}
+        <FlatSelect
+          compact={compact}
+          ariaLabel={slot === "assistant" ? "助手渠道" : "扩写渠道"}
+          className="ns-target-select"
           value={channelSelectValue}
+          groups={channelGroups}
           disabled={disabled}
-          onChange={(e) => handleChannelChange(e.target.value)}
-        >
-          {showUnconfiguredOption && (
-            <option value={UNCONFIGURED_CHANNEL_VALUE}>
-              {apiConnections.length === 0 ? "未配置 API 接口" : "未选择渠道"}
-            </option>
-          )}
-          {apiConnections.length > 0 && (
-            <optgroup label="API 接口">
-              {apiConnections.map((conn) => (
-                <option key={conn.id} value={`api:${conn.id}`}>
-                  {conn.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {installedClis.length > 0 && (
-            <optgroup label="本机工具">
-              {installedClis.map((cli) => (
-                <option key={cli.id} value={`cli:${cli.id}`} disabled={!cli.available}>
-                  {cli.name}
-                  {cli.probe.status === "auth_required" ? "（需登录）" : ""}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
+          onChange={handleChannelChange}
+        />
       </div>
 
       <div className="ns-target-cell">
@@ -344,38 +395,19 @@ export function ChannelTargetControls({
           </div>
         ) : (
           <div className="ns-target-model-row">
-            <select
-              aria-label={slot === "assistant" ? "助手模型" : "扩写模型"}
-              className={
-                compact ? "ns-select-compact ns-target-pill-select" : "ns-input ns-target-select"
-              }
+            <FlatSelect
+              compact={compact}
+              ariaLabel={slot === "assistant" ? "助手模型" : "扩写模型"}
+              className="ns-target-select"
               value={
                 currentTarget.kind === "external-cli"
                   ? baseModelId || CLI_DEFAULT_MODEL_ID
                   : baseModelId || ""
               }
+              options={modelOptions}
               disabled={disabled || showUnconfiguredOption}
-              onChange={(e) => handleModelChange(e.target.value)}
-            >
-              {showUnconfiguredOption && <option value="">请先添加 API 接口</option>}
-              {!showUnconfiguredOption && currentTarget.kind === "external-cli" && (
-                <option value={CLI_DEFAULT_MODEL_ID}>{defaultCliModelLabel}</option>
-              )}
-              {!showUnconfiguredOption &&
-                currentTarget.kind === "builtin-pi" &&
-                normalizedModels.length === 0 &&
-                !hasUnknownModelOption && <option value="">请先添加模型</option>}
-              {!showUnconfiguredOption &&
-                normalizedModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name || m.id}
-                  </option>
-                ))}
-              {!showUnconfiguredOption && hasUnknownModelOption && (
-                <option value={baseModelId}>{baseModelId}</option>
-              )}
-              {!showUnconfiguredOption && <option value={CUSTOM_MODEL_SENTINEL}>手动输入模型…</option>}
-            </select>
+              onChange={handleModelChange}
+            />
 
             {currentTarget.kind === "external-cli" && activeCli && (
               <button
@@ -386,11 +418,7 @@ export function ChannelTargetControls({
                 title="刷新可用模型列表"
                 aria-label="刷新可用模型列表"
               >
-                {isProbingActiveCli ? (
-                  <Loader2 size={12} className="ns-spin" />
-                ) : (
-                  <RefreshCw size={12} />
-                )}
+                <ArrowsClockwise size={12} className={isProbingActiveCli ? "ns-spin" : ""} />
               </button>
             )}
           </div>
@@ -400,29 +428,15 @@ export function ChannelTargetControls({
       {(!compact || supportedEfforts.length > 0) && (
         <div className="ns-target-cell ns-target-effort-cell">
           {!compact && <span className="ns-target-sublabel">思考强度</span>}
-          <select
-            aria-label={slot === "assistant" ? "助手思考强度" : "扩写思考强度"}
-            className={
-              compact
-                ? "ns-select-compact ns-target-pill-select ns-target-effort-select"
-                : "ns-input ns-target-select"
-            }
+          <FlatSelect
+            compact={compact}
+            ariaLabel={slot === "assistant" ? "助手思考强度" : "扩写思考强度"}
+            className="ns-target-select"
             disabled={disabled || supportedEfforts.length === 0}
             value={supportedEfforts.includes(effort) ? effort : "default"}
-            title={
-              supportedEfforts.length === 0
-                ? "当前模型不支持调节思考强度"
-                : "选择推理思考强度"
-            }
-            onChange={(e) => handleEffortChange(e.target.value as ReasoningEffortLevel)}
-          >
-            <option value="default">{compact ? "思考：默认" : "默认"}</option>
-            {supportedEfforts.map((lvl) => (
-              <option key={lvl} value={lvl}>
-                {compact ? `思考：${REASONING_EFFORT_LABELS[lvl]}` : REASONING_EFFORT_LABELS[lvl]}
-              </option>
-            ))}
-          </select>
+            options={effortOptions}
+            onChange={(val) => handleEffortChange(val as ReasoningEffortLevel)}
+          />
         </div>
       )}
     </div>

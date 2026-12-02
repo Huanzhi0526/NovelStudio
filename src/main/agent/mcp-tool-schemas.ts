@@ -1,3 +1,5 @@
+import { BOOK_CARD_COLORS } from "../../shared/card-types";
+
 export interface McpToolSpec {
   name: string;
   description: string;
@@ -109,7 +111,7 @@ export const BOOK_MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "board_write",
     description:
-      "全量写入本书底部图形化看板（.novel-studio/board.json），会自动校验结构并检查 linkedRelPath 是否存在。",
+      "全量写入本书故事线白板 v3（.novel-studio/board.json，含 pages[].frames / placements / edges），会自动校验结构并检查放置卡片引用。",
     readOnlyHint: false,
     inputSchema: {
       type: "object",
@@ -121,7 +123,7 @@ export const BOOK_MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "board_patch",
     description:
-      "按增量操作列表修改底部图形化故事看板 v2（支持画布页 upsertPage/deletePage/setActivePage、节点与嵌套分组 upsertNode/deleteNode、连线 upsertEdge/deleteEdge、暂存便签 upsertScratchCard/deleteScratchCard 与整页替换 replacePageContent）。",
+      "按增量操作列表修改故事线白板 v3（支持画布页 upsertPage/deletePage/setActivePage、卡片放置 upsertPlacement/deletePlacement、背景画框 upsertFrame/deleteFrame、连线 upsertEdge/deleteEdge 与整页替换 replacePageContent）。",
     readOnlyHint: false,
     inputSchema: {
       type: "object",
@@ -130,6 +132,95 @@ export const BOOK_MCP_TOOLS: readonly McpToolSpec[] = [
         summary: { type: "string" }
       },
       required: ["ops"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "card_list",
+    description:
+      "列出本书卡片盒（.novel-studio/cards.json）中的灵感便签与摘录卡片（支持按关键词、标签与颜色筛选）。",
+    readOnlyHint: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "可选：按标题/正文/标签模糊匹配关键词" },
+        tag: { type: "string", description: "可选：按标签精确过滤" },
+        color: {
+          type: "string",
+          enum: [...BOOK_CARD_COLORS],
+          description: "可选：按便签颜色过滤"
+        },
+        limit: { type: "integer", description: "可选：最多返回卡片数（1~200，默认 50）" }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "card_read",
+    description: "按卡片 id 读取本书卡片盒中的单张卡片完整内容与来源信息。",
+    readOnlyHint: true,
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "卡片 ID" } },
+      required: ["id"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "card_create",
+    description:
+      "在卡片盒（.novel-studio/cards.json）中新建一张独立便签卡片（纳入 Checkpoint 撤回链，绝不触碰 正文/）。",
+    readOnlyHint: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "卡片标题" },
+        content: { type: "string", description: "可选：卡片正文内容" },
+        color: {
+          type: "string",
+          enum: [...BOOK_CARD_COLORS],
+          description: "可选：便签底色（默认 yellow）"
+        },
+        tags: { type: "array", items: { type: "string" }, description: "可选：标签数组" },
+        pinnedTop: { type: "boolean", description: "可选：是否置顶悬浮" },
+        summary: { type: "string", description: "可选：本次修改摘要" }
+      },
+      required: ["title"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "card_update",
+    description:
+      "更新卡片盒（.novel-studio/cards.json）中已有卡片的标题、正文、颜色、标签或置顶状态（纳入 Checkpoint 撤回链）。",
+    readOnlyHint: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "目标卡片 ID" },
+        title: { type: "string", description: "可选：新标题" },
+        content: { type: "string", description: "可选：新正文" },
+        color: { type: "string", enum: [...BOOK_CARD_COLORS], description: "可选：新颜色" },
+        tags: { type: "array", items: { type: "string" }, description: "可选：新标签列表" },
+        pinnedTop: { type: "boolean", description: "可选：是否置顶悬浮" },
+        summary: { type: "string", description: "可选：本次修改摘要" }
+      },
+      required: ["id"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "card_delete",
+    description:
+      "从卡片盒（.novel-studio/cards.json）删除指定卡片（纳入 Checkpoint 撤回链）。",
+    readOnlyHint: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "待删除卡片 ID" },
+        summary: { type: "string", description: "可选：本次修改摘要" }
+      },
+      required: ["id"],
       additionalProperties: false
     }
   },
@@ -402,6 +493,19 @@ export function getToolDisplayMeta(
       return { label: "写入故事看板", targetPath: ".novel-studio/board.json" };
     case "board_patch":
       return { label: "更新故事看板", targetPath: ".novel-studio/board.json" };
+    case "card_list":
+      return { label: "浏览卡片盒", targetPath: ".novel-studio/cards.json" };
+    case "card_read":
+      return { label: "读取卡片详情", targetPath: ".novel-studio/cards.json" };
+    case "card_create":
+      return {
+        label: `新建卡片${typeof args.title === "string" && args.title ? `：${args.title.slice(0, 16)}` : ""}`,
+        targetPath: ".novel-studio/cards.json"
+      };
+    case "card_update":
+      return { label: "更新卡片内容", targetPath: ".novel-studio/cards.json" };
+    case "card_delete":
+      return { label: "删除卡片", targetPath: ".novel-studio/cards.json" };
     case "reference_search":
       return { label: `检索参考书架：${String(args.query ?? "").slice(0, 20)}` };
     case "reference_result":

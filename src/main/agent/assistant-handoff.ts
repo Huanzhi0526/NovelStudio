@@ -1,8 +1,9 @@
 import type { AssistantMessage } from "../../shared/types";
 
-export const HANDOFF_TRIGGER_MIN_CHAT_MESSAGES = 8;
+export const HANDOFF_TRIGGER_MIN_CHAT_MESSAGES = 1;
 export const HANDOFF_KEEP_RECENT_COUNT = 6;
 export const MAX_HANDOFF_CONTEXT_CHARS = 3_200;
+export const MAX_HANDOFF_SUMMARY_CHARS = 800;
 
 const WRITE_TOOL_NAME_RE = /(?:write|edit|patch|delete|remove|move|rename|append|restore)/i;
 
@@ -18,6 +19,7 @@ export interface BuildHandoffInput {
 export interface BuildHandoffResult {
   triggered: boolean;
   handoffXml: string;
+  summaryText: string;
   retainedMessages: AssistantMessage[];
   omittedCount: number;
   fromLabel: string;
@@ -41,7 +43,11 @@ function compactText(raw: string, maxLen: number): string {
   return `${clean.slice(0, Math.max(1, maxLen - 1))}…`;
 }
 
-function summarizeTouchedFiles(messages: readonly AssistantMessage[], maxChars: number): string {
+function summarizeTouchedFiles(
+  messages: readonly AssistantMessage[],
+  maxChars: number,
+  escapeXml = true
+): string {
   const readPaths: string[] = [];
   const readSet = new Set<string>();
   const modStats = new Map<
@@ -74,17 +80,18 @@ function summarizeTouchedFiles(messages: readonly AssistantMessage[], maxChars: 
     }
   }
 
+  const formatPath = (p: string) => (escapeXml ? escapeXmlText(p) : p);
   const lines: string[] = [];
   if (readPaths.length > 0) {
-    const escapedReads = readPaths.slice(0, 12).map((p) => escapeXmlText(p));
+    const formattedReads = readPaths.slice(0, 12).map(formatPath);
     const suffix = readPaths.length > 12 ? ` 等 ${readPaths.length} 项` : "";
-    lines.push(`- 已读：${escapedReads.join("、")}${suffix}`);
+    lines.push(`- 已读：${formattedReads.join("、")}${suffix}`);
   }
   if (modStats.size > 0) {
     const items: string[] = [];
     for (const [path, st] of modStats.entries()) {
       const undoneNote = st.activeCount === 0 && st.totalCount > 0 ? ", 已撤回" : "";
-      items.push(`${escapeXmlText(path)} (+${st.added}/-${st.removed}${undoneNote})`);
+      items.push(`${formatPath(path)} (+${st.added}/-${st.removed}${undoneNote})`);
       if (items.length >= 10) break;
     }
     const suffix = modStats.size > 10 ? ` 等 ${modStats.size} 项` : "";
@@ -98,7 +105,11 @@ function summarizeTouchedFiles(messages: readonly AssistantMessage[], maxChars: 
   return joined.length <= maxChars ? joined : `${joined.slice(0, Math.max(1, maxChars - 1))}…`;
 }
 
-function summarizeKbReferences(messages: readonly AssistantMessage[], maxChars: number): string {
+function summarizeKbReferences(
+  messages: readonly AssistantMessage[],
+  maxChars: number,
+  escapeXml = true
+): string {
   const byDocId = new Map<string, { title: string; mountName: string; relPath: string; isRead: boolean }>();
   for (const msg of messages) {
     if (!Array.isArray(msg.kbCitations)) continue;
@@ -121,10 +132,11 @@ function summarizeKbReferences(messages: readonly AssistantMessage[], maxChars: 
     return "暂无知识库引用";
   }
 
+  const fmt = (raw: string) => (escapeXml ? escapeXmlText(raw) : raw);
   const parts: string[] = [];
   for (const item of byDocId.values()) {
-    const entry = `${escapeXmlText(item.mountName)}/${escapeXmlText(item.title)}${
-      item.relPath ? ` (${escapeXmlText(item.relPath)})` : ""
+    const entry = `${fmt(item.mountName)}/${fmt(item.title)}${
+      item.relPath ? ` (${fmt(item.relPath)})` : ""
     }`;
     parts.push(entry);
     if (parts.length >= 8) break;
@@ -134,16 +146,16 @@ function summarizeKbReferences(messages: readonly AssistantMessage[], maxChars: 
 }
 
 function buildPriorTurnsDigest(
-  omittedMessages: readonly AssistantMessage[],
+  sourceMessages: readonly AssistantMessage[],
   budgetChars: number
 ): string {
-  if (omittedMessages.length === 0 || budgetChars <= 20) return "";
+  if (sourceMessages.length === 0 || budgetChars <= 20) return "";
   const lines: string[] = [];
   let used = 0;
   let turnIndex = 0;
 
-  for (let i = 0; i < omittedMessages.length; i++) {
-    const m = omittedMessages[i];
+  for (let i = 0; i < sourceMessages.length; i++) {
+    const m = sourceMessages[i];
     if (m.role === "user") turnIndex += 1;
     const roleLabel = m.role === "user" ? `第${Math.max(1, turnIndex)}轮·作者` : "助手";
     const snippet = escapeXmlText(compactText(m.text, 140));
@@ -151,8 +163,8 @@ function buildPriorTurnsDigest(
     const line = `- ${roleLabel}：${snippet}`;
     const addLen = line.length + (lines.length > 0 ? 1 : 0);
     if (used + addLen > budgetChars) {
-      const remaining = omittedMessages.length - i;
-      const tailNote = `- （另有 ${remaining} 条早期消息已省略）`;
+      const remaining = sourceMessages.length - i;
+      const tailNote = `- （另有 ${remaining} 条消息已省略）`;
       if (used + tailNote.length + 1 <= budgetChars) {
         lines.push(tailNote);
       }
@@ -162,11 +174,51 @@ function buildPriorTurnsDigest(
     used += addLen;
   }
 
-  if (lines.length === 0 && omittedMessages.length > 0) {
-    const fallback = `- 早期共 ${omittedMessages.length} 条消息已摘要交接`;
+  if (lines.length === 0 && sourceMessages.length > 0) {
+    const fallback = `- 共 ${sourceMessages.length} 条历史消息已摘要交接`;
     return fallback.slice(0, budgetChars);
   }
   return lines.join("\n");
+}
+
+function buildPlainHandoffSummary(params: {
+  plainGoal: string;
+  chatMessages: readonly AssistantMessage[];
+  omittedCount: number;
+  allMessages: readonly AssistantMessage[];
+}): string {
+  const bullets: string[] = [];
+  bullets.push(`• 对话目标：${compactText(params.plainGoal, 160)}`);
+
+  const recentSnippetSource = params.chatMessages.slice(-2);
+  const recentSnippets = recentSnippetSource
+    .map((m) => `${m.role === "user" ? "作者" : "助手"}：${compactText(m.text, 80)}`)
+    .filter(Boolean);
+  const turnHeader =
+    params.omittedCount > 0
+      ? `共 ${params.chatMessages.length} 条对话（保留近期 ${params.chatMessages.length - params.omittedCount} 条，归档摘要 ${params.omittedCount} 条）`
+      : `共 ${params.chatMessages.length} 条对话（已完整衔接）`;
+  bullets.push(
+    recentSnippets.length > 0
+      ? `• 近期脉络（${turnHeader}）：${recentSnippets.join(" / ")}`
+      : `• 近期脉络：${turnHeader}`
+  );
+
+  const touchedPlain = summarizeTouchedFiles(params.allMessages, 220, false)
+    .replace(/^- /gm, "")
+    .replace(/\n+/g, "；");
+  bullets.push(`• 涉及文件：${touchedPlain}`);
+
+  const kbPlain = summarizeKbReferences(params.allMessages, 180, false);
+  if (kbPlain !== "暂无知识库引用") {
+    bullets.push(`• 知识库引用：${kbPlain}`);
+  }
+
+  const joined = bullets.join("\n");
+  if (joined.length <= MAX_HANDOFF_SUMMARY_CHARS) {
+    return joined;
+  }
+  return `${joined.slice(0, MAX_HANDOFF_SUMMARY_CHARS - 1)}…`;
 }
 
 function assembleHandoffXml(params: {
@@ -188,8 +240,8 @@ function assembleHandoffXml(params: {
 }
 
 /**
- * Deterministically assembles a zero-latency `<handoff_context>` block when switching
- * channels or models mid-thread once valid chat history exceeds 8 messages.
+ * Deterministically assembles a zero-latency `<handoff_context>` block and human-readable
+ * summary when switching channels or models mid-thread once >= 1 valid chat message exists.
  */
 export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResult {
   const fromLabel = compactText(
@@ -208,11 +260,12 @@ export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResul
   if (
     !input.previousTargetSignature ||
     input.previousTargetSignature === input.nextTargetSignature ||
-    chatMessages.length <= HANDOFF_TRIGGER_MIN_CHAT_MESSAGES
+    chatMessages.length < HANDOFF_TRIGGER_MIN_CHAT_MESSAGES
   ) {
     return {
       triggered: false,
       handoffXml: "",
+      summaryText: "",
       retainedMessages: [...input.messages],
       omittedCount: 0,
       fromLabel,
@@ -220,22 +273,29 @@ export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResul
     };
   }
 
-  const splitIndex = chatMessages.length - HANDOFF_KEEP_RECENT_COUNT;
+  const splitIndex = Math.max(0, chatMessages.length - HANDOFF_KEEP_RECENT_COUNT);
   const omittedMessages = chatMessages.slice(0, splitIndex);
   const retainedMessages = chatMessages.slice(splitIndex);
 
   const firstUser = chatMessages.find((m) => m.role === "user");
-  const goalParts: string[] = [];
+  const plainGoalParts: string[] = [];
+  const xmlGoalParts: string[] = [];
   if (firstUser?.text?.trim()) {
-    goalParts.push(escapeXmlText(compactText(firstUser.text, 240)));
+    const compacted = compactText(firstUser.text, 240);
+    plainGoalParts.push(compacted);
+    xmlGoalParts.push(escapeXmlText(compacted));
   }
   if (input.compactedSummary?.trim()) {
-    goalParts.push(`早期压缩脉络：${escapeXmlText(compactText(input.compactedSummary, 260))}`);
+    const compacted = compactText(input.compactedSummary, 260);
+    plainGoalParts.push(`早期压缩脉络：${compacted}`);
+    xmlGoalParts.push(`早期压缩脉络：${escapeXmlText(compacted)}`);
   }
-  const goalText = goalParts.join(" | ") || "延续当前会话创作讨论";
+  const plainGoal = plainGoalParts.join(" | ") || "延续当前会话创作讨论";
+  const goalText = xmlGoalParts.join(" | ") || "延续当前会话创作讨论";
 
-  const touchedFilesText = summarizeTouchedFiles(input.messages, 650);
-  const kbRefsText = summarizeKbReferences(input.messages, 450);
+  const touchedFilesText = summarizeTouchedFiles(input.messages, 650, true);
+  const kbRefsText = summarizeKbReferences(input.messages, 450, true);
+  const digestSource = omittedMessages.length > 0 ? omittedMessages : chatMessages;
 
   const emptyEnvelope = assembleHandoffXml({
     fromLabel,
@@ -246,7 +306,7 @@ export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResul
     kbRefsText
   });
   const digestBudget = Math.max(0, MAX_HANDOFF_CONTEXT_CHARS - emptyEnvelope.length);
-  let digestText = buildPriorTurnsDigest(omittedMessages, digestBudget);
+  let digestText = buildPriorTurnsDigest(digestSource, digestBudget);
   let xml = assembleHandoffXml({
     fromLabel,
     toLabel,
@@ -279,10 +339,9 @@ export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResul
       kbRefsText: "暂无"
     });
     const availGoal = Math.max(0, MAX_HANDOFF_CONTEXT_CHARS - fixedShell.length);
-    const trimmedGoal = escapeXmlText(compactText(firstUser?.text || "延续当前会话", Math.max(12, Math.floor(availGoal / 6)))).slice(
-      0,
-      availGoal
-    );
+    const trimmedGoal = escapeXmlText(
+      compactText(firstUser?.text || "延续当前会话", Math.max(12, Math.floor(availGoal / 6)))
+    ).slice(0, availGoal);
     xml = assembleHandoffXml({
       fromLabel,
       toLabel,
@@ -293,9 +352,17 @@ export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResul
     });
   }
 
+  const summaryText = buildPlainHandoffSummary({
+    plainGoal,
+    chatMessages,
+    omittedCount: omittedMessages.length,
+    allMessages: input.messages
+  });
+
   return {
     triggered: true,
     handoffXml: xml,
+    summaryText,
     retainedMessages,
     omittedCount: omittedMessages.length,
     fromLabel,

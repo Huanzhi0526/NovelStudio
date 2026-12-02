@@ -1,19 +1,23 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
+  ArrowsLeftRight,
+  Books,
   Eye,
-  EyeOff,
+  EyeSlash,
   FileText,
-  Library,
   Paperclip,
-  Send,
-  Slash,
-  Square,
-  Trash2,
+  PaperPlaneRight,
+  Stop,
+  Trash,
   X
-} from "lucide-react";
+} from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
 import { stripDocExtension } from "../../shared/doc-templates";
-import type { AssistantActiveDocument, AssistantRuntimeState } from "../../shared/types";
+import {
+  CLI_DEFAULT_MODEL_ID,
+  type AssistantActiveDocument,
+  type AssistantRuntimeState
+} from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
@@ -62,6 +66,8 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const openFiles = useWorkspaceStore((s) => s.openFiles);
   const appSettings = useSettingsStore((s) => s.appSettings);
+  const apiConnections = useSettingsStore((s) => s.apiConnections);
+  const clis = useSettingsStore((s) => s.clis);
   const setKbPriorityEnabled = useSettingsStore((s) => s.setKbPriorityEnabled);
   const kbPriorityEnabled = appSettings?.kbPriorityEnabled !== false;
   const activeKbCount = runtime?.activeKbCount ?? 0;
@@ -71,12 +77,68 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const [popupKind, setPopupKind] = useState<"slash" | "mention" | null>(null);
   const [popupQuery, setPopupQuery] = useState("");
   const [popupIdx, setPopupIdx] = useState(0);
+  const [dismissedHandoffKey, setDismissedHandoffKey] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const activeDocBuffer = activeRelPath ? openFiles[activeRelPath] : undefined;
   const hasUsableActiveDoc = Boolean(
     activeRelPath && activeDocBuffer && !activeDocBuffer.loading && !activeDocBuffer.error
   );
+
+  const currentTargetInfo = useMemo(() => {
+    const raw = appSettings?.assistantTarget;
+    if (raw?.kind === "external-cli") {
+      const cliId = raw.cliInstanceId?.trim() || "agy";
+      const cli = clis.find((c) => c.id === cliId);
+      const modelId = raw.modelId?.trim() || CLI_DEFAULT_MODEL_ID;
+      const modelLabel =
+        modelId === CLI_DEFAULT_MODEL_ID
+          ? cli?.probe.defaultModelId
+            ? `默认 (${cli.probe.defaultModelId})`
+            : "CLI 默认模型"
+          : modelId;
+      return {
+        signature: `external-cli:${cliId}:${modelId}`,
+        channelLabel: cli?.name ?? cliId,
+        modelLabel,
+        hasModel: true
+      };
+    }
+
+    const fallbackConn = apiConnections[0];
+    const connId =
+      raw?.connectionId?.trim() ||
+      raw?.providerId ||
+      fallbackConn?.id ||
+      appSettings?.activeProviderId ||
+      "builtin";
+    const conn = apiConnections.find((c) => c.id === connId);
+    const modelId = raw?.modelId?.trim() || conn?.defaultModel || conn?.enabledModels[0] || "";
+    return {
+      signature: `builtin-pi:${connId}:${modelId}`,
+      channelLabel: conn?.name ?? connId,
+      modelLabel: modelId || "未选择模型",
+      hasModel: Boolean(modelId)
+    };
+  }, [apiConnections, appSettings, clis]);
+
+  const hasPriorChat = useMemo(
+    () =>
+      (runtime?.activeThread.messages ?? []).some(
+        (m) => m.kind === "chat" && (m.role === "user" || m.role === "assistant")
+      ),
+    [runtime?.activeThread.messages]
+  );
+
+  const threadLastSignature = runtime?.activeThread.lastTargetSignature;
+  const handoffKey = `${runtime?.activeThreadId ?? ""}:${currentTargetInfo.signature}`;
+  const isHandoffPending = Boolean(
+    hasPriorChat &&
+      threadLastSignature &&
+      currentTargetInfo.hasModel &&
+      threadLastSignature !== currentTargetInfo.signature
+  );
+  const showHandoffBanner = isHandoffPending && dismissedHandoffKey !== handoffKey;
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -226,6 +288,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       setMentions([]);
       clearAttachments();
       setPopupKind(null);
+      setDismissedHandoffKey(null);
     }
   };
 
@@ -265,12 +328,30 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
 
   return (
     <div className="ns-asst-composer">
+      {showHandoffBanner && (
+        <div className="ns-asst-handoff-notice" role="status">
+          <ArrowsLeftRight size={13} className="ns-asst-handoff-notice-icon" />
+          <span className="ns-asst-handoff-notice-text">
+            已切换至 {currentTargetInfo.channelLabel} ({currentTargetInfo.modelLabel}) · 发送消息将自动交接前序上下文
+          </span>
+          <button
+            type="button"
+            className="ns-icon-btn ns-asst-handoff-notice-close"
+            onClick={() => setDismissedHandoffKey(handoffKey)}
+            title="收起交接提示"
+            aria-label="收起交接提示"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
+
       {attachments.length > 0 && (
         <>
           <div className="ns-asst-att-bar">
             <div className="ns-asst-att-bar-head">
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <Paperclip size={11} />
+                <Paperclip size={12} />
                 <span>已附选区 ({attachments.length})</span>
               </span>
               <button
@@ -280,7 +361,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
                 onClick={clearAttachments}
                 title="清空选区胶囊"
               >
-                <Trash2 size={11} />
+                <Trash size={12} />
               </button>
             </div>
             <div className="ns-att-capsule-list">
@@ -338,7 +419,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
               : "已暂停知识库优先预检索（点击开启）"
           }
         >
-          <Library size={11} />
+          <Books size={12} />
           <span>
             {kbPriorityEnabled
               ? `知识库优先 · ${activeKbCount}库`
@@ -358,7 +439,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
                 : "已暂停附带当前文档内容（点击开启）"
             }
           >
-            {includeActiveDoc ? <Eye size={11} /> : <EyeOff size={11} />}
+            {includeActiveDoc ? <Eye size={12} /> : <EyeSlash size={12} />}
             <span className="ns-ellipsis">
               当前打开：{stripDocExtension(activeRelPath)}
               {activeDocBuffer?.dirty ? " · 未保存" : ""}
@@ -378,7 +459,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
                 onMouseEnter={() => setPopupIdx(idx)}
                 onClick={() => applySlashCommand(item)}
               >
-                <Slash size={12} />
+                <span className="ns-asst-slash-glyph">/</span>
                 <span className="ns-asst-popup-key">{item.cmd}</span>
                 <span className="ns-asst-popup-desc">{item.desc}</span>
               </button>
@@ -396,7 +477,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
                 onMouseEnter={() => setPopupIdx(idx)}
                 onClick={() => applyMention(file.relPath)}
               >
-                <FileText size={12} />
+                <FileText size={13} />
                 <span className="ns-asst-popup-key">{file.title}</span>
                 <span className="ns-asst-popup-desc">{file.relPath}</span>
               </button>
@@ -432,7 +513,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
                 className="ns-btn ns-btn-compact ns-btn-danger"
                 onClick={() => void onStop()}
               >
-                <Square size={11} />
+                <Stop size={12} weight="fill" />
                 <span>停止</span>
               </button>
             ) : (
@@ -442,7 +523,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
                 disabled={!draftPrompt.trim()}
                 onClick={() => void handleSubmit()}
               >
-                <Send size={12} />
+                <PaperPlaneRight size={13} weight="fill" />
                 <span>发送</span>
               </button>
             )}

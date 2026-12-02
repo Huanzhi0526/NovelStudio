@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowsClockwise,
+  Books,
+  CaretDown,
+  CaretRight,
   FolderOpen,
   FolderPlus,
-  Library,
-  RefreshCw,
   ShieldCheck,
-  Trash2
-} from "lucide-react";
+  Trash
+} from "@phosphor-icons/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   KbMountStatus,
   KbOverview,
   KbSyncProgressEvent
 } from "../../shared/types";
+import { FlatSelect, PathToken, SwitchToggle } from "../components/ui";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { KbConnectorSection } from "./KbConnectorSection";
 import { LegacyReferenceSection } from "./LegacyReferenceSection";
@@ -22,6 +25,7 @@ export function ReferenceShelfTab() {
   const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
   const bookKey = activeBook?.bookRoot ?? null;
 
+  const [legacyExpanded, setLegacyExpanded] = useState(false);
   const [overview, setOverview] = useState<KbOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
@@ -159,167 +163,194 @@ export function ReferenceShelfTab() {
     <div className="ns-settings-pane">
       <KbConnectorSection bookKey={bookKey} activeBookTitle={activeBook?.title ?? null} />
 
-      <div className="ns-settings-toolbar">
-        <div>
-          <h4>轻量内置参考书架（本地文档夹速查）</h4>
-          <p>
-            挂载本地拆书笔记与参考书文件夹（支持文本、电子书、Word 与白板），仅建立本地词法速查索引，绝不改动原文件。
-          </p>
-        </div>
-        <div style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact"
-            disabled={syncingAll || mounts.length === 0}
-            onClick={() => void handleSyncAll()}
-          >
-            <RefreshCw size={12} className={syncingAll ? "ns-spin" : ""} />
-            <span>{syncingAll ? "同步中…" : "立即同步"}</span>
-          </button>
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact ns-btn-primary"
-            onClick={() => void handleAddMount()}
-          >
-            <FolderPlus size={12} />
-            <span>挂载本地文件夹</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="ns-kb-safety-note">
-        <ShieldCheck size={13} />
-        <span>
-          短篇技巧与卡片自动整篇可读，长篇参考书自动分段检索。
-          {overview && ` 当前共 ${overview.totalDocs} 份（技巧/卡片 ${overview.totalNotes} · 长篇 ${overview.totalLongWorks}）。`}
-        </span>
-      </div>
-
-      {statusMsg && <div className="ns-ref-banner is-success">{statusMsg}</div>}
-      {errorMsg && <div className="ns-ref-banner is-error">{errorMsg}</div>}
-
-      <div className="ns-ref-section">
-        <div className="ns-ref-section-head">
-          <span>
-            <Library size={13} /> 已挂载轻量书架目录（{mounts.length}）
+      <div className="ns-kb-disclosure">
+        <button
+          type="button"
+          className="ns-kb-disclosure-trigger"
+          aria-expanded={legacyExpanded}
+          onClick={() => setLegacyExpanded((prev) => !prev)}
+        >
+          <span className="ns-kb-disclosure-title">
+            {legacyExpanded ? <CaretDown size={13} /> : <CaretRight size={13} />}
+            <Books size={15} />
+            <span>轻量内置参考书架</span>
           </span>
-          {loading && <span className="ns-muted-text">刷新中…</span>}
-        </div>
+          <span className="ns-badge">
+            {mounts.length} 个目录
+            {overview && overview.totalDocs > 0 ? ` · ${overview.totalDocs} 份` : ""}
+          </span>
+        </button>
 
-        {mounts.length === 0 ? (
-          <div className="ns-settings-empty-card">
-            <FolderOpen size={20} style={{ color: "var(--text-muted)" }} />
-            <div>尚未挂载任何本地知识库文件夹</div>
-            <p>点击右上角「挂载本地文件夹」，即可将现有拆书技巧、设定卡片或参考原著接入创作助手与左侧「知识库」面板。</p>
-          </div>
-        ) : (
-          <div className="ns-kb-mount-list">
-            {mounts.map((mount) => {
-              const prog = progressByMount[mount.id];
-              const isSyncing =
-                mount.syncing || (prog && prog.phase !== "done" && prog.phase !== "error");
-              const pct =
-                prog && prog.totalFiles > 0
-                  ? Math.min(100, Math.round((prog.processedFiles / prog.totalFiles) * 100))
-                  : 0;
-              const bookMode = resolveBookOverrideValue(mount);
+        {legacyExpanded && (
+          <div className="ns-kb-disclosure-body">
+            <div className="ns-settings-toolbar">
+              <div>
+                <h4>本地文档夹速查索引</h4>
+                <p>仅建立只读本地词法速查索引，绝不改动原文件。</p>
+              </div>
+              <div className="ns-kb-toolbar-btns">
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact"
+                  disabled={syncingAll || mounts.length === 0}
+                  onClick={() => void handleSyncAll()}
+                >
+                  <ArrowsClockwise size={13} className={syncingAll ? "ns-spin" : ""} />
+                  <span>{syncingAll ? "同步中…" : "立即同步"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact ns-btn-primary"
+                  onClick={() => void handleAddMount()}
+                >
+                  <FolderPlus size={13} />
+                  <span>挂载本地文件夹</span>
+                </button>
+              </div>
+            </div>
 
-              return (
-                <div key={mount.id} className="ns-kb-mount-card">
-                  <div className="ns-kb-mount-top">
-                    <div className="ns-kb-mount-info">
-                      <div className="ns-ref-work-title">
-                        <span>{mount.name}</span>
-                        <span className={`ns-badge ${mount.effectiveEnabled ? "is-success" : "is-muted"}`}>
-                          {mount.effectiveEnabled ? "当前作品生效" : "当前作品未启用"}
-                        </span>
-                        <span className="ns-badge">
-                          {mount.noteCount} 技巧/卡片 · {mount.longWorkCount} 长篇
-                        </span>
+            <div className="ns-kb-safety-note">
+              <ShieldCheck size={14} />
+              <span>
+                短篇技巧与卡片自动整篇可读，长篇参考书自动分段检索。
+                {overview && ` 当前共 ${overview.totalDocs} 份（技巧/卡片 ${overview.totalNotes} · 长篇 ${overview.totalLongWorks}）。`}
+              </span>
+            </div>
+
+            {statusMsg && <div className="ns-ref-banner is-success">{statusMsg}</div>}
+            {errorMsg && <div className="ns-ref-banner is-error">{errorMsg}</div>}
+
+            <div className="ns-kb-section-header">
+              <span className="ns-kb-section-header-title">
+                <Books size={14} />
+                <span>已挂载书架目录（{mounts.length}）</span>
+              </span>
+              {loading && <span className="ns-muted-text">刷新中…</span>}
+            </div>
+
+            {mounts.length === 0 ? (
+              <div className="ns-ui-empty-plain">
+                <FolderOpen size={20} className="ns-kb-empty-icon" />
+                <div className="ns-ui-empty-plain-title">尚未挂载本地书架文件夹</div>
+                <p className="ns-ui-empty-plain-desc">
+                  点击右上角「挂载本地文件夹」，将拆书技巧、设定卡片或参考原著接入工作台。
+                </p>
+              </div>
+            ) : (
+              <div className="ns-kb-mount-list">
+                {mounts.map((mount) => {
+                  const prog = progressByMount[mount.id];
+                  const isSyncing =
+                    mount.syncing || (prog && prog.phase !== "done" && prog.phase !== "error");
+                  const pct =
+                    prog && prog.totalFiles > 0
+                      ? Math.min(100, Math.round((prog.processedFiles / prog.totalFiles) * 100))
+                      : 0;
+                  const bookMode = resolveBookOverrideValue(mount);
+                  const scopeOptions = [
+                    { value: "inherit", label: `跟随全局（${mount.enabledByDefault ? "启用" : "停用"}）` },
+                    { value: "enable", label: "仅本书强制启用" },
+                    { value: "disable", label: "仅本书停用" }
+                  ];
+
+                  return (
+                    <div key={mount.id} className="ns-kb-mount-card">
+                      <div className="ns-kb-mount-top">
+                        <div className="ns-kb-mount-info">
+                          <div className="ns-ref-work-title">
+                            <span>{mount.name}</span>
+                            <span className={`ns-badge ${mount.effectiveEnabled ? "is-success" : "is-muted"}`}>
+                              {mount.effectiveEnabled ? "当前作品生效" : "当前作品未启用"}
+                            </span>
+                            <span className="ns-badge">
+                              {mount.noteCount} 技巧/卡片 · {mount.longWorkCount} 长篇
+                            </span>
+                          </div>
+                          <div>
+                            <PathToken mono title={mount.rootPath}>
+                              {mount.rootPath}
+                            </PathToken>
+                          </div>
+                          <div className="ns-ref-work-sub">
+                            {mount.lastSyncedAt
+                              ? `上次同步：${new Date(mount.lastSyncedAt).toLocaleString("zh-CN")}`
+                              : "尚未完成同步"}
+                            {mount.lastError ? ` · 错误：${mount.lastError}` : ""}
+                          </div>
+                        </div>
+
+                        <div className="ns-kb-mount-actions">
+                          <button
+                            type="button"
+                            className="ns-btn ns-btn-compact"
+                            disabled={Boolean(isSyncing)}
+                            onClick={() => void handleSyncMount(mount.id)}
+                            title="增量同步此文件夹"
+                          >
+                            <ArrowsClockwise size={13} className={isSyncing ? "ns-spin" : ""} />
+                            <span>{isSyncing ? "同步中" : "立即同步"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="ns-icon-btn"
+                            title="移除此知识库挂载"
+                            onClick={() => void handleRemoveMount(mount)}
+                          >
+                            <Trash size={14} />
+                          </button>
+                        </div>
                       </div>
-                      <code className="ns-ref-path">{mount.rootPath}</code>
-                      <div className="ns-ref-work-sub">
-                        {mount.lastSyncedAt
-                          ? `上次同步：${new Date(mount.lastSyncedAt).toLocaleString("zh-CN")}`
-                          : "尚未完成同步"}
-                        {mount.lastError ? ` · 错误：${mount.lastError}` : ""}
+
+                      {isSyncing && prog && (
+                        <div className="ns-kb-progress-wrap">
+                          <div className="ns-kb-progress-bar">
+                            <div className="ns-kb-progress-fill" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="ns-muted-text ns-ellipsis">
+                            {prog.currentFile
+                              ? `正在索引 (${prog.processedFiles}/${prog.totalFiles})：${prog.currentFile}`
+                              : prog.message ?? "正在同步…"}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="ns-kb-mount-scopes">
+                        <SwitchToggle
+                          size="sm"
+                          checked={mount.enabledByDefault}
+                          onChange={(checked) => void handleToggleDefault(mount, checked)}
+                          label="全局默认启用"
+                        />
+
+                        {activeBook && (
+                          <div className="ns-kb-book-scope">
+                            <span className="ns-muted-text">《{activeBook.title}》：</span>
+                            <FlatSelect
+                              compact
+                              className="ns-kb-scope-select"
+                              ariaLabel={`${mount.name} 本书启用策略`}
+                              value={bookMode}
+                              options={scopeOptions}
+                              onChange={(val) =>
+                                void handleBookScopeChange(
+                                  mount,
+                                  val as "inherit" | "enable" | "disable"
+                                )
+                              }
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
+                  );
+                })}
+              </div>
+            )}
 
-                    <div className="ns-kb-mount-actions">
-                      <button
-                        type="button"
-                        className="ns-btn ns-btn-compact"
-                        disabled={Boolean(isSyncing)}
-                        onClick={() => void handleSyncMount(mount.id)}
-                        title="增量同步此文件夹"
-                      >
-                        <RefreshCw size={12} className={isSyncing ? "ns-spin" : ""} />
-                        <span>{isSyncing ? "同步中" : "立即同步"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="ns-icon-btn"
-                        title="移除此知识库挂载"
-                        onClick={() => void handleRemoveMount(mount)}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {isSyncing && prog && (
-                    <div className="ns-kb-progress-wrap">
-                      <div className="ns-kb-progress-bar">
-                        <div className="ns-kb-progress-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="ns-muted-text ns-ellipsis">
-                        {prog.currentFile
-                          ? `正在索引 (${prog.processedFiles}/${prog.totalFiles})：${prog.currentFile}`
-                          : prog.message ?? "正在同步…"}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="ns-kb-mount-scopes">
-                    <label className="ns-checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={mount.enabledByDefault}
-                        onChange={(e) => void handleToggleDefault(mount, e.target.checked)}
-                      />
-                      <span>全局默认启用</span>
-                    </label>
-
-                    {activeBook && (
-                      <div className="ns-kb-book-scope">
-                        <span className="ns-muted-text">《{activeBook.title}》独立开关：</span>
-                        <select
-                          aria-label={`${mount.name} 本书启用策略`}
-                          className="ns-select-compact"
-                          value={bookMode}
-                          onChange={(e) =>
-                            void handleBookScopeChange(
-                              mount,
-                              e.target.value as "inherit" | "enable" | "disable"
-                            )
-                          }
-                        >
-                          <option value="inherit">跟随全局（{mount.enabledByDefault ? "启用" : "停用"}）</option>
-                          <option value="enable">仅本书强制启用</option>
-                          <option value="disable">仅本书停用</option>
-                        </select>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            <LegacyReferenceSection />
           </div>
         )}
       </div>
-
-      <LegacyReferenceSection />
     </div>
   );
 }

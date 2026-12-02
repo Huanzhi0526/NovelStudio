@@ -11,19 +11,30 @@ import type {
 import {
   applyEditorComfortCssVars,
   applyEditorFontCssVar,
+  applyEditorTypographyCssVars,
   applyEditorWidthCssVars,
+  clampEditorFontSize,
+  clampEditorLineHeight,
+  clampEditorLineWidthPx,
+  COMFORT_TO_METRICS,
+  DEFAULT_EDITOR_FONT_SIZE,
+  DEFAULT_EDITOR_LINE_HEIGHT,
+  DEFAULT_EDITOR_LINE_WIDTH_PX,
   DEFAULT_SELECTION_QUICK_ACTIONS,
   EDITOR_COMFORT_PRESETS,
   EDITOR_FONT_PRESETS,
   EDITOR_WIDTH_PRESETS,
+  WIDTH_PRESET_TO_PX,
   type EditorComfortPreset,
   type EditorFontPreset,
+  type EditorGridLinesMode,
   type EditorWidthPreset
 } from "./editor-comfort-presets";
 
 export {
   applyEditorComfortCssVars,
   applyEditorFontCssVar,
+  applyEditorTypographyCssVars,
   applyEditorWidthCssVars,
   DEFAULT_SELECTION_QUICK_ACTIONS,
   EDITOR_COMFORT_PRESETS,
@@ -31,6 +42,7 @@ export {
   EDITOR_WIDTH_PRESETS,
   type EditorComfortPreset,
   type EditorFontPreset,
+  type EditorGridLinesMode,
   type EditorWidthPreset
 };
 
@@ -42,6 +54,12 @@ interface PersistedGlobalPrefs {
   editorWidthPreset: EditorWidthPreset;
   editorFontPreset: EditorFontPreset;
   customEditorFont: string;
+  editorFontSize: number;
+  editorLineHeight: number;
+  editorLineWidthPx: number;
+  editorBoldText: boolean;
+  editorParagraphGap: boolean;
+  editorGridLines: EditorGridLinesMode;
   expansionSyntax: ExpansionTriggerSyntax;
   expansionPrefix: string;
   expansionQuickMode: boolean;
@@ -55,8 +73,14 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
     livePreview: true,
     editorComfort: "standard",
     editorWidthPreset: "wide",
-    editorFontPreset: "noto-serif",
+    editorFontPreset: "sans",
     customEditorFont: "",
+    editorFontSize: DEFAULT_EDITOR_FONT_SIZE,
+    editorLineHeight: DEFAULT_EDITOR_LINE_HEIGHT,
+    editorLineWidthPx: DEFAULT_EDITOR_LINE_WIDTH_PX,
+    editorBoldText: false,
+    editorParagraphGap: true,
+    editorGridLines: "none",
     expansionSyntax: "double",
     expansionPrefix: "AI",
     expansionQuickMode: true,
@@ -69,20 +93,25 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedGlobalPrefs>;
+    const editorComfort: EditorComfortPreset =
+      parsed.editorComfort === "compact" ||
+      parsed.editorComfort === "standard" ||
+      parsed.editorComfort === "relaxed"
+        ? parsed.editorComfort
+        : fallback.editorComfort;
+    const editorWidthPreset: EditorWidthPreset =
+      parsed.editorWidthPreset === "standard" ||
+      parsed.editorWidthPreset === "wide" ||
+      parsed.editorWidthPreset === "full"
+        ? parsed.editorWidthPreset
+        : fallback.editorWidthPreset;
+    const comfortDefaults = COMFORT_TO_METRICS[editorComfort];
+    const widthDefaultPx = WIDTH_PRESET_TO_PX[editorWidthPreset];
+
     return {
       livePreview: typeof parsed.livePreview === "boolean" ? parsed.livePreview : fallback.livePreview,
-      editorComfort:
-        parsed.editorComfort === "compact" ||
-        parsed.editorComfort === "standard" ||
-        parsed.editorComfort === "relaxed"
-          ? parsed.editorComfort
-          : fallback.editorComfort,
-      editorWidthPreset:
-        parsed.editorWidthPreset === "standard" ||
-        parsed.editorWidthPreset === "wide" ||
-        parsed.editorWidthPreset === "full"
-          ? parsed.editorWidthPreset
-          : fallback.editorWidthPreset,
+      editorComfort,
+      editorWidthPreset,
       editorFontPreset:
         parsed.editorFontPreset === "noto-serif" ||
         parsed.editorFontPreset === "lxgw-wenkai" ||
@@ -94,6 +123,30 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
         typeof parsed.customEditorFont === "string"
           ? parsed.customEditorFont
           : fallback.customEditorFont,
+      editorFontSize:
+        typeof parsed.editorFontSize === "number"
+          ? clampEditorFontSize(parsed.editorFontSize)
+          : comfortDefaults.fontSize,
+      editorLineHeight:
+        typeof parsed.editorLineHeight === "number"
+          ? clampEditorLineHeight(parsed.editorLineHeight)
+          : comfortDefaults.lineHeight,
+      editorLineWidthPx:
+        typeof parsed.editorLineWidthPx === "number"
+          ? clampEditorLineWidthPx(parsed.editorLineWidthPx)
+          : widthDefaultPx,
+      editorBoldText:
+        typeof parsed.editorBoldText === "boolean" ? parsed.editorBoldText : fallback.editorBoldText,
+      editorParagraphGap:
+        typeof parsed.editorParagraphGap === "boolean"
+          ? parsed.editorParagraphGap
+          : fallback.editorParagraphGap,
+      editorGridLines:
+        parsed.editorGridLines === "solid" ||
+        parsed.editorGridLines === "dashed" ||
+        parsed.editorGridLines === "none"
+          ? parsed.editorGridLines
+          : fallback.editorGridLines,
       expansionSyntax:
         parsed.expansionSyntax === "paren" ||
         parsed.expansionSyntax === "double" ||
@@ -171,6 +224,12 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
   setEditorWidthPreset(preset: EditorWidthPreset): void;
   setEditorFontPreset(preset: EditorFontPreset): void;
   setCustomEditorFont(font: string): void;
+  setEditorFontSize(size: number): void;
+  setEditorLineHeight(lineHeight: number): void;
+  setEditorLineWidthPx(widthPx: number): void;
+  setEditorBoldText(bold: boolean): void;
+  setEditorParagraphGap(gap: boolean): void;
+  setEditorGridLines(mode: EditorGridLinesMode): void;
   toggleFirstLineIndent(bookId?: string | null, bookRoot?: string): Promise<void>;
   toggleEntityHighlight(bookId?: string | null, bookRoot?: string): Promise<void>;
   toggleTypewriterMode(bookId?: string | null, bookRoot?: string): Promise<void>;
@@ -189,12 +248,39 @@ const initialGlobal = loadPersistedGlobalPrefs();
 applyEditorComfortCssVars(initialGlobal.editorComfort);
 applyEditorWidthCssVars(initialGlobal.editorWidthPreset);
 applyEditorFontCssVar(initialGlobal.editorFontPreset, initialGlobal.customEditorFont);
+applyEditorTypographyCssVars({
+  fontSize: initialGlobal.editorFontSize,
+  lineHeight: initialGlobal.editorLineHeight,
+  lineWidthPx: initialGlobal.editorLineWidthPx,
+  boldText: initialGlobal.editorBoldText,
+  paragraphGap: initialGlobal.editorParagraphGap,
+  gridLines: initialGlobal.editorGridLines
+});
 
 function getApi(): NovelBridgeApi | undefined {
   if (typeof window !== "undefined") {
     return (window as unknown as { novelApi?: NovelBridgeApi }).novelApi;
   }
   return (globalThis as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+}
+
+function syncTypographyFromState(s: Pick<
+  EditorPrefsState,
+  | "editorFontSize"
+  | "editorLineHeight"
+  | "editorLineWidthPx"
+  | "editorBoldText"
+  | "editorParagraphGap"
+  | "editorGridLines"
+>): void {
+  applyEditorTypographyCssVars({
+    fontSize: s.editorFontSize,
+    lineHeight: s.editorLineHeight,
+    lineWidthPx: s.editorLineWidthPx,
+    boldText: s.editorBoldText,
+    paragraphGap: s.editorParagraphGap,
+    gridLines: s.editorGridLines
+  });
 }
 
 function persistFromState(s: EditorPrefsState): void {
@@ -204,6 +290,12 @@ function persistFromState(s: EditorPrefsState): void {
     editorWidthPreset: s.editorWidthPreset,
     editorFontPreset: s.editorFontPreset,
     customEditorFont: s.customEditorFont,
+    editorFontSize: s.editorFontSize,
+    editorLineHeight: s.editorLineHeight,
+    editorLineWidthPx: s.editorLineWidthPx,
+    editorBoldText: s.editorBoldText,
+    editorParagraphGap: s.editorParagraphGap,
+    editorGridLines: s.editorGridLines,
     expansionSyntax: s.expansionSyntax,
     expansionPrefix: s.expansionPrefix,
     expansionQuickMode: s.expansionQuickMode,
@@ -308,19 +400,32 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
 
   setEditorComfort: (editorComfort) => {
     applyEditorComfortCssVars(editorComfort);
+    const metrics = COMFORT_TO_METRICS[editorComfort] ?? COMFORT_TO_METRICS.standard;
     set((s) => {
-      const next = { ...s, editorComfort };
+      const next = {
+        ...s,
+        editorComfort,
+        editorFontSize: metrics.fontSize,
+        editorLineHeight: metrics.lineHeight
+      };
+      syncTypographyFromState(next);
       persistFromState(next);
-      return { editorComfort };
+      return {
+        editorComfort,
+        editorFontSize: metrics.fontSize,
+        editorLineHeight: metrics.lineHeight
+      };
     });
   },
 
   setEditorWidthPreset: (editorWidthPreset) => {
     applyEditorWidthCssVars(editorWidthPreset);
+    const widthPx = WIDTH_PRESET_TO_PX[editorWidthPreset] ?? DEFAULT_EDITOR_LINE_WIDTH_PX;
     set((s) => {
-      const next = { ...s, editorWidthPreset };
+      const next = { ...s, editorWidthPreset, editorLineWidthPx: widthPx };
+      syncTypographyFromState(next);
       persistFromState(next);
-      return { editorWidthPreset };
+      return { editorWidthPreset, editorLineWidthPx: widthPx };
     });
   },
 
@@ -341,6 +446,65 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
       const next = { ...s, customEditorFont };
       persistFromState(next);
       return { customEditorFont };
+    });
+  },
+
+  setEditorFontSize: (rawSize) => {
+    const editorFontSize = clampEditorFontSize(rawSize);
+    set((s) => {
+      const next = { ...s, editorFontSize };
+      syncTypographyFromState(next);
+      persistFromState(next);
+      return { editorFontSize };
+    });
+  },
+
+  setEditorLineHeight: (rawLh) => {
+    const editorLineHeight = clampEditorLineHeight(rawLh);
+    set((s) => {
+      const next = { ...s, editorLineHeight };
+      syncTypographyFromState(next);
+      persistFromState(next);
+      return { editorLineHeight };
+    });
+  },
+
+  setEditorLineWidthPx: (rawPx) => {
+    const editorLineWidthPx = clampEditorLineWidthPx(rawPx);
+    const editorWidthPreset: EditorWidthPreset =
+      editorLineWidthPx === 0 ? "full" : editorLineWidthPx <= 780 ? "standard" : "wide";
+    set((s) => {
+      const next = { ...s, editorLineWidthPx, editorWidthPreset };
+      syncTypographyFromState(next);
+      persistFromState(next);
+      return { editorLineWidthPx, editorWidthPreset };
+    });
+  },
+
+  setEditorBoldText: (editorBoldText) => {
+    set((s) => {
+      const next = { ...s, editorBoldText };
+      syncTypographyFromState(next);
+      persistFromState(next);
+      return { editorBoldText };
+    });
+  },
+
+  setEditorParagraphGap: (editorParagraphGap) => {
+    set((s) => {
+      const next = { ...s, editorParagraphGap };
+      syncTypographyFromState(next);
+      persistFromState(next);
+      return { editorParagraphGap };
+    });
+  },
+
+  setEditorGridLines: (editorGridLines) => {
+    set((s) => {
+      const next = { ...s, editorGridLines };
+      syncTypographyFromState(next);
+      persistFromState(next);
+      return { editorGridLines };
     });
   },
 
@@ -490,6 +654,12 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
         editorWidthPreset: next.editorWidthPreset,
         editorFontPreset: next.editorFontPreset,
         customEditorFont: next.customEditorFont,
+        editorFontSize: next.editorFontSize,
+        editorLineHeight: next.editorLineHeight,
+        editorLineWidthPx: next.editorLineWidthPx,
+        editorBoldText: next.editorBoldText,
+        editorParagraphGap: next.editorParagraphGap,
+        editorGridLines: next.editorGridLines,
         expansionSyntax: next.expansionSyntax,
         expansionPrefix: next.expansionPrefix,
         expansionQuickMode: next.expansionQuickMode,

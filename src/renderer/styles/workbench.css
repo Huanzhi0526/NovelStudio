@@ -448,7 +448,7 @@
 .ns-right-sidebar.is-overlay {
   position: absolute;
   top: 0;
-  right: 0;
+  right: 44px;
   bottom: 0;
   z-index: 30;
   box-shadow: var(--shadow-lg);
@@ -1955,4 +1955,162 @@ dialog.ns-palette-dialog::backdrop {
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* Bookshelf Home Stage */
+.ns-home-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Right Utility Rail & Dock Shell */
+.ns-right-utility-rail {
+  width: 44px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+  background-color: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  z-index: 35;
+}
+
+.ns-utility-rail-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.ns-utility-rail-btn {
+  width: 36px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-utility-rail-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ns-utility-rail-btn.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ns-utility-rail-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ns-utility-rail-label {
+  font-size: 10.5px;
+  line-height: 1.1;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ns-utility-rail-sep {
+  width: 22px;
+  height: 1px;
+  background-color: var(--border-subtle);
+  margin: 2px 0;
+}
+
+.ns-right-dock-panel-body,
+.ns-right-dock-editor-host,
+.ns-split-compare-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ns-docked-doc-actions,
+.ns-split-compare-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ns-split-compare-picker-bar {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.ns-split-compare-search-drawer {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-split-compare-quick-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ns-split-compare-quick-empty {
+  padding: 10px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ns-split-compare-quick-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ns-split-compare-quick-item:hover {
+  background-color: var(--bg-hover);
+}
+
+.ns-split-compare-quick-item.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.ns-entity-modal-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }

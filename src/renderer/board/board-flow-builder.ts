@@ -1,32 +1,73 @@
 import { MarkerType, type Edge } from "@xyflow/react";
 import type {
+  BookCard,
+  BookCardColor,
   BookContextInfo,
+  StoryCanvasCardPlacement,
   StoryCanvasPage,
   WorkspaceMode
 } from "../../shared/types";
 import {
-  buildGroupSparkline,
-  CARD_WIDTH,
-  projectPageForCollapsedGroups
-} from "./board-hierarchy";
-import {
+  getPlacementSize,
   isBoardLinkActiveFile,
   isBrokenBoardLink,
+  STICKY_CARD_HEIGHT,
+  STICKY_CARD_WIDTH,
   type BookMdChoice
 } from "./board-utils";
-import type { StoryCardFlowNode } from "./StoryCardNode";
-import type { StoryGroupFlowNode } from "./StoryGroupNode";
+import type { StickyStoryCardFlowNode } from "./StickyStoryCardNode";
+import type { StoryFrameFlowNode } from "./StoryFrameNode";
 
-export type StoryFlowNode = StoryCardFlowNode | StoryGroupFlowNode;
+export type StoryFlowNode = StickyStoryCardFlowNode | StoryFrameFlowNode;
 
 export interface BuildStoryFlowHandlers {
   onOpenFile: (bookRelPath: string) => void;
-  onEditNode: (nodeId: string) => void;
-  onDeleteNode: (nodeId: string) => void;
-  onRebindLink: (nodeId: string, nextBookRelPath?: string) => void;
-  onToggleCollapse: (nodeId: string) => void;
-  onUnpackGroup: (nodeId: string) => void;
-  onResizeGroup: (nodeId: string, width: number, height: number, x: number, y: number) => void;
+  onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
+  onEditPlacement: (placementId: string) => void;
+  onPinCard: (cardId: string) => void;
+  onRemovePlacement: (placementId: string) => void;
+  onUpdateFrame: (
+    frameId: string,
+    patch: { title?: string; color?: BookCardColor }
+  ) => void;
+  onDeleteFrame: (frameId: string) => void;
+  onResizeFrameLive: (
+    frameId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+  onResizeFrameEnd: (
+    frameId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+}
+
+function resolveDirectionalHandles(
+  source: StoryCanvasCardPlacement,
+  target: StoryCanvasCardPlacement
+): { sourceHandle: string; targetHandle: string } {
+  const sSize = getPlacementSize(source);
+  const tSize = getPlacementSize(target);
+  const sx = source.position.x + sSize.width / 2;
+  const sy = source.position.y + sSize.height / 2;
+  const tx = target.position.x + tSize.width / 2;
+  const ty = target.position.y + tSize.height / 2;
+  const dx = tx - sx;
+  const dy = ty - sy;
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0
+      ? { sourceHandle: "right", targetHandle: "left" }
+      : { sourceHandle: "left", targetHandle: "right" };
+  }
+  return dy >= 0
+    ? { sourceHandle: "bottom", targetHandle: "top" }
+    : { sourceHandle: "top", targetHandle: "bottom" };
 }
 
 export function buildStoryFlowGraph(
@@ -35,98 +76,105 @@ export function buildStoryFlowGraph(
     activeBook: BookContextInfo;
     mode: WorkspaceMode;
     activeRelPath: string | null;
+    cardsById: Record<string, BookCard>;
     summariesByRelPath: Record<string, string>;
     mdChoices: ReadonlyArray<BookMdChoice>;
   },
   handlers: BuildStoryFlowHandlers
 ): { nodes: StoryFlowNode[]; edges: Edge[] } {
-  const projected = projectPageForCollapsedGroups(page);
-  const childCountByGroup = new Map<string, number>();
-  for (const n of page.nodes) {
-    if (n.parentId) {
-      childCountByGroup.set(n.parentId, (childCountByGroup.get(n.parentId) ?? 0) + 1);
+  const frameNodes: StoryFrameFlowNode[] = page.frames.map((frame) => ({
+    id: frame.id,
+    type: "storyFrame",
+    position: { x: frame.position.x, y: frame.position.y },
+    dragHandle: ".ns-story-frame-header",
+    zIndex: -1,
+    style: {
+      width: frame.size.width,
+      height: frame.size.height,
+      zIndex: -1
+    },
+    data: {
+      frameId: frame.id,
+      title: frame.title,
+      color: frame.color,
+      onUpdateFrame: handlers.onUpdateFrame,
+      onDeleteFrame: handlers.onDeleteFrame,
+      onResizeFrameLive: handlers.onResizeFrameLive,
+      onResizeFrameEnd: handlers.onResizeFrameEnd
     }
-  }
+  }));
 
-  const nodes: StoryFlowNode[] = projected.visibleNodes.map((node) => {
-    if (node.kind === "group") {
-      const collapsed = Boolean(node.collapsed);
-      const w = collapsed ? CARD_WIDTH : (node.expandedSize?.width ?? 420);
-      const h = collapsed ? 104 : (node.expandedSize?.height ?? 260);
-      return {
-        id: node.id,
-        type: "storyGroup",
-        position: { x: node.position.x, y: node.position.y },
-        ...(node.parentId ? { parentId: node.parentId } : {}),
-        style: { width: w, height: h, ...(collapsed ? {} : { zIndex: 0 }) },
-        data: {
-          nodeId: node.id,
-          title: node.title,
-          summary: node.summary,
-          color: node.color,
-          collapsed,
-          childCount: childCountByGroup.get(node.id) ?? 0,
-          sparkline: collapsed ? buildGroupSparkline(node.id, page.nodes) : null,
-          onToggleCollapse: handlers.onToggleCollapse,
-          onEditNode: handlers.onEditNode,
-          onUnpackGroup: handlers.onUnpackGroup,
-          onDeleteNode: handlers.onDeleteNode,
-          onResizeGroup: handlers.onResizeGroup
-        }
-      };
-    }
+  const placementById = new Map<string, StoryCanvasCardPlacement>();
+  const cardNodes: StickyStoryCardFlowNode[] = page.placements.map((placement) => {
+    placementById.set(placement.id, placement);
+    const card = ctx.cardsById[placement.cardId] ?? null;
+    const docRelPath =
+      card && (card.origin.kind === "doc-excerpt" || card.origin.kind === "doc-whole")
+        ? card.origin.relPath
+        : undefined;
+    const docPreview = docRelPath ? ctx.summariesByRelPath[docRelPath] : undefined;
+    const width = placement.size?.width ?? STICKY_CARD_WIDTH;
+    const height = placement.size?.height ?? STICKY_CARD_HEIGHT;
 
-    const docPreview = node.linkedRelPath ? ctx.summariesByRelPath[node.linkedRelPath] : undefined;
     return {
-      id: node.id,
-      type: "storyCard",
-      position: { x: node.position.x, y: node.position.y },
-      ...(node.parentId ? { parentId: node.parentId } : {}),
-      style: { width: CARD_WIDTH, zIndex: 2 },
+      id: placement.id,
+      type: "stickyCard",
+      position: { x: placement.position.x, y: placement.position.y },
+      zIndex: 2,
+      style: { width, height, zIndex: 2 },
       data: {
-        nodeId: node.id,
-        title: node.title,
-        summary: node.summary,
+        placementId: placement.id,
+        cardId: placement.cardId,
+        card,
         docPreview,
-        color: node.color,
-        linkedRelPath: node.linkedRelPath,
-        isBrokenLink: isBrokenBoardLink(node.linkedRelPath, ctx.mdChoices),
-        mdChoices: ctx.mdChoices,
+        isBrokenLink: isBrokenBoardLink(docRelPath, ctx.mdChoices),
         isActiveFile: isBoardLinkActiveFile(
           ctx.activeRelPath,
           ctx.activeBook,
           ctx.mode,
-          node.linkedRelPath
+          docRelPath
         ),
         onOpenFile: handlers.onOpenFile,
-        onEditNode: handlers.onEditNode,
-        onDeleteNode: handlers.onDeleteNode,
-        onRebindLink: handlers.onRebindLink
+        onFocusBoardTarget: handlers.onFocusBoardTarget,
+        onEditPlacement: handlers.onEditPlacement,
+        onPinCard: handlers.onPinCard,
+        onRemovePlacement: handlers.onRemovePlacement
       }
     };
   });
 
   const edgeType = page.edgeStyle === "smooth" ? "default" : "smoothstep";
-  const edges: Edge[] = projected.redirectedEdges.map((edge) => ({
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    sourceHandle: "right",
-    targetHandle: "left",
-    label: edge.label,
-    type: edgeType,
-    animated: Boolean(edge.dashed),
-    style: {
-      strokeWidth: 1.7,
-      stroke: "var(--accent-primary)",
-      ...(edge.dashed ? { strokeDasharray: "6 4" } : {})
-    },
-    labelStyle: { fill: "var(--text-primary)", fontSize: 11, fontWeight: 500 },
-    labelBgStyle: { fill: "var(--bg-surface)", fillOpacity: 0.92 },
-    labelBgPadding: [6, 3] as [number, number],
-    labelBgBorderRadius: 4,
-    markerEnd: { type: MarkerType.ArrowClosed, color: "var(--accent-primary)" }
-  }));
+  const edges: Edge[] = [];
 
-  return { nodes, edges };
+  for (const edge of page.edges) {
+    const src = placementById.get(edge.source);
+    const tgt = placementById.get(edge.target);
+    if (!src || !tgt) continue;
+    const { sourceHandle, targetHandle } = resolveDirectionalHandles(src, tgt);
+    edges.push({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle,
+      targetHandle,
+      label: edge.label,
+      type: edgeType,
+      animated: Boolean(edge.dashed),
+      style: {
+        strokeWidth: 1.7,
+        stroke: "var(--accent-primary)",
+        ...(edge.dashed ? { strokeDasharray: "6 4" } : {})
+      },
+      labelStyle: { fill: "var(--text-primary)", fontSize: 11, fontWeight: 500 },
+      labelBgStyle: { fill: "var(--bg-surface)", fillOpacity: 0.92 },
+      labelBgPadding: [6, 3] as [number, number],
+      labelBgBorderRadius: 4,
+      markerEnd: { type: MarkerType.ArrowClosed, color: "var(--accent-primary)" }
+    });
+  }
+
+  return {
+    nodes: [...frameNodes, ...cardNodes],
+    edges
+  };
 }

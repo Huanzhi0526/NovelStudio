@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { BOARD_CONFIG_FILENAME, BOOK_CONFIG_DIR } from "../../shared/brand";
-import type { BookVisualBoard, WorkspaceRenamedPair } from "../../shared/types";
+import type { BookVisualBoard, BookVisualBoardV2, WorkspaceRenamedPair } from "../../shared/types";
 import { validateBoard } from "./book-config-schema";
 import {
   parseJsonConfigFile,
   resolveBookConfigFile,
   writeBookConfigJson
 } from "./book-sandbox-fs";
+import { syncBookCardLinks } from "./card-store";
+import { VaultBookAdapter } from "./vault-book-adapter";
 
 const BOARD_REL_PATH = `${BOOK_CONFIG_DIR}/${BOARD_CONFIG_FILENAME}`;
 
@@ -33,14 +35,17 @@ function matchAndRewrite(
 }
 
 /**
- * Remaps all `linkedRelPath` references inside a `BookVisualBoard` (v2) across all canvas pages'
- * nodes and the scratchpad tray.
- * Uses two-phase sentinel staging so simultaneous swap renames (e.g. A <-> B) never collide.
+ * Remaps `linkedRelPath` references on legacy v2 boards; v3 boards store card links
+ * in `.novel-studio/cards.json` (synced via `syncBookCardLinks`), so v3 boards are unchanged.
  */
 export function remapBoardLinkedPaths(
-  board: BookVisualBoard,
+  board: BookVisualBoard | BookVisualBoardV2,
   pairs: readonly WorkspaceRenamedPair[]
-): { board: BookVisualBoard; changed: boolean } {
+): { board: BookVisualBoard | BookVisualBoardV2; changed: boolean } {
+  if (board.version === 3) {
+    return { board, changed: false };
+  }
+
   const normalizedPairs = pairs
     .map((p) => ({
       from: normalizeBookRel(p.from),
@@ -52,7 +57,6 @@ export function remapBoardLinkedPaths(
     return { board, changed: false };
   }
 
-  // Sort longer prefixes first so nested folder rules match before shallower ancestors
   const sortedPairs = [...normalizedPairs].sort((a, b) => b.from.length - a.from.length);
   const sentinelPrefix = `__ns_board_sync_${randomUUID()}__`;
   const phase2Map = new Map<string, string>();
@@ -61,7 +65,6 @@ export function remapBoardLinkedPaths(
     if (!rawPath) return rawPath;
     const norm = normalizeBookRel(rawPath);
 
-    // Phase 1: map from original path to unique temporary sentinel
     let staged = norm;
     let matched = false;
     for (let i = 0; i < sortedPairs.length; i++) {
@@ -76,7 +79,6 @@ export function remapBoardLinkedPaths(
     }
     if (!matched) return rawPath;
 
-    // Phase 2: resolve temporary sentinel to final target path
     for (const [sentinel, finalTarget] of phase2Map.entries()) {
       const resolved = matchAndRewrite(staged, sentinel, finalTarget);
       if (resolved !== null) {
@@ -87,7 +89,7 @@ export function remapBoardLinkedPaths(
   };
 
   let changed = false;
-  const next: BookVisualBoard = structuredClone(board);
+  const next: BookVisualBoardV2 = structuredClone(board);
 
   for (const page of next.pages) {
     for (const node of page.nodes) {
@@ -118,8 +120,8 @@ export function remapBoardLinkedPaths(
 }
 
 /**
- * Atomically updates `.novel-studio/board.json` inside `bookRoot` when chapters or directories
- * are renamed or batch-normalized, preserving schema invariants and symlink boundaries.
+ * Ensures any legacy v1/v2 `board.json` is migrated to v3 + `cards.json` and syncs card links.
+ * On v3 boards, `board.json` no longer holds file paths directly (cards.json holds them).
  */
 export function syncBookBoardLinks(
   bookRoot: string,
@@ -136,10 +138,17 @@ export function syncBookBoardLinks(
     return { changed: false };
   }
 
-  const parsed = parseJsonConfigFile(realpathSync(boardAbs), BOARD_REL_PATH);
+  const parsed = parseJsonConfigFile(realpathSync(boardAbs), BOARD_REL_PATH) as { version?: unknown };
+  if (parsed && typeof parsed === "object" && (parsed.version === 1 || parsed.version === 2)) {
+    const adapter = new VaultBookAdapter({ bookRoot: realBookRoot });
+    const migrated = adapter.readBoard();
+    syncBookCardLinks(realBookRoot, pairs);
+    return { changed: true, board: migrated };
+  }
+
   const current = validateBoard(parsed);
   const { board: updated, changed } = remapBoardLinkedPaths(current, pairs);
-  if (!changed) {
+  if (!changed || updated.version !== 3) {
     return { changed: false };
   }
 

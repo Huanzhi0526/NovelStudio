@@ -184,8 +184,8 @@ body {
   align-items: center;
   gap: 5px;
   font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-secondary);
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .ns-badge {

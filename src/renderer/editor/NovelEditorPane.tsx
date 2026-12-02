@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import { AlertCircle } from "lucide-react";
+import { WarningCircle } from "@phosphor-icons/react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { stripInlineColorTags } from "../../shared/editor-formatting";
 import { countNovelNetWords } from "../../shared/markdown-clean";
@@ -10,9 +10,10 @@ import { useExpansionFeature } from "../features/expansion/expansion-plugin";
 import { useForeshadowFeature } from "../features/foreshadow/foreshadow-plugin";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
 import { useIsNarrowElement } from "../layout/useLayoutBudget";
+import { useCardStore } from "../stores/card-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
-import { resolveBookIdForRelPath } from "../stores/workspace-state-types";
+import { flattenWorkspaceFiles, resolveBookIdForRelPath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BacklinksPanel } from "./BacklinksPanel";
 import {
@@ -53,6 +54,8 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   const saveFile = useWorkspaceStore((s) => s.saveFile);
   const setViewState = useWorkspaceStore((s) => s.setViewState);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
+  const pendingEditorJump = useWorkspaceStore((s) => s.pendingEditorJump);
+  const clearPendingEditorJump = useWorkspaceStore((s) => s.clearPendingEditorJump);
   const autoSaveEnabled = settings?.autoSaveEnabled !== false;
 
   const {
@@ -378,6 +381,124 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     );
   }, [expansionFeature.hasActiveSession]);
 
+  useEffect(() => {
+    if (!mountedView || !pendingEditorJump || pendingEditorJump.relPath !== relPath) return;
+    const docText = mountedView.state.doc.toString();
+    const snippet = pendingEditorJump.snippet?.trim();
+    let from = -1;
+    let to = -1;
+
+    if (snippet) {
+      const idx = docText.indexOf(snippet);
+      if (idx >= 0) {
+        from = idx;
+        to = idx + snippet.length;
+      } else {
+        const shortSnippet = snippet.slice(0, 32).trim();
+        if (shortSnippet.length >= 4) {
+          const shortIdx = docText.indexOf(shortSnippet);
+          if (shortIdx >= 0) {
+            from = shortIdx;
+            to = shortIdx + shortSnippet.length;
+          }
+        }
+      }
+    }
+
+    if (from < 0 && typeof pendingEditorJump.line === "number" && pendingEditorJump.line >= 1) {
+      const clampedLine = Math.max(1, Math.min(mountedView.state.doc.lines, Math.floor(pendingEditorJump.line)));
+      const lineObj = mountedView.state.doc.line(clampedLine);
+      from = lineObj.from;
+      to = lineObj.to;
+    }
+
+    if (from >= 0) {
+      mountedView.dispatch({
+        selection: { anchor: from, head: Math.max(from, to) },
+        effects: EditorView.scrollIntoView(from, { y: "center" })
+      });
+      mountedView.focus();
+    }
+    clearPendingEditorJump();
+  }, [mountedView, pendingEditorJump, relPath, clearPendingEditorJump]);
+
+  const handleSearchSelection = useCallback((cleanSelected: string) => {
+    const q = cleanSelected.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!q) return;
+    const ws = useWorkspaceStore.getState();
+    ws.setSearchQuery(q);
+    ws.setSidebarTab("search");
+    void ws.runSearch(q);
+  }, []);
+
+  const handleCreateCardFromSelection = useCallback(
+    async (cleanSelected: string, fromOffset: number) => {
+      if (!ownerBook) {
+        notify("请先打开一部作品后再创建卡片");
+        return;
+      }
+      const flat = cleanSelected.replace(/\s+/g, " ").trim();
+      const title = flat.length > 18 ? `${flat.slice(0, 18)}…` : flat || "选段摘录";
+      const createdAtLine = viewRef.current
+        ? viewRef.current.state.doc.lineAt(Math.max(0, Math.min(fromOffset, viewRef.current.state.doc.length))).number
+        : undefined;
+      const cardStore = useCardStore.getState();
+      if (cardStore.bookRoot !== ownerBook.bookRoot) {
+        await cardStore.loadCards(ownerBook.id, ownerBook.bookRoot);
+      }
+      await useCardStore.getState().upsertCard({
+        title,
+        content: cleanSelected.trim(),
+        origin: {
+          kind: "doc-excerpt",
+          relPath: foreshadowFeature.bookRelPath,
+          anchorSnippet: cleanSelected.trim().slice(0, 64),
+          ...(createdAtLine !== undefined ? { createdAtLine } : {})
+        }
+      });
+      notify(`已创建卡片「${title}」`);
+    },
+    [ownerBook, foreshadowFeature.bookRelPath, notify]
+  );
+
+  const handleQuickCreateEntity = useCallback(
+    async (kind: "character" | "setting", rawName: string) => {
+      const cleanedName = rawName
+        .replace(/[\r\n]+/g, " ")
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
+        .replace(/^\.+/, "")
+        .trim()
+        .slice(0, 24)
+        .trim();
+      if (!cleanedName) {
+        notify("所选文本无法作为有效文档名称");
+        return;
+      }
+      const ws = useWorkspaceStore.getState();
+      const folder = kind === "character" ? "人物" : "设定";
+      const targetRelPath =
+        snapshot?.mode === "vault" && ownerBook
+          ? `${ownerBook.id}/${folder}/${cleanedName}.md`
+          : `${folder}/${cleanedName}.md`;
+
+      const exists = snapshot
+        ? flattenWorkspaceFiles(snapshot.tree).some((f) => f.relPath === targetRelPath)
+        : false;
+      if (!exists) {
+        const template =
+          kind === "character"
+            ? `# ${cleanedName}\n\n## 基础信息\n- 身份：\n- 性格：\n- 目标：\n\n## 人物弧光\n\n`
+            : `# ${cleanedName}\n\n## 核心设定\n\n## 规则与限制\n\n`;
+        const ok = await ws.createFile(targetRelPath, template);
+        if (!ok) return;
+      }
+      await ws.openFile(targetRelPath);
+      ws.openEntityDocModal(targetRelPath);
+      notify(exists ? `已打开${kind === "character" ? "人物" : "设定"}「${cleanedName}」` : `已新建${kind === "character" ? "人物" : "设定"}「${cleanedName}」`);
+    },
+    [notify, ownerBook, snapshot]
+  );
+
   if (!buffer || buffer.loading) {
     return (
       <div className="ns-editor-empty">
@@ -389,7 +510,7 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   if (buffer.error) {
     return (
       <div className="ns-editor-empty is-error">
-        <AlertCircle size={18} />
+        <WarningCircle size={18} />
         <span>无法打开文件：{buffer.error}</span>
       </div>
     );
@@ -399,6 +520,8 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     <div className="ns-editor-pane" onKeyDownCapture={handleContainerKeyDown}>
       <EditorSubbar
         relPath={relPath}
+        bookId={ownerBook?.id}
+        bookRoot={ownerBook?.bookRoot}
         isManuscript={isManuscript}
         localToast={localToast}
         firstLineIndent={firstLineIndent}
@@ -463,6 +586,9 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
                 viewRef.current.focus();
               }
             }}
+            onSearchSelection={handleSearchSelection}
+            onCreateCardFromSelection={(clean, fromOff) => void handleCreateCardFromSelection(clean, fromOff)}
+            onQuickCreateEntity={(kind, clean) => void handleQuickCreateEntity(kind, clean)}
             onClose={closeEditorContextMenu}
             onNotify={notify}
           />

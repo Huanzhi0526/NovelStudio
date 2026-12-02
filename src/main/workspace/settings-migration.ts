@@ -17,6 +17,7 @@ import {
 import { isReasoningEffortLevel } from "../../shared/model-normalizer";
 
 const MAX_RECENT_WORKSPACES = 10;
+const MAX_STANDALONE_BOOKS = 50;
 const PRESET_RESERVED_IDS = new Set([
   "auto",
   "builtin-pi",
@@ -90,6 +91,23 @@ export function sanitizeRecentEntries(raw: unknown): RecentWorkspaceEntry[] {
       lastOpenedAt: rec.lastOpenedAt
     });
     if (out.length >= MAX_RECENT_WORKSPACES) break;
+  }
+  return out;
+}
+
+export function sanitizeStandaloneBookPaths(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || item.includes("\0")) continue;
+    const clean = item.trim();
+    if (!clean) continue;
+    const key = process.platform === "win32" ? clean.toLowerCase() : clean;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= MAX_STANDALONE_BOOKS) break;
   }
   return out;
 }

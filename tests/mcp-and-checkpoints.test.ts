@@ -200,38 +200,35 @@ describe("MCP HTTP Server, Sandbox Enforcement, and Rolling Checkpoints", () => 
     expect(readFileSync(join(bookDir, "人物", "林晚.md"), "utf8")).toBe("初始设定：青衣剑修。\n");
     expect(store.countLaterActiveChanges(c1.fileChange.changeId)).toBe(0);
 
-    // 3. Verify board_patch checkpoint rollback
+    // 3. Verify board_patch checkpoint rollback (v3 placements)
     const b1 = adapter.patchBoard([
       {
-        op: "upsertNode",
-        node: {
-          id: "card-1",
-          kind: "card",
-          title: "卷一开篇",
-          linkedRelPath: "正文/第01章.md",
+        op: "upsertPlacement",
+        placement: {
+          id: "place-1",
+          cardId: "card-1",
           position: { x: 10, y: 20 }
         }
       }
     ]);
     const bc1 = store.recordCheckpoint(b1, "新增看板卡片");
-    expect(adapter.readBoard().pages[0].nodes).toHaveLength(1);
+    expect(adapter.readBoard().pages[0].placements).toHaveLength(1);
 
     const b2 = adapter.patchBoard([
       {
-        op: "upsertNode",
-        node: {
-          id: "card-2",
-          kind: "card",
-          title: "破庙遇袭",
+        op: "upsertPlacement",
+        placement: {
+          id: "place-2",
+          cardId: "card-2",
           position: { x: 200, y: 20 }
         }
       }
     ]);
     const bc2 = store.recordCheckpoint(b2, "新增第二张卡片");
-    expect(adapter.readBoard().pages[0].nodes).toHaveLength(2);
+    expect(adapter.readBoard().pages[0].placements).toHaveLength(2);
 
     store.undoCheckpoint(bc1.fileChange.changeId, true, adapter);
-    expect(adapter.readBoard().pages[0].nodes).toHaveLength(0);
+    expect(adapter.readBoard().pages[0].placements).toHaveLength(0);
     expect(store.getCheckpoints().find((c) => c.changeId === bc2.fileChange.changeId)?.undone).toBe(true);
   });
 

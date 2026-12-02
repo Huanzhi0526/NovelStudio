@@ -1,7 +1,9 @@
 import type {
+  BookCardColor,
   BookContextInfo,
-  BookVisualBoard,
   FileTreeNode,
+  StoryCanvasCardPlacement,
+  StoryCanvasFrame,
   WorkspaceMode,
   WorkspaceSnapshot
 } from "../../shared/types";
@@ -15,40 +17,33 @@ export interface BookMdChoice {
   label: string;
 }
 
-const BOARD_COLOR_VARS: Record<string, string> = {
-  "1": "var(--canvas-color-1)",
-  "2": "var(--canvas-color-2)",
-  "3": "var(--canvas-color-3)",
-  "4": "var(--canvas-color-4)",
-  "5": "var(--canvas-color-5)",
-  "6": "var(--canvas-color-6)"
-};
+export const STICKY_CARD_WIDTH = 188;
+export const STICKY_CARD_HEIGHT = 172;
+export const DEFAULT_FRAME_WIDTH = 440;
+export const DEFAULT_FRAME_HEIGHT = 280;
 
-export const BOARD_PALETTE_COLORS: ReadonlyArray<{ id: string; name: string; cssVar: string }> = [
-  { id: "1", name: "绯红", cssVar: "var(--canvas-color-1)" },
-  { id: "2", name: "琥珀", cssVar: "var(--canvas-color-2)" },
-  { id: "3", name: "鎏金", cssVar: "var(--canvas-color-3)" },
-  { id: "4", name: "松石绿", cssVar: "var(--canvas-color-4)" },
-  { id: "5", name: "矢车菊蓝", cssVar: "var(--canvas-color-5)" },
-  { id: "6", name: "暮紫", cssVar: "var(--canvas-color-6)" }
-];
-
-export function resolveBoardColor(color?: string): string | undefined {
-  if (!color) return undefined;
-  return BOARD_COLOR_VARS[color] ?? color;
+export interface CardPaletteOption {
+  id: BookCardColor;
+  name: string;
+  bgVar: string;
+  borderVar: string;
 }
 
+export const CARD_PALETTE_OPTIONS: readonly CardPaletteOption[] = [
+  { id: "yellow", name: "暖黄", bgVar: "var(--card-yellow-bg)", borderVar: "var(--card-yellow-border)" },
+  { id: "blue", name: "天蓝", bgVar: "var(--card-blue-bg)", borderVar: "var(--card-blue-border)" },
+  { id: "green", name: "竹青", bgVar: "var(--card-green-bg)", borderVar: "var(--card-green-border)" },
+  { id: "pink", name: "浅粉", bgVar: "var(--card-pink-bg)", borderVar: "var(--card-pink-border)" },
+  { id: "purple", name: "暮紫", bgVar: "var(--card-purple-bg)", borderVar: "var(--card-purple-border)" },
+  { id: "gray", name: "素灰", bgVar: "var(--card-gray-bg)", borderVar: "var(--card-gray-border)" }
+] as const;
+
 export const FILE_DND_MIME = "application/x-novel-studio-file";
-export const SCRATCH_DND_MIME = "application/x-novel-studio-scratch";
 
 export interface DraggedBookFilePayload {
   relPath: string;
   bookRelPath: string;
   name: string;
-}
-
-export interface DraggedScratchCardPayload {
-  scratchId: string;
 }
 
 export function createBoardItemId(prefix: string): string {
@@ -58,18 +53,94 @@ export function createBoardItemId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function collectBoardLinkedRelPaths(board: BookVisualBoard | null): string[] {
-  if (!board) return [];
-  const set = new Set<string>();
-  for (const page of board.pages) {
-    for (const node of page.nodes) {
-      if (node.linkedRelPath) set.add(node.linkedRelPath);
-    }
+export function createUniqueBoardItemId(prefix: string, existingIds: ReadonlySet<string>): string {
+  let candidate = createBoardItemId(prefix);
+  while (existingIds.has(candidate)) {
+    candidate = createBoardItemId(prefix);
   }
-  for (const card of board.scratchpad) {
-    if (card.linkedRelPath) set.add(card.linkedRelPath);
+  return candidate;
+}
+
+export function getPlacementSize(placement: StoryCanvasCardPlacement): {
+  width: number;
+  height: number;
+} {
+  return {
+    width: placement.size?.width ?? STICKY_CARD_WIDTH,
+    height: placement.size?.height ?? STICKY_CARD_HEIGHT
+  };
+}
+
+export function isPlacementCenterInsideFrame(
+  placement: StoryCanvasCardPlacement,
+  frame: StoryCanvasFrame
+): boolean {
+  const { width, height } = getPlacementSize(placement);
+  const cx = placement.position.x + width / 2;
+  const cy = placement.position.y + height / 2;
+  return (
+    cx >= frame.position.x &&
+    cx <= frame.position.x + frame.size.width &&
+    cy >= frame.position.y &&
+    cy <= frame.position.y + frame.size.height
+  );
+}
+
+export function findPlacementsInsideFrame(
+  placements: readonly StoryCanvasCardPlacement[],
+  frame: StoryCanvasFrame
+): StoryCanvasCardPlacement[] {
+  return placements.filter((placement) => isPlacementCenterInsideFrame(placement, frame));
+}
+
+export function computeBoundingFrameForPlacements(
+  placements: readonly StoryCanvasCardPlacement[],
+  padding = { x: 28, top: 46, bottom: 24 }
+): { position: { x: number; y: number }; size: { width: number; height: number } } {
+  if (placements.length === 0) {
+    return {
+      position: { x: 60, y: 60 },
+      size: { width: DEFAULT_FRAME_WIDTH, height: DEFAULT_FRAME_HEIGHT }
+    };
   }
-  return Array.from(set);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const placement of placements) {
+    const { width, height } = getPlacementSize(placement);
+    minX = Math.min(minX, placement.position.x);
+    minY = Math.min(minY, placement.position.y);
+    maxX = Math.max(maxX, placement.position.x + width);
+    maxY = Math.max(maxY, placement.position.y + height);
+  }
+  const x = Math.round(minX - padding.x);
+  const y = Math.round(minY - padding.top);
+  const width = Math.max(240, Math.round(maxX - minX + padding.x * 2));
+  const height = Math.max(180, Math.round(maxY - minY + padding.top + padding.bottom));
+  return { position: { x, y }, size: { width, height } };
+}
+
+/**
+ * Strips YAML frontmatter and Markdown syntax from a document to produce a clean card snippet.
+ */
+export function extractDocSummarySnippet(markdown: string, maxChars = 180): string {
+  const strippedFrontmatter = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  const lines = strippedFrontmatter
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^>\s?/, "")
+        .replace(/^[-*+]\s+/, "")
+        .replace(/^\d+\.\s+/, "")
+        .replace(/[*_`~]/g, "")
+        .trim()
+    )
+    .filter(Boolean);
+  const joined = lines.join(" ").replace(/\s+/g, " ").trim();
+  if (joined.length <= maxChars) return joined;
+  return `${joined.slice(0, maxChars - 1)}…`;
 }
 
 export function collectBookMdChoices(

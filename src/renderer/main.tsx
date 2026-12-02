@@ -5,6 +5,8 @@ import "@xyflow/react/dist/style.css";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/ui-controls.css";
+import "./styles/home-cards.css";
 import "./styles/workbench.css";
 import "./styles/editor.css";
 import "./styles/assistant-settings.css";

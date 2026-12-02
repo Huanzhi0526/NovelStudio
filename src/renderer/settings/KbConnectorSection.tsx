@@ -1,10 +1,11 @@
+import { Database, Plug, UploadSimple } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Database, Plug } from "lucide-react";
 import type {
   KbConnectorKind,
   KbConnectorOverview,
   KbConnectorStatus
 } from "../../shared/types";
+import { DropZoneBox } from "../components/ui";
 import { KbConnectorCard } from "./KbConnectorCard";
 import { ExternalServiceConnectorForm, LocalDataConnectorForm } from "./KbConnectorForms";
 
@@ -101,6 +102,14 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     }
   };
 
+  const handleDropLocalPaths = (paths: string[]) => {
+    if (paths.length === 0) return;
+    setErrorMsg(null);
+    setLocalPath(paths[0]);
+    setFormTab("local-data");
+    setStatusMsg("已读取拖入的本地路径，确认后点击「添加并识别适配」。");
+  };
+
   const runOnboard = async (id: string, connectorName: string) => {
     const api = window.novelApi;
     if (!api?.kbConnector) return;
@@ -117,7 +126,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     setProfileDrafts((prev) => ({ ...prev, [id]: res.data.profileContent }));
     setExpandedProfileId(id);
     setStatusMsg(
-      `已完成「${connectorName}」识库建档（${res.data.mode === "agent" ? "创作助手自动验证" : "结构探查生成"}），后续对话将自动注入《调用指南》。`
+      `已完成「${connectorName}」识库建档（${res.data.mode === "agent" ? "创作助手自动验证" : "结构探查生成"}）。`
     );
   };
 
@@ -125,7 +134,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     const api = window.novelApi;
     if (!api?.kbConnector) return;
     if (!localPath.trim()) {
-      setErrorMsg("请先选择或输入本地目录或 .sqlite/.db 数据库文件路径。");
+      setErrorMsg("请先选择或拖入本地目录或 .sqlite / .db 文件。");
       return;
     }
     setSubmitting(true);
@@ -219,7 +228,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     }
     setOverview(res.data);
     if (expandedProfileId === conn.id) setExpandedProfileId(null);
-    setStatusMsg(`已移除外部知识库连接器「${conn.name}」。`);
+    setStatusMsg(`已移除连接器「${conn.name}」。`);
   };
 
   const handleToggleDefault = async (conn: KbConnectorStatus, enabledByDefault: boolean) => {
@@ -273,7 +282,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     }
     setOverview(res.data.overview);
     setProfileDrafts((prev) => ({ ...prev, [conn.id]: res.data.content }));
-    setStatusMsg(`已保存「${conn.name}」《知识库调用指南》。`);
+    setStatusMsg(`已保存「${conn.name}」《调用指南》。`);
   };
 
   const connectors = overview?.connectors ?? [];
@@ -282,26 +291,26 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     <div className="ns-kb-connector-block">
       <div className="ns-settings-toolbar">
         <div>
-          <h4>接入已有外部知识库（助手自适应只读直连）</h4>
-          <p>
-            直连您的 .sqlite / .db 拆书库、资料目录或现有 MCP / HTTP 检索服务；首次接入由助手探查建档生成《调用指南》，绝不下载本地模型，全程 100% 只读。
-          </p>
+          <h4>外部知识库直连</h4>
+          <p>只读接入本地目录、.sqlite / .db 数据库或外部 MCP / HTTP 服务。</p>
         </div>
         <div className="ns-kb-toolbar-btns">
           <button
             type="button"
-            className={`ns-btn ns-btn-compact ${formTab === "local-data" ? "is-active" : ""}`}
+            className={`ns-btn ns-btn-compact ${formTab === "local-data" ? "ns-btn-primary" : ""}`}
+            aria-pressed={formTab === "local-data"}
             onClick={() => setFormTab((prev) => (prev === "local-data" ? "none" : "local-data"))}
           >
-            <Database size={12} />
+            <Database size={13} />
             <span>挂载目录 / SQLite</span>
           </button>
           <button
             type="button"
-            className={`ns-btn ns-btn-compact ns-btn-primary ${formTab === "external-svc" ? "is-active" : ""}`}
+            className={`ns-btn ns-btn-compact ${formTab === "external-svc" ? "ns-btn-primary" : ""}`}
+            aria-pressed={formTab === "external-svc"}
             onClick={() => setFormTab((prev) => (prev === "external-svc" ? "none" : "external-svc"))}
           >
-            <Plug size={12} />
+            <Plug size={13} />
             <span>连接外部 MCP / HTTP</span>
           </button>
         </div>
@@ -320,6 +329,9 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
           onPathChange={setLocalPath}
           onDefaultEnabledChange={setLocalDefaultEnabled}
           onPickLocal={(mode) => void handlePickLocal(mode)}
+          onMissingDropPaths={() =>
+            setErrorMsg("当前拖拽未提供本地文件路径，请点击「选目录」或「选数据库」按钮。")
+          }
           onCancel={() => setFormTab("none")}
           onSubmit={() => void handleAddLocal()}
         />
@@ -357,49 +369,55 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
         />
       )}
 
-      <div className="ns-ref-section">
-        <div className="ns-ref-section-head">
-          <span>
-            <Plug size={13} /> 外部知识库连接器（{connectors.length}）
-          </span>
-          {loading && <span className="ns-muted-text">刷新中…</span>}
-        </div>
-
-        {connectors.length === 0 ? (
-          <div className="ns-settings-empty-card">
-            <Database size={20} className="ns-kb-empty-icon" />
-            <div>尚未接入外部知识库连接器</div>
-            <p>
-              如果您已有自建 .sqlite 拆书库、资料文件夹或 Cherry Studio / AnythingLLM / 思源等检索服务，点击上方按钮即可只读接入。
-            </p>
-          </div>
-        ) : (
-          <div className="ns-kb-mount-list">
-            {connectors.map((conn) => (
-              <KbConnectorCard
-                key={conn.id}
-                conn={conn}
-                bookKey={bookKey}
-                activeBookTitle={activeBookTitle}
-                isOnboarding={onboardingId === conn.id}
-                isExpanded={expandedProfileId === conn.id}
-                isSavingProfile={savingProfileId === conn.id}
-                profileDraft={profileDrafts[conn.id] ?? ""}
-                onOnboard={() => void runOnboard(conn.id, conn.name)}
-                onToggleProfile={() => void handleToggleProfileDrawer(conn)}
-                onProfileDraftChange={(val) =>
-                  setProfileDrafts((prev) => ({ ...prev, [conn.id]: val }))
-                }
-                onSaveProfile={() => void handleSaveProfile(conn)}
-                onCloseProfile={() => setExpandedProfileId(null)}
-                onRemove={() => void handleRemove(conn)}
-                onToggleDefault={(enabled) => void handleToggleDefault(conn, enabled)}
-                onBookScopeChange={(mode) => void handleBookScopeChange(conn, mode)}
-              />
-            ))}
-          </div>
-        )}
+      <div className="ns-kb-section-header">
+        <span className="ns-kb-section-header-title">
+          <Plug size={14} />
+          <span>已接入连接器（{connectors.length}）</span>
+        </span>
+        {loading && <span className="ns-muted-text">刷新中…</span>}
       </div>
+
+      {connectors.length === 0 ? (
+        <DropZoneBox
+          onDropPaths={handleDropLocalPaths}
+          onMissingPaths={() =>
+            setErrorMsg("未读取到本地路径，请点击右上角「挂载目录 / SQLite」选择。")
+          }
+          onClick={() => setFormTab("local-data")}
+          ariaLabel="拖入本地文件夹或 SQLite 数据库以接入"
+        >
+          <UploadSimple size={20} className="ns-kb-empty-icon" />
+          <div className="ns-settings-empty-card-title">尚未接入外部知识库</div>
+          <p className="ns-ui-empty-plain-desc">
+            拖入资料文件夹或 .sqlite / .db 文件即可快速接入，或点击上方按钮配置外部 MCP / HTTP。
+          </p>
+        </DropZoneBox>
+      ) : (
+        <div className="ns-kb-mount-list">
+          {connectors.map((conn) => (
+            <KbConnectorCard
+              key={conn.id}
+              conn={conn}
+              bookKey={bookKey}
+              activeBookTitle={activeBookTitle}
+              isOnboarding={onboardingId === conn.id}
+              isExpanded={expandedProfileId === conn.id}
+              isSavingProfile={savingProfileId === conn.id}
+              profileDraft={profileDrafts[conn.id] ?? ""}
+              onOnboard={() => void runOnboard(conn.id, conn.name)}
+              onToggleProfile={() => void handleToggleProfileDrawer(conn)}
+              onProfileDraftChange={(val) =>
+                setProfileDrafts((prev) => ({ ...prev, [conn.id]: val }))
+              }
+              onSaveProfile={() => void handleSaveProfile(conn)}
+              onCloseProfile={() => setExpandedProfileId(null)}
+              onRemove={() => void handleRemove(conn)}
+              onToggleDefault={(enabled) => void handleToggleDefault(conn, enabled)}
+              onBookScopeChange={(mode) => void handleBookScopeChange(conn, mode)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

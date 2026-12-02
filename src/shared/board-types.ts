@@ -1,4 +1,51 @@
+import type { BookCardColor } from "./card-types";
+
 export const MAX_STORY_GROUP_DEPTH = 3;
+
+export type StoryEdgeStyle = "polyline" | "smooth";
+
+export interface StoryBoardEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+  dashed?: boolean;
+}
+
+/* ---------- v3 Storyline Canvas Types ---------- */
+
+export interface StoryCanvasCardPlacement {
+  id: string;
+  cardId: string;
+  position: { x: number; y: number };
+  size?: { width: number; height: number };
+}
+
+export interface StoryCanvasFrame {
+  id: string;
+  title: string;
+  color?: BookCardColor;
+  position: { x: number; y: number };
+  size: { width: number; height: number };
+}
+
+export interface StoryCanvasPage {
+  id: string;
+  name: string;
+  edgeStyle: StoryEdgeStyle;
+  frames: StoryCanvasFrame[];
+  placements: StoryCanvasCardPlacement[];
+  edges: StoryBoardEdge[];
+}
+
+export interface BookVisualBoard {
+  version: 3;
+  updatedAt: string;
+  activePageId: string;
+  pages: StoryCanvasPage[];
+}
+
+/* ---------- Legacy v2 types retained for lossless v2 -> v3 migration ---------- */
 
 export type StoryNodeKind = "card" | "group";
 
@@ -17,14 +64,6 @@ export interface StoryBoardNode {
   userModified?: boolean;
 }
 
-export interface StoryBoardEdge {
-  id: string;
-  source: string;
-  target: string;
-  label?: string;
-  dashed?: boolean;
-}
-
 export interface StoryScratchCard {
   id: string;
   title: string;
@@ -33,9 +72,7 @@ export interface StoryScratchCard {
   color?: string;
 }
 
-export type StoryEdgeStyle = "polyline" | "smooth";
-
-export interface StoryCanvasPage {
+export interface StoryCanvasPageV2 {
   id: string;
   name: string;
   edgeStyle: StoryEdgeStyle;
@@ -46,15 +83,16 @@ export interface StoryCanvasPage {
   edges: StoryBoardEdge[];
 }
 
-export interface BookVisualBoard {
+export interface BookVisualBoardV2 {
   version: 2;
   updatedAt: string;
   activePageId: string;
-  pages: StoryCanvasPage[];
+  pages: StoryCanvasPageV2[];
   scratchpad: StoryScratchCard[];
 }
 
-/* Legacy v1 types retained strictly for lossless v1 -> v2 automatic migration */
+/* ---------- Legacy v1 types retained strictly for lossless v1 -> v2 -> v3 migration ---------- */
+
 export interface StorylineLane {
   id: string;
   name: string;
@@ -125,27 +163,30 @@ export interface BookVisualBoardV1 {
 }
 
 export type BoardPatchOp =
+  /* v3 ops */
   | { op: "upsertPage"; page: StoryCanvasPage }
   | { op: "deletePage"; id: string }
   | { op: "setActivePage"; id: string }
-  | { op: "upsertNode"; pageId?: string; node: StoryBoardNode }
-  | { op: "deleteNode"; pageId?: string; id: string }
+  | { op: "upsertPlacement"; pageId?: string; placement: StoryCanvasCardPlacement }
+  | { op: "deletePlacement"; pageId?: string; id: string }
+  | { op: "upsertFrame"; pageId?: string; frame: StoryCanvasFrame }
+  | { op: "deleteFrame"; pageId?: string; id: string }
   | { op: "upsertEdge"; pageId?: string; edge: StoryBoardEdge }
   | { op: "deleteEdge"; pageId?: string; id: string }
-  | { op: "upsertScratchCard"; card: StoryScratchCard }
-  | { op: "deleteScratchCard"; id: string }
   | {
       op: "replacePageContent";
       pageId?: string;
       name?: string;
       edgeStyle?: StoryEdgeStyle;
-      showPacingGuides?: boolean;
-      presetEnabled?: boolean;
-      presetSourceDir?: string;
-      nodes: StoryBoardNode[];
+      frames: StoryCanvasFrame[];
+      placements: StoryCanvasCardPlacement[];
       edges: StoryBoardEdge[];
     }
-  /* Legacy v1 ops accepted for graceful backward compatibility */
+  /* Legacy v2 / v1 ops accepted for graceful backward compatibility */
+  | { op: "upsertNode"; pageId?: string; node: StoryBoardNode }
+  | { op: "deleteNode"; pageId?: string; id: string }
+  | { op: "upsertScratchCard"; card: StoryScratchCard }
+  | { op: "deleteScratchCard"; id: string }
   | { op: "upsertLane"; lane: StorylineLane }
   | { op: "deleteLane"; id: string }
   | { op: "upsertCard"; card: StorylineCard }

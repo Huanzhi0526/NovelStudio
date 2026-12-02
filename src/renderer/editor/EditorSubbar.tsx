@@ -1,20 +1,23 @@
 import {
-  AlignCenterVertical,
-  BookMarked,
-  BookText,
+  AlignCenterVerticalSimple,
+  ClockCounterClockwise,
   Copy,
-  History,
-  Link2,
-  Pilcrow,
-  Save,
+  FileText,
+  FloppyDisk,
+  HighlighterCircle,
+  LinkSimple,
   ShieldCheck,
-  Sparkles
-} from "lucide-react";
+  Sparkle,
+  TextIndent
+} from "@phosphor-icons/react";
 import { stripDocExtension } from "../../shared/doc-templates";
 import { formatShortcut } from "../../shared/shortcut-label";
+import { EditorAppearancePopovers } from "./EditorAppearancePopovers";
 
 export interface EditorSubbarProps {
   relPath: string;
+  bookId?: string | null;
+  bookRoot?: string;
   isManuscript: boolean;
   localToast: string | null;
   firstLineIndent: boolean;
@@ -59,6 +62,8 @@ function formatSavedClock(iso?: string): string {
 
 export function EditorSubbar({
   relPath,
+  bookId,
+  bookRoot,
   isManuscript,
   localToast,
   firstLineIndent,
@@ -85,16 +90,18 @@ export function EditorSubbar({
   return (
     <div className="ns-editor-subbar">
       <div className="ns-editor-subbar-left">
-        <BookText size={13} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+        <FileText size={14} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
         <span className="ns-editor-path" title={stripDocExtension(relPath)}>
           {breadcrumb}
         </span>
         {isManuscript && (
           <span className="ns-zone-badge is-safe" title="AI 创作助手禁止直接改写正文目录">
-            <ShieldCheck size={11} />
+            <ShieldCheck size={12} weight="duotone" />
             <span className="ns-subbar-label">正文保护区</span>
           </span>
         )}
+        <div className="ns-divider-v" />
+        <EditorAppearancePopovers bookId={bookId} bookRoot={bookRoot} />
         {localToast && <span className="ns-status-flash">{localToast}</span>}
       </div>
 
@@ -108,7 +115,7 @@ export function EditorSubbar({
             onClick={onToggleFirstLineIndent}
             title="切换视觉段首空两格（不插入空格污染原稿）"
           >
-            <Pilcrow size={13} />
+            <TextIndent size={14} />
           </button>
           <button
             type="button"
@@ -117,7 +124,7 @@ export function EditorSubbar({
             onClick={onToggleEntityHighlight}
             title="切换免双链防吃书设定词条高亮"
           >
-            <BookMarked size={13} />
+            <HighlighterCircle size={14} />
           </button>
           <button
             type="button"
@@ -126,7 +133,7 @@ export function EditorSubbar({
             onClick={onToggleTypewriterMode}
             title="切换打字机居中滚动"
           >
-            <AlignCenterVertical size={13} />
+            <AlignCenterVerticalSimple size={14} />
           </button>
         </div>
 
@@ -139,7 +146,7 @@ export function EditorSubbar({
           onClick={onTriggerExpansion}
           title={`原位括号扩写 (${formatShortcut("Alt+E")} / ${formatShortcut("Alt+Shift+E")})`}
         >
-          <Sparkles size={13} />
+          <Sparkle size={14} weight="duotone" />
           <span className="ns-subbar-label">扩写</span>
         </button>
 
@@ -153,7 +160,7 @@ export function EditorSubbar({
             onClick={onCopyPureManuscript}
             title={`一键复制本章纯净正文 (${formatShortcut("Mod+Shift+C")})`}
           >
-            <Copy size={13} />
+            <Copy size={14} />
           </button>
           <button
             type="button"
@@ -161,7 +168,7 @@ export function EditorSubbar({
             onClick={onToggleBacklinks}
             title="查看引用当前笔记的反向链接"
           >
-            <Link2 size={12} />
+            <LinkSimple size={13} />
             <span>{backlinksCount}</span>
           </button>
           {isManuscript && (
@@ -171,7 +178,7 @@ export function EditorSubbar({
               onClick={onToggleTimeMachine}
               title="历史快照（查看/回退过往版本，不等同于保存当前原稿）"
             >
-              <History size={12} />
+              <ClockCounterClockwise size={13} />
               <span className="ns-subbar-label">历史快照</span>
             </button>
           )}
@@ -195,7 +202,7 @@ export function EditorSubbar({
               onClick={onSave}
               title={`保存当前原稿 (${formatShortcut("Mod+S")})`}
             >
-              <Save size={12} />
+              <FloppyDisk size={13} />
               <span>{saving ? "保存中…" : "保存原稿"}</span>
             </button>
           </>

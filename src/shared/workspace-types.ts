@@ -47,6 +47,26 @@ export interface RecentWorkspaceEntry {
   lastOpenedAt: string;
 }
 
+export interface BookshelfBookEntry {
+  id: string;
+  title: string;
+  bookRoot: string;
+  workspaceRoot: string;
+  workspaceMode: WorkspaceMode;
+  source: "primary-vault" | "standalone";
+  wordCount: number;
+  chapterCount: number;
+  updatedAt: string;
+  coverDataUrl?: string;
+  coverColorIndex: number;
+}
+
+export interface BookshelfCatalogState {
+  primaryVaultPath: string | null;
+  primaryVaultName: string | null;
+  books: BookshelfBookEntry[];
+}
+
 export interface WorkspaceChangeEvent {
   type: "add" | "change" | "unlink" | "addDir" | "unlinkDir";
   relPath: string;
@@ -74,6 +94,7 @@ export interface AppSettings {
   expansionPrefs?: ExpansionGlobalPreferences;
   externalReferenceDbPath?: string | null;
   kbPriorityEnabled?: boolean;
+  standaloneBookPaths?: string[];
 }
 
 export interface DraftRecoveryEntry {

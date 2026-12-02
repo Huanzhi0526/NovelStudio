@@ -3,7 +3,9 @@ import type {
   AssistantBookScopePayload,
   AssistantRuntimeState,
   AssistantSendPayload,
-  IpcResult
+  IpcResult,
+  SkillPackageInfo,
+  SkillsOverviewState
 } from "../../shared/types";
 import type { AssistantService } from "../agent/assistant-service";
 import { assertTrustedIpcSender } from "./ipc-guard";
@@ -161,6 +163,18 @@ export function registerAssistantIpcHandlers(assistantService: AssistantService)
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         return assistantService.respondPermission(payload, payload.id, payload.optionId);
+      })
+  );
+
+  ipcMain.handle(
+    "skills:importPath",
+    (
+      event,
+      payload: { path: string; bookKey?: string }
+    ): Promise<IpcResult<{ imported: SkillPackageInfo; overview: SkillsOverviewState }>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        return assistantService.importSkillFromPath(payload?.path ?? "", payload?.bookKey);
       })
   );
 }

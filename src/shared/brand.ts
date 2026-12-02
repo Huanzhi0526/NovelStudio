@@ -16,6 +16,7 @@ export const BOARD_CONFIG_FILENAME = "board.json";
 export const ORDER_CONFIG_FILENAME = "order.json";
 export const BOOK_PREFS_FILENAME = "book.json";
 export const FORESHADOWS_CONFIG_FILENAME = "foreshadows.json";
+export const CARDS_CONFIG_FILENAME = "cards.json";
 
 export const MANUSCRIPT_DIR_NAME = "正文";
 export const AGENTS_FILENAME = "AGENTS.md";

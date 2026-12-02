@@ -342,3 +342,115 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* Instant Handoff Notice Banner & Slash Glyph */
+.ns-asst-handoff-notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-primary);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.ns-asst-handoff-notice-icon {
+  flex-shrink: 0;
+}
+
+.ns-asst-handoff-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ns-asst-handoff-notice-close {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.ns-asst-slash-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+/* Expandable Handoff Divider Card in Timeline */
+.ns-asst-handoff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.ns-asst-handoff-pill.is-interactive {
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-asst-handoff-pill.is-interactive:hover:not(:disabled),
+.ns-asst-handoff-pill.is-interactive.is-expanded {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ns-asst-handoff-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  color: var(--accent-text);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.ns-asst-handoff-drawer {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-asst-handoff-route {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-asst-handoff-route-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-asst-handoff-summary {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}

@@ -9,6 +9,12 @@ import type {
   WorkspaceMode
 } from "../../shared/types";
 
+export interface PendingBoardFocusTarget {
+  pageId: string;
+  nodeIds: string[];
+  ts: number;
+}
+
 export interface BoardStoreState {
   bookId: string | null;
   bookRoot: string | null;
@@ -21,7 +27,7 @@ export interface BoardStoreState {
   saving: boolean;
   saveStatus: "idle" | "saving" | "saved" | "error";
   error: string | null;
-  scratchpadOpen: boolean;
+  pendingFocusTarget: PendingBoardFocusTarget | null;
 
   loadBoard(bookId: string, bookRoot: string): Promise<void>;
   loadOutlinePresetData(
@@ -37,8 +43,8 @@ export interface BoardStoreState {
   ): Promise<boolean>;
   applyRemoteBoardChanged(event: BoardChangedEvent): void;
   initBoardSubscription(): () => void;
-  toggleScratchpad(): void;
-  setScratchpadOpen(open: boolean): void;
+  focusBoardTarget(pageId: string, nodeIds: string[]): void;
+  clearPendingFocusTarget(): void;
   clearBoard(): void;
 }
 
@@ -46,18 +52,9 @@ function normalizePathCompare(pathStr: string | null | undefined): string {
   return String(pathStr ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
-function collectBoardPaths(board: BookVisualBoard | null): string[] {
-  if (!board) return [];
-  const set = new Set<string>();
-  for (const page of board.pages) {
-    for (const node of page.nodes) {
-      if (node.linkedRelPath) set.add(node.linkedRelPath);
-    }
-  }
-  for (const card of board.scratchpad) {
-    if (card.linkedRelPath) set.add(card.linkedRelPath);
-  }
-  return Array.from(set);
+function collectBoardPaths(_board: BookVisualBoard | null): string[] {
+  // Cards and their doc origins live in useCardStore (.novel-studio/cards.json).
+  return [];
 }
 
 export function toWorkspaceRelPath(
@@ -119,7 +116,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   saving: false,
   saveStatus: "idle",
   error: null,
-  scratchpadOpen: true,
+  pendingFocusTarget: null,
 
   loadBoard: async (bookId, bookRoot) => {
     const api = getApi();
@@ -141,7 +138,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         loading: true,
         saving: false,
         saveStatus: "idle",
-        error: null
+        error: null,
+        pendingFocusTarget: null
       });
     }
     const res = await api.board.read({ bookId, bookRoot });
@@ -160,10 +158,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return;
     }
     set({ board: res.data, loadedBookRoot: bookRoot, loading: false, error: null });
-    const activePage =
-      res.data.pages.find((p) => p.id === res.data.activePageId) ?? res.data.pages[0];
     void get().loadOutlinePresetData(bookId, bookRoot, {
-      sourceDir: activePage?.presetSourceDir,
       relPaths: collectBoardPaths(res.data)
     });
   },
@@ -231,7 +226,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
     const optimistic: BookVisualBoard = {
       ...nextBoard,
-      version: 2,
+      version: 3,
       updatedAt: new Date().toISOString()
     };
     set({ board: optimistic, saving: true, saveStatus: "saving", error: null });
@@ -271,7 +266,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (optimisticUpdater) {
       const next = optimisticUpdater(prevBoard);
       set({
-        board: { ...next, version: 2, updatedAt: new Date().toISOString() },
+        board: { ...next, version: 3, updatedAt: new Date().toISOString() },
         saving: true,
         saveStatus: "saving",
         error: null
@@ -313,8 +308,32 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     });
   },
 
-  toggleScratchpad: () => set((s) => ({ scratchpadOpen: !s.scratchpadOpen })),
-  setScratchpadOpen: (scratchpadOpen) => set({ scratchpadOpen }),
+  focusBoardTarget: (pageId, nodeIds) => {
+    set({
+      pendingFocusTarget: {
+        pageId,
+        nodeIds: [...nodeIds],
+        ts: Date.now()
+      }
+    });
+    const { board, patchBoard } = get();
+    if (
+      board &&
+      board.activePageId !== pageId &&
+      board.pages.some((page) => page.id === pageId)
+    ) {
+      void patchBoard([{ op: "setActivePage", id: pageId }], (prev) => ({
+        ...prev,
+        activePageId: pageId
+      }));
+    }
+  },
+
+  clearPendingFocusTarget: () => {
+    if (get().pendingFocusTarget !== null) {
+      set({ pendingFocusTarget: null });
+    }
+  },
 
   clearBoard: () => {
     boardReqSeq++;
@@ -330,7 +349,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       presetLoading: false,
       saving: false,
       saveStatus: "idle",
-      error: null
+      error: null,
+      pendingFocusTarget: null
     });
   }
 }));

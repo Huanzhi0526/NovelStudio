@@ -1,7 +1,6 @@
-import { AlertCircle } from "lucide-react";
+import { WarningCircle } from "@phosphor-icons/react";
 import type { BookContextInfo, WorkspaceSnapshot } from "../../shared/types";
 import { useBoardStore } from "../stores/board-store";
-import { ScratchpadTray } from "./ScratchpadTray";
 import { StorylineCanvas } from "./StorylineCanvas";
 
 export interface BoardDrawerPanelProps {
@@ -46,7 +45,7 @@ export function BoardDrawerPanel({
   if (!board || !isLoadedForActiveBook) {
     return (
       <div className="ns-board-empty is-error">
-        <AlertCircle size={15} />
+        <WarningCircle size={16} />
         <span>{error || "未能加载当前作品的故事看板数据"}</span>
       </div>
     );
@@ -65,30 +64,20 @@ export function BoardDrawerPanel({
     <div className="ns-board-panel-root">
       {error && (
         <div className="ns-board-error-strip">
-          <AlertCircle size={13} />
+          <WarningCircle size={14} />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="ns-board-workspace-split">
-        <StorylineCanvas
-          board={board}
-          page={page}
-          snapshot={snapshot}
-          activeBook={activeBook}
-          activeRelPath={activeRelPath}
-          isPopout={isPopout}
-          isMaximized={isMaximized}
-        />
-
-        <ScratchpadTray
-          board={board}
-          page={page}
-          snapshot={snapshot}
-          activeBook={activeBook}
-          isPopout={isPopout}
-        />
-      </div>
+      <StorylineCanvas
+        board={board}
+        page={page}
+        snapshot={snapshot}
+        activeBook={activeBook}
+        activeRelPath={activeRelPath}
+        isPopout={isPopout}
+        isMaximized={isMaximized}
+      />
     </div>
   );
 }

@@ -40,6 +40,7 @@ export type {
   BoardPatchOp,
   BookVisualBoard,
   BookVisualBoardV1,
+  BookVisualBoardV2,
   CurvePoint,
   CurveSeries,
   OutlinePresetData,
@@ -49,7 +50,10 @@ export type {
   OutlineTreeNode,
   StoryBoardEdge,
   StoryBoardNode,
+  StoryCanvasCardPlacement,
+  StoryCanvasFrame,
   StoryCanvasPage,
+  StoryCanvasPageV2,
   StoryEdgeStyle,
   StoryNodeKind,
   StoryScratchCard,
@@ -58,6 +62,19 @@ export type {
   StorylineLane
 } from "./board-types";
 export { MAX_STORY_GROUP_DEPTH } from "./board-types";
+
+export {
+  BOOK_CARD_COLORS,
+  isBookCardColor,
+  normalizeCardColor,
+  type BookCard,
+  type BookCardChangedEvent,
+  type BookCardColor,
+  type BookCardCollection,
+  type BookCardOrigin,
+  type BookCardUpsertInput,
+  type ExportCardToMdResult
+} from "./card-types";
 
 export interface BookOrderConfig {
   version: 1;
@@ -140,6 +157,8 @@ export type IpcResult<T> =
 
 export type {
   AppSettings,
+  BookshelfBookEntry,
+  BookshelfCatalogState,
   DraftRecoveryEntry,
   FileTreeNode,
   NormalizeChapterItem,

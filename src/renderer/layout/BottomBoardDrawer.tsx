@@ -1,12 +1,12 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  BarChart3,
-  ChevronDown,
-  ExternalLink,
-  Maximize2,
-  Minimize2,
-  Pin
-} from "lucide-react";
+  ArrowSquareOut,
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  CaretDown,
+  ChartBar,
+  PushPin
+} from "@phosphor-icons/react";
 import { formatShortcut } from "../../shared/shortcut-label";
 import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
 import { BoardPageTabs } from "../board/BoardPageTabs";
@@ -144,7 +144,7 @@ export function BottomBoardDrawer() {
                 aria-label="弹出故事看板到独立窗口"
                 onClick={() => void handlePopoutBoard()}
               >
-                <ExternalLink size={13} />
+                <ArrowSquareOut size={14} />
               </button>
               <button
                 type="button"
@@ -152,7 +152,7 @@ export function BottomBoardDrawer() {
                 title={bottomDrawerMaximized ? "还原抽屉高度" : "最大化铺满工作区"}
                 onClick={toggleBottomDrawerMaximized}
               >
-                {bottomDrawerMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                {bottomDrawerMaximized ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
               </button>
               <button
                 type="button"
@@ -160,7 +160,7 @@ export function BottomBoardDrawer() {
                 title={`收起故事看板 (${formatShortcut("Alt+B")})`}
                 onClick={toggleBottomDrawer}
               >
-                <ChevronDown size={15} />
+                <CaretDown size={15} />
               </button>
             </div>
           </div>
@@ -184,7 +184,7 @@ export function BottomBoardDrawer() {
             onClick={toggleBottomDrawer}
             title={`唤起/收起图形化故事看板 (${formatShortcut("Alt+B")})`}
           >
-            <BarChart3 size={13} />
+            <ChartBar size={13} />
             <span>看板</span>
           </button>
 
@@ -208,7 +208,7 @@ export function BottomBoardDrawer() {
         <div className="ns-statusbar-right">
           {activeBook && (
             <span className="ns-status-item">
-              {bookLocked && <Pin size={11} style={{ color: "var(--accent-primary)" }} />}
+              {bookLocked && <PushPin size={11} style={{ color: "var(--accent-primary)" }} />}
               <span>《{activeBook.title}》</span>
             </span>
           )}

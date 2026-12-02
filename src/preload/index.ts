@@ -17,6 +17,10 @@ import type {
   AutoOutlineItem,
   BoardChangedEvent,
   BoardPatchOp,
+  BookCard,
+  BookCardChangedEvent,
+  BookCardCollection,
+  BookCardUpsertInput,
   BookContextInfo,
   BookExportPreviewResult,
   BookExportRequest,
@@ -25,6 +29,7 @@ import type {
   BookForeshadowStore,
   BookIndexData,
   BookPreferences,
+  BookshelfCatalogState,
   BookVisualBoard,
   BookVolumeChoice,
   BookWritingStats,
@@ -36,6 +41,7 @@ import type {
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
   ExpansionStreamEvent,
+  ExportCardToMdResult,
   ForeshadowChangedEvent,
   ForeshadowItem,
   ForeshadowStatus,
@@ -128,6 +134,35 @@ export interface NovelBridgeApi {
       bookId?: string;
     }): Promise<IpcResult<WorkspaceTemplateItem[]>>;
   };
+  bookshelf: {
+    list(): Promise<IpcResult<BookshelfCatalogState>>;
+    setPrimaryVault(
+      folderPath?: string
+    ): Promise<IpcResult<{ canceled: boolean; catalog: BookshelfCatalogState }>>;
+    importLocalBook(
+      folderPath?: string
+    ): Promise<IpcResult<{ canceled: boolean; catalog: BookshelfCatalogState }>>;
+    createBook(payload: {
+      title: string;
+      parentDir?: string;
+      coverImagePath?: string;
+    }): Promise<
+      IpcResult<{
+        bookRoot: string;
+        workspaceRoot: string;
+        bookId: string;
+        catalog: BookshelfCatalogState;
+      }>
+    >;
+    pickCoverImage(): Promise<IpcResult<{ canceled: boolean; path?: string }>>;
+    setCover(payload: {
+      bookRoot: string;
+      imagePath: string;
+    }): Promise<IpcResult<BookshelfCatalogState>>;
+    clearCover(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
+    removeFromShelf(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
+    revealFolder(payload: { bookRoot: string }): Promise<IpcResult<{ revealed: boolean }>>;
+  };
   drafts: {
     save(payload: {
       workspaceRoot?: string;
@@ -216,6 +251,25 @@ export interface NovelBridgeApi {
       bookRoot?: string;
       id: string;
     }): Promise<IpcResult<{ store: BookForeshadowStore; deleted: boolean }>>;
+  };
+  cards: {
+    list(payload?: { bookId?: string; bookRoot?: string }): Promise<IpcResult<BookCardCollection>>;
+    upsert(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      input: BookCardUpsertInput;
+    }): Promise<IpcResult<{ collection: BookCardCollection; card: BookCard }>>;
+    delete(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      id: string;
+    }): Promise<IpcResult<{ collection: BookCardCollection; deleted: boolean }>>;
+    exportToMd(payload: {
+      bookId?: string;
+      bookRoot?: string;
+      cardId: string;
+      targetDir?: string;
+    }): Promise<IpcResult<ExportCardToMdResult>>;
   };
   graph: {
     getEntityGraph(payload?: {
@@ -306,6 +360,10 @@ export interface NovelBridgeApi {
     importZip(
       bookKey?: string
     ): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>>;
+    importPath(
+      path: string,
+      bookKey?: string
+    ): Promise<IpcResult<{ imported: SkillPackageInfo; overview: SkillsOverviewState }>>;
     delete(payload: { skillId: string; bookKey?: string }): Promise<IpcResult<SkillsOverviewState>>;
     setGlobalEnabled(payload: {
       skillId: string;
@@ -519,6 +577,7 @@ export interface NovelBridgeApi {
   onAssistantEvent(listener: (event: AssistantStreamEvent) => void): () => void;
   onExpansionChunk(listener: (event: ExpansionStreamEvent) => void): () => void;
   onBoardChanged(listener: (event: BoardChangedEvent) => void): () => void;
+  onCardsChanged(listener: (event: BookCardChangedEvent) => void): () => void;
   onForeshadowChanged(listener: (event: ForeshadowChangedEvent) => void): () => void;
   onOpenFileInMain(listener: (relPath: string) => void): () => void;
   onUpdateStateChanged(listener: (state: UpdateStateSnapshot) => void): () => void;
@@ -549,6 +608,17 @@ const novelApi: NovelBridgeApi = {
     reorderDirectory: (payload) => ipcRenderer.invoke("workspace:reorderDirectory", payload),
     normalizeChapters: (payload) => ipcRenderer.invoke("workspace:normalizeChapters", payload),
     listTemplates: (payload) => ipcRenderer.invoke("workspace:listTemplates", payload)
+  },
+  bookshelf: {
+    list: () => ipcRenderer.invoke("bookshelf:list"),
+    setPrimaryVault: (folderPath) => ipcRenderer.invoke("bookshelf:setPrimaryVault", folderPath),
+    importLocalBook: (folderPath) => ipcRenderer.invoke("bookshelf:importLocalBook", folderPath),
+    createBook: (payload) => ipcRenderer.invoke("bookshelf:createBook", payload),
+    pickCoverImage: () => ipcRenderer.invoke("bookshelf:pickCoverImage"),
+    setCover: (payload) => ipcRenderer.invoke("bookshelf:setCover", payload),
+    clearCover: (payload) => ipcRenderer.invoke("bookshelf:clearCover", payload),
+    removeFromShelf: (payload) => ipcRenderer.invoke("bookshelf:removeFromShelf", payload),
+    revealFolder: (payload) => ipcRenderer.invoke("bookshelf:revealFolder", payload)
   },
   drafts: {
     save: (payload) => ipcRenderer.invoke("drafts:save", payload),
@@ -581,6 +651,12 @@ const novelApi: NovelBridgeApi = {
     upsert: (payload) => ipcRenderer.invoke("foreshadow:upsert", payload),
     toggleStatus: (payload) => ipcRenderer.invoke("foreshadow:toggleStatus", payload),
     delete: (payload) => ipcRenderer.invoke("foreshadow:delete", payload)
+  },
+  cards: {
+    list: (payload) => ipcRenderer.invoke("cards:list", payload),
+    upsert: (payload) => ipcRenderer.invoke("cards:upsert", payload),
+    delete: (payload) => ipcRenderer.invoke("cards:delete", payload),
+    exportToMd: (payload) => ipcRenderer.invoke("cards:exportToMd", payload)
   },
   graph: {
     getEntityGraph: (payload) => ipcRenderer.invoke("graph:getEntityGraph", payload)
@@ -622,6 +698,7 @@ const novelApi: NovelBridgeApi = {
     list: (bookKey) => ipcRenderer.invoke("skills:list", bookKey),
     importFolder: (bookKey) => ipcRenderer.invoke("skills:importFolder", bookKey),
     importZip: (bookKey) => ipcRenderer.invoke("skills:importZip", bookKey),
+    importPath: (path, bookKey) => ipcRenderer.invoke("skills:importPath", { path, bookKey }),
     delete: (payload) => ipcRenderer.invoke("skills:delete", payload),
     setGlobalEnabled: (payload) => ipcRenderer.invoke("skills:setGlobalEnabled", payload),
     setBookEnabled: (payload) => ipcRenderer.invoke("skills:setBookEnabled", payload),
@@ -790,6 +867,15 @@ const novelApi: NovelBridgeApi = {
     ipcRenderer.on("board:changed", handler);
     return () => {
       ipcRenderer.removeListener("board:changed", handler);
+    };
+  },
+  onCardsChanged: (listener) => {
+    const handler = (_event: IpcRendererEvent, event: BookCardChangedEvent) => {
+      listener(event);
+    };
+    ipcRenderer.on("cards:changed", handler);
+    return () => {
+      ipcRenderer.removeListener("cards:changed", handler);
     };
   },
   onForeshadowChanged: (listener) => {

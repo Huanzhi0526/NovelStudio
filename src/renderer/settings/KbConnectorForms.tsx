@@ -1,5 +1,6 @@
-import { Database, FolderOpen, Sparkles } from "lucide-react";
+import { Database, FolderOpen, Sparkle } from "@phosphor-icons/react";
 import type { KbConnectorKind } from "../../shared/types";
+import { DropZoneBox, FlatSelect, SwitchToggle } from "../components/ui";
 
 export interface LocalDataConnectorFormProps {
   name: string;
@@ -10,9 +11,21 @@ export interface LocalDataConnectorFormProps {
   onPathChange: (val: string) => void;
   onDefaultEnabledChange: (val: boolean) => void;
   onPickLocal: (mode: "directory" | "sqlite-file") => void;
+  onMissingDropPaths?: () => void;
   onCancel: () => void;
   onSubmit: () => void;
 }
+
+const SVC_KIND_OPTIONS = [
+  { value: "mcp-http", label: "MCP HTTP（远程或本机服务）" },
+  { value: "mcp-stdio", label: "MCP stdio（本机只读子进程）" },
+  { value: "http-api", label: "只读 HTTP 接口（GET / POST）" }
+] as const;
+
+const HTTP_METHOD_OPTIONS = [
+  { value: "POST", label: "POST (JSON)" },
+  { value: "GET", label: "GET (Query)" }
+] as const;
 
 export function LocalDataConnectorForm({
   name,
@@ -23,6 +36,7 @@ export function LocalDataConnectorForm({
   onPathChange,
   onDefaultEnabledChange,
   onPickLocal,
+  onMissingDropPaths,
   onCancel,
   onSubmit
 }: LocalDataConnectorFormProps) {
@@ -30,8 +44,8 @@ export function LocalDataConnectorForm({
     <div className="ns-settings-form-card">
       <div className="ns-settings-form-head">
         <div>
-          <h4>① 挂载本地数据目录或 .sqlite / .db 数据库</h4>
-          <p>支持任意自定义表结构的 SQLite 拆书库与多级资料目录，纯只读检索，绝不执行目录内任何脚本。</p>
+          <h4>挂载本地目录或 SQLite 数据库</h4>
+          <p>纯只读访问，支持直接拖入文件夹或 .sqlite / .db 文件。</p>
         </div>
       </div>
 
@@ -47,42 +61,50 @@ export function LocalDataConnectorForm({
       </div>
 
       <div className="ns-field">
-        <label className="ns-field-label">本地路径（文件夹或 .sqlite / .db / .sqlite3 文件）</label>
-        <div className="ns-field-input-row">
-          <input
-            type="text"
-            className="ns-input"
-            placeholder="选择或粘贴本地文件夹或数据库文件绝对路径"
-            value={path}
-            onChange={(e) => onPathChange(e.target.value)}
-          />
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact"
-            onClick={() => onPickLocal("directory")}
-          >
-            <FolderOpen size={12} />
-            <span>选目录</span>
-          </button>
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact"
-            onClick={() => onPickLocal("sqlite-file")}
-          >
-            <Database size={12} />
-            <span>选数据库</span>
-          </button>
-        </div>
+        <label className="ns-field-label">本地路径</label>
+        <DropZoneBox
+          className="ns-kb-local-dropzone"
+          onDropPaths={(paths) => {
+            if (paths[0]) onPathChange(paths[0]);
+          }}
+          onMissingPaths={onMissingDropPaths}
+          ariaLabel="拖入本地文件夹或 SQLite 数据库文件"
+        >
+          <div className="ns-field-input-row">
+            <input
+              type="text"
+              className="ns-input"
+              placeholder="拖入或选择文件夹、.sqlite / .db 文件路径"
+              value={path}
+              onChange={(e) => onPathChange(e.target.value)}
+            />
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact"
+              onClick={() => onPickLocal("directory")}
+            >
+              <FolderOpen size={13} />
+              <span>选目录</span>
+            </button>
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact"
+              onClick={() => onPickLocal("sqlite-file")}
+            >
+              <Database size={13} />
+              <span>选数据库</span>
+            </button>
+          </div>
+          <span className="ns-kb-local-drop-hint">可直接将文件夹或 .sqlite / .db 文件拖入此框</span>
+        </DropZoneBox>
       </div>
 
-      <label className="ns-checkbox-label">
-        <input
-          type="checkbox"
-          checked={defaultEnabled}
-          onChange={(e) => onDefaultEnabledChange(e.target.checked)}
-        />
-        <span>对所有作品默认启用</span>
-      </label>
+      <SwitchToggle
+        size="sm"
+        checked={defaultEnabled}
+        onChange={onDefaultEnabledChange}
+        label="对所有作品默认启用"
+      />
 
       <div className="ns-settings-form-actions">
         <button type="button" className="ns-btn ns-btn-compact" onClick={onCancel}>
@@ -94,7 +116,7 @@ export function LocalDataConnectorForm({
           disabled={submitting}
           onClick={onSubmit}
         >
-          <Sparkles size={12} />
+          <Sparkle size={13} />
           <span>{submitting ? "添加中…" : "添加并识别适配"}</span>
         </button>
       </div>
@@ -165,25 +187,20 @@ export function ExternalServiceConnectorForm({
     <div className="ns-settings-form-card">
       <div className="ns-settings-form-head">
         <div>
-          <h4>② 连接外部知识库 MCP Server 或 HTTP 检索接口</h4>
-          <p>
-            原汁原味调用您现有的知识库检索服务（如 Cherry Studio / AnythingLLM / 思源笔记或自建接口）；访问令牌将加密保存于本机钥匙串，绝不明文落盘。
-          </p>
+          <h4>连接外部 MCP Server 或 HTTP 检索接口</h4>
+          <p>只读调用现有检索服务，访问令牌将加密保存于本机钥匙串。</p>
         </div>
       </div>
 
       <div className="ns-field-row-2">
         <div className="ns-field">
           <label className="ns-field-label">接入协议</label>
-          <select
-            className="ns-select"
+          <FlatSelect
+            ariaLabel="接入协议"
             value={svcKind}
-            onChange={(e) => onKindChange(e.target.value as Exclude<KbConnectorKind, "local-data">)}
-          >
-            <option value="mcp-http">MCP HTTP（远程或本机 MCP 服务）</option>
-            <option value="mcp-stdio">MCP stdio（本机只读子进程）</option>
-            <option value="http-api">只读 HTTP 检索接口（GET / POST）</option>
-          </select>
+            options={SVC_KIND_OPTIONS}
+            onChange={(val) => onKindChange(val as Exclude<KbConnectorKind, "local-data">)}
+          />
         </div>
         <div className="ns-field">
           <label className="ns-field-label">连接器名称（可选）</label>
@@ -236,7 +253,7 @@ export function ExternalServiceConnectorForm({
         <>
           <div className="ns-field">
             <label className="ns-field-label">
-              服务地址（远程须 https://，本机服务支持 http://127.0.0.1）
+              服务地址（远程须 https://，本机支持 http://127.0.0.1）
             </label>
             <input
               type="text"
@@ -251,14 +268,12 @@ export function ExternalServiceConnectorForm({
             <div className="ns-field-row-2">
               <div className="ns-field">
                 <label className="ns-field-label">请求方式</label>
-                <select
-                  className="ns-select"
+                <FlatSelect
+                  ariaLabel="请求方式"
                   value={method}
-                  onChange={(e) => onMethodChange(e.target.value as "GET" | "POST")}
-                >
-                  <option value="POST">POST (JSON)</option>
-                  <option value="GET">GET (Query)</option>
-                </select>
+                  options={HTTP_METHOD_OPTIONS}
+                  onChange={(val) => onMethodChange(val as "GET" | "POST")}
+                />
               </div>
               <div className="ns-field">
                 <label className="ns-field-label">检索参数名</label>
@@ -310,14 +325,12 @@ export function ExternalServiceConnectorForm({
         </>
       )}
 
-      <label className="ns-checkbox-label">
-        <input
-          type="checkbox"
-          checked={defaultEnabled}
-          onChange={(e) => onDefaultEnabledChange(e.target.checked)}
-        />
-        <span>对所有作品默认启用</span>
-      </label>
+      <SwitchToggle
+        size="sm"
+        checked={defaultEnabled}
+        onChange={onDefaultEnabledChange}
+        label="对所有作品默认启用"
+      />
 
       <div className="ns-settings-form-actions">
         <button type="button" className="ns-btn ns-btn-compact" onClick={onCancel}>
@@ -329,7 +342,7 @@ export function ExternalServiceConnectorForm({
           disabled={submitting}
           onClick={onSubmit}
         >
-          <Sparkles size={12} />
+          <Sparkle size={13} />
           <span>{submitting ? "连接中…" : "连接并识别适配"}</span>
         </button>
       </div>

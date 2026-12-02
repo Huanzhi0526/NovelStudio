@@ -1,12 +1,14 @@
 import {
-  BookPlus,
-  FilePlus2,
+  ArrowSquareOut,
+  BookBookmark,
+  Cards,
+  FilePlus,
   FolderPlus,
-  LayoutGrid,
-  ListOrdered,
-  Pencil,
-  Trash2
-} from "lucide-react";
+  ListNumbers,
+  PencilSimple,
+  SquaresFour,
+  Trash
+} from "@phosphor-icons/react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import type { DocCreateCategory } from "../../shared/doc-templates";
 import type { BookContextInfo, FileTreeNode, WorkspaceMode } from "../../shared/types";
@@ -27,6 +29,8 @@ export interface FileTreeContextMenuProps {
   ) => void;
   onCreateFolder: (baseDirRelPath: string) => void;
   onNormalizeChapters: (book: BookContextInfo, folderRelPath: string) => void;
+  onCreateCardFromFile?: (node: FileTreeNode) => void;
+  onOpenEntityModal?: (node: FileTreeNode) => void;
   onRenameNode: (nodeId: string) => void;
   onDeleteNode: (node: FileTreeNode) => void;
 }
@@ -38,6 +42,20 @@ function inferCategoryFromFolder(folderRel: string): DocCreateCategory {
   if (segs.includes("大纲")) return "outline";
   if (segs.includes("白板")) return "canvas";
   return "chapter";
+}
+
+function isEntityDocNode(node: FileTreeNode): boolean {
+  if (node.kind !== "file" || node.extension !== ".md") return false;
+  const segs = node.relPath.split("/").filter(Boolean);
+  return segs.some(
+    (s) =>
+      s === "大纲" ||
+      s === "人物" ||
+      s === "人设" ||
+      s === "角色" ||
+      s === "设定" ||
+      s === "世界观"
+  );
 }
 
 function isManuscriptFolderNode(node: FileTreeNode, mode: WorkspaceMode): boolean {
@@ -61,9 +79,14 @@ export function FileTreeContextMenu({
   onOpenCreateDoc,
   onCreateFolder,
   onNormalizeChapters,
+  onCreateCardFromFile,
+  onOpenEntityModal,
   onRenameNode,
   onDeleteNode
 }: FileTreeContextMenuProps) {
+  const isMarkdownFile = Boolean(node && node.kind === "file" && node.extension === ".md");
+  const isEntityDoc = Boolean(node && isEntityDocNode(node));
+
   return (
     <div
       className="ns-context-menu"
@@ -79,7 +102,7 @@ export function FileTreeContextMenu({
             onCreateBook();
           }}
         >
-          <BookPlus size={13} />
+          <BookBookmark size={14} />
           <span>新建作品</span>
         </button>
       )}
@@ -99,7 +122,7 @@ export function FileTreeContextMenu({
               onOpenCreateDoc(cat === "canvas" ? "chapter" : cat, dir, contextBook);
             }}
           >
-            <FilePlus2 size={13} />
+            <FilePlus size={14} />
             <span>新建文档</span>
           </button>
 
@@ -115,7 +138,7 @@ export function FileTreeContextMenu({
               onOpenCreateDoc("canvas", dir, contextBook);
             }}
           >
-            <LayoutGrid size={13} />
+            <SquaresFour size={14} />
             <span>新建自由白板</span>
           </button>
         </>
@@ -129,9 +152,41 @@ export function FileTreeContextMenu({
           onCreateFolder(contextFolderRel);
         }}
       >
-        <FolderPlus size={13} />
+        <FolderPlus size={14} />
         <span>新建文件夹</span>
       </button>
+
+      {node && isMarkdownFile && (
+        <>
+          <div className="ns-ctx-sep" />
+          {onCreateCardFromFile && (
+            <button
+              type="button"
+              className="ns-ctx-item"
+              onClick={() => {
+                onClose();
+                onCreateCardFromFile(node);
+              }}
+            >
+              <Cards size={14} />
+              <span>生成卡片</span>
+            </button>
+          )}
+          {isEntityDoc && onOpenEntityModal && (
+            <button
+              type="button"
+              className="ns-ctx-item"
+              onClick={() => {
+                onClose();
+                onOpenEntityModal(node);
+              }}
+            >
+              <ArrowSquareOut size={14} />
+              <span>弹窗查看 / 收到侧栏</span>
+            </button>
+          )}
+        </>
+      )}
 
       {node && contextBook && isManuscriptFolderNode(node, mode) && (
         <>
@@ -144,7 +199,7 @@ export function FileTreeContextMenu({
               onNormalizeChapters(contextBook, node.relPath);
             }}
           >
-            <ListOrdered size={13} />
+            <ListNumbers size={14} />
             <span>按当前排列顺序批量规范化章节前缀编号</span>
           </button>
         </>
@@ -161,7 +216,7 @@ export function FileTreeContextMenu({
               onRenameNode(node.id);
             }}
           >
-            <Pencil size={13} />
+            <PencilSimple size={14} />
             <span>重命名</span>
           </button>
           <button
@@ -172,7 +227,7 @@ export function FileTreeContextMenu({
               onDeleteNode(node);
             }}
           >
-            <Trash2 size={13} />
+            <Trash size={14} />
             <span>删除</span>
           </button>
         </>

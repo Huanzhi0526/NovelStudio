@@ -1,51 +1,103 @@
 import {
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
-  FolderPlus,
-  StickyNote,
-  Trash2,
-  Ungroup,
+  ArrowSquareOut,
+  Export,
+  FrameCorners,
+  GitBranch,
+  PushPin,
+  Trash,
   X
-} from "lucide-react";
-import type { StoryBoardEdge, StoryBoardNode } from "../../shared/types";
-import { BOARD_PALETTE_COLORS, type BookMdChoice } from "./board-utils";
-import { CommitInput } from "./CommitInput";
+} from "@phosphor-icons/react";
+import type {
+  BookCard,
+  BookCardColor,
+  BookCardUpsertInput,
+  StoryBoardEdge,
+  StoryCanvasCardPlacement,
+  StoryCanvasFrame
+} from "../../shared/types";
+import { FlatSelect, PathToken, SwitchToggle, type FlatSelectOption } from "../components/ui";
+import { CARD_PALETTE_OPTIONS, isBrokenBoardLink, type BookMdChoice } from "./board-utils";
+import { CommitInput, CommitTextarea } from "./CommitInput";
 
 export interface StoryNodeInspectorProps {
-  node: StoryBoardNode | null;
+  placement: StoryCanvasCardPlacement | null;
+  card: BookCard | null;
+  frame: StoryCanvasFrame | null;
   edge: StoryBoardEdge | null;
-  selectedNodeCount: number;
+  selectedPlacementIds: readonly string[];
   mdChoices: ReadonlyArray<BookMdChoice>;
-  onUpdateNode: (node: StoryBoardNode) => void;
-  onDeleteNode: (nodeId: string) => void;
-  onMoveToScratchpad: (nodeId: string) => void;
-  onToggleGroupCollapse: (nodeId: string) => void;
-  onUnpackGroup: (nodeId: string) => void;
-  onPackSelected: () => void;
-  onOpenFile: (bookRelPath: string) => void;
+  onUpdateCard: (input: BookCardUpsertInput) => void;
+  onPinCard: (cardId: string) => void;
+  onRemovePlacement: (placementId: string) => void;
+  onDeleteCardFromBox: (card: BookCard, placementId: string) => void;
+  onUpdateFrame: (frameId: string, patch: { title?: string; color?: BookCardColor }) => void;
+  onDeleteFrame: (frameId: string) => void;
   onUpdateEdge: (edge: StoryBoardEdge) => void;
   onDeleteEdge: (edgeId: string) => void;
+  onOpenFile: (bookRelPath: string) => void;
+  onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
+  onExportSelectedToCard: () => void;
+  onWrapSelectedInFrame: () => void;
   onClose: () => void;
 }
 
 export function StoryNodeInspector({
-  node,
+  placement,
+  card,
+  frame,
   edge,
-  selectedNodeCount,
+  selectedPlacementIds,
   mdChoices,
-  onUpdateNode,
-  onDeleteNode,
-  onMoveToScratchpad,
-  onToggleGroupCollapse,
-  onUnpackGroup,
-  onPackSelected,
-  onOpenFile,
+  onUpdateCard,
+  onPinCard,
+  onRemovePlacement,
+  onDeleteCardFromBox,
+  onUpdateFrame,
+  onDeleteFrame,
   onUpdateEdge,
   onDeleteEdge,
+  onOpenFile,
+  onFocusBoardTarget,
+  onExportSelectedToCard,
+  onWrapSelectedInFrame,
   onClose
 }: StoryNodeInspectorProps) {
-  if (!node && !edge) return null;
+  const isMultiSelect = selectedPlacementIds.length >= 2 && !edge && !frame;
+
+  if (!isMultiSelect && !edge && !frame && !placement) {
+    return null;
+  }
+
+  if (isMultiSelect) {
+    return (
+      <div className="ns-inspector-bar">
+        <span className="ns-badge is-accent">已选 {selectedPlacementIds.length} 张卡片</span>
+
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact ns-btn-primary"
+          onClick={onExportSelectedToCard}
+        >
+          <Export size={13} />
+          <span>导出为新卡片</span>
+        </button>
+
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact"
+          onClick={onWrapSelectedInFrame}
+        >
+          <FrameCorners size={13} />
+          <span>用画框框起</span>
+        </button>
+
+        <div className="ns-flex-spacer" />
+        <button type="button" className="ns-icon-btn" onClick={onClose} title="收起属性栏">
+          <X size={13} />
+        </button>
+      </div>
+    );
+  }
 
   if (edge) {
     return (
@@ -53,6 +105,7 @@ export function StoryNodeInspector({
         <div className="ns-inspector-field">
           <label>连线注释</label>
           <CommitInput
+            key={`${edge.id}-label`}
             value={edge.label ?? ""}
             placeholder="因果 / 转折 / 伏笔回收…"
             ariaLabel="连线注释"
@@ -62,21 +115,19 @@ export function StoryNodeInspector({
           />
         </div>
 
-        <label className="ns-checkbox-inline">
-          <input
-            type="checkbox"
-            checked={Boolean(edge.dashed)}
-            onChange={(e) => onUpdateEdge({ ...edge, dashed: e.target.checked || undefined })}
-          />
-          <span>虚线暗线</span>
-        </label>
+        <SwitchToggle
+          size="sm"
+          checked={Boolean(edge.dashed)}
+          label="虚线暗线"
+          onChange={(checked) => onUpdateEdge({ ...edge, dashed: checked || undefined })}
+        />
 
         <button
           type="button"
           className="ns-btn ns-btn-compact ns-btn-danger"
           onClick={() => onDeleteEdge(edge.id)}
         >
-          <Trash2 size={12} />
+          <Trash size={12} />
           <span>删除连线</span>
         </button>
 
@@ -88,149 +139,255 @@ export function StoryNodeInspector({
     );
   }
 
-  if (!node) return null;
+  if (frame) {
+    const activeColor: BookCardColor = frame.color ?? "gray";
+    return (
+      <div className="ns-inspector-bar">
+        <div className="ns-inspector-field">
+          <label>画框名称</label>
+          <CommitInput
+            key={`${frame.id}-title`}
+            value={frame.title}
+            required
+            ariaLabel="画框名称"
+            onCommit={(val) => onUpdateFrame(frame.id, { title: val })}
+          />
+        </div>
 
-  const markModified = (next: StoryBoardNode): StoryBoardNode =>
-    next.autoGeneratedByPreset ? { ...next, userModified: true } : next;
+        <div className="ns-inspector-field">
+          <label>色标</label>
+          <div className="ns-color-dots">
+            {CARD_PALETTE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`ns-color-dot ${activeColor === opt.id ? "is-selected" : ""}`}
+                style={{
+                  backgroundColor: opt.bgVar,
+                  borderColor: opt.borderVar
+                }}
+                title={opt.name}
+                onClick={() => onUpdateFrame(frame.id, { color: opt.id })}
+              />
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact ns-btn-danger"
+          title="仅删除背景画框，保留框内所有卡片"
+          onClick={() => onDeleteFrame(frame.id)}
+        >
+          <Trash size={12} />
+          <span>删除画框</span>
+        </button>
+
+        <div className="ns-flex-spacer" />
+        <button type="button" className="ns-icon-btn" onClick={onClose} title="收起属性栏">
+          <X size={13} />
+        </button>
+      </div>
+    );
+  }
+
+  if (!placement) return null;
+
+  if (!card) {
+    return (
+      <div className="ns-inspector-bar">
+        <span className="ns-board-hint">该画布节点对应的卡片原件已从卡片盒删除</span>
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact"
+          onClick={() => onRemovePlacement(placement.id)}
+        >
+          <X size={12} />
+          <span>从画布移除</span>
+        </button>
+        <div className="ns-flex-spacer" />
+        <button type="button" className="ns-icon-btn" onClick={onClose} title="收起属性栏">
+          <X size={13} />
+        </button>
+      </div>
+    );
+  }
+
+  const origin = card.origin;
+  const docRelPath =
+    origin.kind === "doc-excerpt" || origin.kind === "doc-whole" ? origin.relPath : undefined;
+  const isBroken = isBrokenBoardLink(docRelPath, mdChoices);
+
+  const docSelectOptions: FlatSelectOption[] = [
+    { value: "", label: "（不关联文档）" },
+    ...mdChoices.map((ch) => ({ value: ch.bookRelPath, label: ch.label }))
+  ];
+
+  const canBindDocOrigin = origin.kind === "manual" || origin.kind === "doc-whole";
 
   return (
-    <div className="ns-inspector-bar">
+    <div className="ns-inspector-bar ns-inspector-card-mode">
       <div className="ns-inspector-field">
-        <label>{node.kind === "group" ? "分组名" : "标题"}</label>
+        <label>标题</label>
         <CommitInput
-          value={node.title}
+          key={`${card.id}-title`}
+          value={card.title}
           required
-          ariaLabel="节点标题"
-          onCommit={(val) => onUpdateNode(markModified({ ...node, title: val }))}
+          ariaLabel="卡片标题"
+          onCommit={(val) =>
+            onUpdateCard({
+              id: card.id,
+              title: val,
+              content: card.content,
+              color: card.color
+            })
+          }
         />
       </div>
 
-      {node.kind === "card" && (
-        <>
-          <div className="ns-inspector-field is-wide">
-            <label>自定义梗概</label>
-            <CommitInput
-              value={node.summary ?? ""}
-              placeholder="留空时自动展示绑定文档净预览"
-              ariaLabel="自定义梗概"
-              onCommit={(val) =>
-                onUpdateNode(
-                  markModified({
-                    ...node,
-                    summary: val.trim() ? val.trim() : undefined
-                  })
-                )
-              }
-            />
-          </div>
-
-          <div className="ns-inspector-field is-wide">
-            <label>绑定文档</label>
-            <select
-              className="ns-select-compact"
-              value={node.linkedRelPath ?? ""}
-              onChange={(e) =>
-                onUpdateNode(
-                  markModified({
-                    ...node,
-                    linkedRelPath: e.target.value || undefined
-                  })
-                )
-              }
-            >
-              <option value="">（未绑定文档）</option>
-              {mdChoices.map((ch) => (
-                <option key={ch.bookRelPath} value={ch.bookRelPath}>
-                  {ch.label}
-                </option>
-              ))}
-            </select>
-            {node.linkedRelPath && (
-              <button
-                type="button"
-                className="ns-icon-btn"
-                title={`打开 ${node.linkedRelPath}`}
-                onClick={() => onOpenFile(node.linkedRelPath!)}
-              >
-                <ExternalLink size={12} />
-              </button>
-            )}
-          </div>
-        </>
-      )}
+      <div className="ns-inspector-field ns-inspector-field-textarea">
+        <label>内容</label>
+        <CommitTextarea
+          key={`${card.id}-content`}
+          value={card.content}
+          rows={2}
+          placeholder="记录剧情要点、反转线索或设定摘录…"
+          ariaLabel="卡片内容"
+          onCommit={(val) =>
+            onUpdateCard({
+              id: card.id,
+              title: card.title,
+              content: val,
+              color: card.color
+            })
+          }
+        />
+      </div>
 
       <div className="ns-inspector-field">
         <label>色标</label>
         <div className="ns-color-dots">
-          <button
-            type="button"
-            className={`ns-color-dot is-clear ${!node.color ? "is-selected" : ""}`}
-            title="默认主题色"
-            onClick={() => onUpdateNode(markModified({ ...node, color: undefined }))}
-          >
-            ×
-          </button>
-          {BOARD_PALETTE_COLORS.map((c) => (
+          {CARD_PALETTE_OPTIONS.map((opt) => (
             <button
-              key={c.id}
+              key={opt.id}
               type="button"
-              className={`ns-color-dot ${node.color === c.id ? "is-selected" : ""}`}
-              style={{ backgroundColor: c.cssVar }}
-              title={c.name}
-              onClick={() => onUpdateNode(markModified({ ...node, color: c.id }))}
+              className={`ns-color-dot ${card.color === opt.id ? "is-selected" : ""}`}
+              style={{
+                backgroundColor: opt.bgVar,
+                borderColor: opt.borderVar
+              }}
+              title={opt.name}
+              onClick={() =>
+                onUpdateCard({
+                  id: card.id,
+                  title: card.title,
+                  content: card.content,
+                  color: opt.id
+                })
+              }
             />
           ))}
         </div>
       </div>
 
-      {node.kind === "group" && (
-        <>
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact"
-            onClick={() => onToggleGroupCollapse(node.id)}
-          >
-            {node.collapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-            <span>{node.collapsed ? "展开分组" : "收起分组"}</span>
-          </button>
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact"
-            onClick={() => onUnpackGroup(node.id)}
-          >
-            <Ungroup size={12} />
-            <span>解包分组</span>
-          </button>
-        </>
+      {canBindDocOrigin && (
+        <div className="ns-inspector-field is-wide">
+          <label>关联文档</label>
+          <FlatSelect
+            compact
+            value={origin.kind === "doc-whole" ? origin.relPath : ""}
+            options={docSelectOptions}
+            placeholder="（不关联文档）"
+            ariaLabel="关联文档"
+            className="ns-inspector-flat-select"
+            onChange={(nextRel) =>
+              onUpdateCard({
+                id: card.id,
+                title: card.title,
+                content: card.content,
+                color: card.color,
+                origin: nextRel
+                  ? { kind: "doc-whole", relPath: nextRel }
+                  : { kind: "manual" }
+              })
+            }
+          />
+          {docRelPath && !isBroken && (
+            <button
+              type="button"
+              className="ns-icon-btn"
+              title={`打开 ${docRelPath}`}
+              onClick={() => onOpenFile(docRelPath)}
+            >
+              <ArrowSquareOut size={13} />
+            </button>
+          )}
+        </div>
       )}
 
-      {node.kind === "card" && (
+      {origin.kind === "doc-excerpt" && (
+        <div className="ns-inspector-field">
+          <label>摘录来源</label>
+          <button
+            type="button"
+            className={`ns-inspector-origin-btn ${isBroken ? "is-broken" : ""}`}
+            title={isBroken ? `原文件不存在：${origin.relPath}` : `打开 ${origin.relPath}`}
+            onClick={() => {
+              if (!isBroken) onOpenFile(origin.relPath);
+            }}
+          >
+            <PathToken>{origin.relPath}</PathToken>
+            {!isBroken && <ArrowSquareOut size={12} />}
+          </button>
+        </div>
+      )}
+
+      {origin.kind === "storyline-export" && (
+        <div className="ns-inspector-field">
+          <label>折线来源</label>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            title={`跳转到画布「${origin.pageName}」`}
+            onClick={() => onFocusBoardTarget(origin.pageId, origin.nodeIds)}
+          >
+            <GitBranch size={12} />
+            <span>{origin.pageName}</span>
+          </button>
+        </div>
+      )}
+
+      <div className="ns-inspector-actions-group">
+        <button
+          type="button"
+          className={`ns-btn ns-btn-compact ${card.pinnedTop ? "is-active" : ""}`}
+          title="将此卡片钉为编辑区置顶悬浮便签"
+          onClick={() => onPinCard(card.id)}
+        >
+          <PushPin size={12} weight={card.pinnedTop ? "fill" : "regular"} />
+          <span>{card.pinnedTop ? "已置顶" : "悬浮置顶"}</span>
+        </button>
+
         <button
           type="button"
           className="ns-btn ns-btn-compact"
-          onClick={() => onMoveToScratchpad(node.id)}
-          title="将此卡片暂存到右侧便签槽并从当前画布移除"
+          title="仅从当前故事线画布移除，卡片仍保留在卡片盒中"
+          onClick={() => onRemovePlacement(placement.id)}
         >
-          <StickyNote size={12} />
-          <span>移至便签槽</span>
+          <X size={12} />
+          <span>从画布移除</span>
         </button>
-      )}
 
-      {selectedNodeCount >= 2 && (
-        <button type="button" className="ns-btn ns-btn-compact" onClick={onPackSelected}>
-          <FolderPlus size={12} />
-          <span>打包为分组 ({selectedNodeCount})</span>
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact ns-btn-danger"
+          title="从卡片盒中永久删除此卡片"
+          onClick={() => onDeleteCardFromBox(card, placement.id)}
+        >
+          <Trash size={12} />
+          <span>删除原卡</span>
         </button>
-      )}
-
-      <button
-        type="button"
-        className="ns-btn ns-btn-compact ns-btn-danger"
-        onClick={() => onDeleteNode(node.id)}
-      >
-        <Trash2 size={12} />
-        <span>删除</span>
-      </button>
+      </div>
 
       <div className="ns-flex-spacer" />
       <button type="button" className="ns-icon-btn" onClick={onClose} title="收起属性栏">

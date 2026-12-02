@@ -1,16 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { selectAll } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
-import { CheckSquare, ClipboardPaste } from "lucide-react";
+import { CheckSquare, ClipboardText } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { EditorHeadingLevel } from "../../shared/editor-formatting";
+import { formatShortcut } from "../../shared/shortcut-label";
 import { getSelectionHeadingLevel } from "./extensions/writer-keymap";
 import { computeCursorContextMenuPosition } from "./floating-bar-position";
 
-const HEADING_OPTIONS: ReadonlyArray<{ level: EditorHeadingLevel; label: string }> = [
-  { level: 0, label: "正文" },
-  { level: 3, label: "小标题" },
-  { level: 2, label: "中标题" },
-  { level: 1, label: "大标题" }
+const HEADING_OPTIONS: ReadonlyArray<{ level: EditorHeadingLevel; label: string; title: string }> = [
+  { level: 0, label: "正文", title: "正文段落" },
+  { level: 3, label: "小", title: "小标题" },
+  { level: 2, label: "中", title: "中标题" },
+  { level: 1, label: "大", title: "大标题" }
 ];
 
 export interface EditorCursorContextMenuProps {
@@ -169,8 +170,9 @@ export function EditorCursorContextMenu({
         className="ns-ctx-item"
         onClick={() => void handlePaste()}
       >
-        <ClipboardPaste size={13} />
-        <span>粘贴</span>
+        <ClipboardText size={14} />
+        <span className="ns-ctx-item-label">粘贴</span>
+        <span className="ns-ctx-shortcut">{formatShortcut("Mod+V")}</span>
       </button>
       <button
         type="button"
@@ -178,8 +180,9 @@ export function EditorCursorContextMenu({
         className="ns-ctx-item"
         onClick={handleSelectAll}
       >
-        <CheckSquare size={13} />
-        <span>全选</span>
+        <CheckSquare size={14} />
+        <span className="ns-ctx-item-label">全选</span>
+        <span className="ns-ctx-shortcut">{formatShortcut("Mod+A")}</span>
       </button>
 
       <div className="ns-ctx-sep" />
@@ -190,6 +193,7 @@ export function EditorCursorContextMenu({
           <button
             key={opt.level}
             type="button"
+            title={opt.title}
             className={`ns-seg-btn ${headingLevel === opt.level ? "is-active" : ""}`}
             onClick={() => {
               onApplyHeadingLevel(opt.level);
