@@ -432,7 +432,6 @@ export class AcpGenericDriver implements CliDriver {
   ): Promise<{ text: string; model?: string; provider?: string }> {
     const spec = this.buildLaunchSpec(input.instance, input.opencodeEnvVars);
     mkdirSync(input.scratchCwd, { recursive: true });
-    let streamedText = "";
     const client = new AcpClient({
       command: spec.command,
       args: spec.args,
@@ -442,7 +441,6 @@ export class AcpGenericDriver implements CliDriver {
       stripEnvPrefixes: spec.stripPrefixes,
       onUpdate: (_sid, upd) => {
         if (upd.sessionUpdate === "agent_message_chunk" && typeof upd.content?.text === "string") {
-          streamedText += upd.content.text;
           input.onChunk(upd.content.text);
         }
       },
@@ -501,7 +499,7 @@ export class AcpGenericDriver implements CliDriver {
         timeoutMs: 90_000
       });
       return {
-        text: (res.text || streamedText).trim(),
+        text: res.text.trim(),
         model: appliedModel,
         provider: input.instance.id
       };

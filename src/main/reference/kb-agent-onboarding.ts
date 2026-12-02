@@ -14,6 +14,7 @@ import type { KbConnectorStore } from "./kb-connector-store";
 import {
   listExternalKbTools,
   queryExternalKbConnector,
+  redactKnownSecret,
   validateExternalKbUrl
 } from "./kb-external-mcp";
 import { sanitizeKbPromptField } from "./kb-first-retriever";
@@ -91,11 +92,17 @@ async function runDeterministicProbe(
         lines.push(`数据/文本文件样本：${otherFiles.join("、")}`);
       }
 
-      const updated =
-        connectorStore.updateProbeMetadata(connector.id, {
+      const updated = connectorStore.updateProbeMetadata(
+        connector.id,
+        {
           lastProbedAt: now,
           lastError: null
-        }) ?? connector;
+        },
+        { expectedUpdatedAt: connector.updatedAt }
+      );
+      if (!updated) {
+        throw new Error("连接器在探查期间已被修改或移除，已取消本次建档");
+      }
 
       return {
         updatedConnector: updated,
@@ -107,21 +114,31 @@ async function runDeterministicProbe(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      connectorStore.updateProbeMetadata(connector.id, { lastProbedAt: now, lastError: msg });
+      connectorStore.updateProbeMetadata(
+        connector.id,
+        { lastProbedAt: now, lastError: msg },
+        { expectedUpdatedAt: connector.updatedAt }
+      );
       throw err;
     }
   }
 
   if (connector.kind === "mcp-stdio" || connector.kind === "mcp-http") {
+    const authToken = connectorStore.getAuthToken(connector.id);
     try {
-      const authToken = connectorStore.getAuthToken(connector.id);
       const tools = await listExternalKbTools(connector, { authToken, signal });
-      const updated =
-        connectorStore.updateProbeMetadata(connector.id, {
+      const updated = connectorStore.updateProbeMetadata(
+        connector.id,
+        {
           lastProbedAt: now,
           lastError: null,
           discoveredTools: tools
-        }) ?? connector;
+        },
+        { expectedUpdatedAt: connector.updatedAt }
+      );
+      if (!updated) {
+        throw new Error("连接器在探查期间已被修改或移除，已取消本次建档");
+      }
       const toolLines = tools
         .slice(0, 15)
         .map((t) => `- ${t.name}${t.description ? `：${t.description.slice(0, 80)}` : ""}`);
@@ -136,16 +153,20 @@ async function runDeterministicProbe(
         }
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      connectorStore.updateProbeMetadata(connector.id, { lastProbedAt: now, lastError: msg });
-      throw err;
+      const msg = redactKnownSecret(err instanceof Error ? err.message : String(err), authToken);
+      connectorStore.updateProbeMetadata(
+        connector.id,
+        { lastProbedAt: now, lastError: msg },
+        { expectedUpdatedAt: connector.updatedAt }
+      );
+      throw new Error(msg);
     }
   }
 
   // http-api
+  const authToken = connectorStore.getAuthToken(connector.id);
   try {
     const parsedUrl = validateExternalKbUrl(connector.endpointUrl ?? "");
-    const authToken = connectorStore.getAuthToken(connector.id);
     let probeSample = "";
     try {
       const res = await queryExternalKbConnector(connector, {
@@ -153,20 +174,29 @@ async function runDeterministicProbe(
         authToken,
         signal
       });
-      probeSample = res.data.slice(0, 320);
+      probeSample = redactKnownSecret(res.data, authToken).slice(0, 320);
     } catch (probeErr) {
-      const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
+      const msg = redactKnownSecret(
+        probeErr instanceof Error ? probeErr.message : String(probeErr),
+        authToken
+      );
       // 400 / 422 still indicates endpoint is alive; network/auth/5xx errors should surface
       if (!/\b(400|422)\b/.test(msg)) {
-        throw probeErr;
+        throw new Error(msg);
       }
       probeSample = `接口可达（试探返回参数提示：${msg.slice(0, 120)}）`;
     }
-    const updated =
-      connectorStore.updateProbeMetadata(connector.id, {
+    const updated = connectorStore.updateProbeMetadata(
+      connector.id,
+      {
         lastProbedAt: now,
         lastError: null
-      }) ?? connector;
+      },
+      { expectedUpdatedAt: connector.updatedAt }
+    );
+    if (!updated) {
+      throw new Error("连接器在探查期间已被修改或移除，已取消本次建档");
+    }
     return {
       updatedConnector: updated,
       artifacts: {
@@ -176,9 +206,13 @@ async function runDeterministicProbe(
       }
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    connectorStore.updateProbeMetadata(connector.id, { lastProbedAt: now, lastError: msg });
-    throw err;
+    const msg = redactKnownSecret(err instanceof Error ? err.message : String(err), authToken);
+    connectorStore.updateProbeMetadata(
+      connector.id,
+      { lastProbedAt: now, lastError: msg },
+      { expectedUpdatedAt: connector.updatedAt }
+    );
+    throw new Error(msg);
   }
 }
 
@@ -416,7 +450,9 @@ export async function onboardKbConnector(
     mode = "deterministic";
   }
 
-  const saved = opts.connectorStore.writeProfile(updatedConnector.id, profileContent);
+  const saved = opts.connectorStore.writeProfile(updatedConnector.id, profileContent, {
+    expectedUpdatedAt: updatedConnector.updatedAt
+  });
   const finalStatus =
     opts.connectorStore.listConnectors(opts.bookKey).find((c) => c.id === updatedConnector.id) ??
     ({

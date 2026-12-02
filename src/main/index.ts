@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } from "electron";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -362,6 +362,11 @@ function registerAppIpc(): void {
     assertTrustedIpcSender(event);
     const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     return { ok: true, data: { maximized: Boolean(win && !win.isDestroyed() && win.isMaximized()) } };
+  });
+
+  ipcMain.handle("clipboard:readText", (event): IpcResult<string> => {
+    assertTrustedIpcSender(event);
+    return { ok: true, data: clipboard.readText() };
   });
 }
 
@@ -911,6 +916,7 @@ app.whenReady().then(() => {
     },
     onInstallQuitFailed: () => {
       closeCoordinator.setQuitReady(false);
+      broadcastToWindows("window:quitCancelled", {});
     },
     openExternalUrl: async (url) => {
       await shell.openExternal(url);

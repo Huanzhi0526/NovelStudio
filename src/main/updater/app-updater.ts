@@ -466,6 +466,10 @@ export class AppUpdaterService {
       });
 
       updater.on("error", (err) => {
+        if (this.installing) {
+          this.installing = false;
+          this.onInstallQuitFailed?.();
+        }
         if (this.activeCheckSilent && this.state.status === "checking") {
           this.emitState({
             status: "idle",
@@ -688,6 +692,9 @@ export class AppUpdaterService {
       }
       // Silent NSIS overlay install & auto-relaunch when triggered in-app (first-time installer stays wizard-based).
       updater.quitAndInstall(true, true);
+      if (!this.installing) {
+        return { started: false };
+      }
       return { started: true };
     } catch (err) {
       this.installing = false;

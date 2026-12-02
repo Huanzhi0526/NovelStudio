@@ -16,6 +16,7 @@ files:
   - out/**/*
   - package.json
   - LICENSE
+  - build/licenses/**/*
   - "!node_modules/@earendil-works/**/*"
   - "!node_modules/openai/**/*"
   - "!node_modules/@anthropic-ai/**/*"

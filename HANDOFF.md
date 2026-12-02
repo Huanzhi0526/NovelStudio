@@ -3,16 +3,36 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成 `v0.4.0` 需求归档与开发方案制定（待进入 `v0.4.0` Milestone 1 施工）**：
-  - 已整理归档 `v0.3.0` 实测图文反馈：[`docs/feedback/v0.3.0.md`](docs/feedback/v0.3.0.md)
-  - 已完成 `/grill-me` 全量设计决策对齐并产出 `v0.4.0` 开发方案与 ADR：[`docs/plans/v0.4.0.md`](docs/plans/v0.4.0.md) · [`docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md`](docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md)
-  - 下一步入口：按 [`docs/plans/v0.4.0.md`](docs/plans/v0.4.0.md) 第四节依次推进 `v0.4.0` Milestone 1–5。
-- **当前已发布正式版本为 `v0.3.0`（矢车菊 Centaurea）**，Milestone 1–5 已交付。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.3.0)
-  - 已归档 `v0.2.0` 试用反馈与方案 ADR：[`docs/feedback/v0.2.0.md`](docs/feedback/v0.2.0.md) · [`docs/plans/v0.3.0.md`](docs/plans/v0.3.0.md) · [`docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md`](docs/adr/0003-writer-first-editor-and-decoupled-feature-modules.md)
-  - 已生成发布说明：[`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)
-  - 本地门禁全绿：`npm run check-licenses`（688 包 0 违规）、`npm run typecheck`（0 errors）、`npm test`（33 套测试套件 / 148 项测试全绿）、`npm run build` 与 Linux `electron-builder --dir` 实测冒烟（`app.asar` 启动正常、`node:sqlite` 可用、`app-update.yml` 指向 `Huanzhi0526/NovelStudio`、包内零 `opencode` 二进制、运行时锁定沿用既有 `Novel Studio` 用户数据目录）。
-- **上一版本**为 `v0.2.0`。 [发布说明](docs/releases/v0.2.0.md) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.2.0)
+- **已完成 `v0.4.0` Milestone 1–4 全部研发、跨模型独立安全审阅（GPT Sol `high` + 主控 UX 自审）与 Stage 3 全部修复及本地门禁/打包冒烟，即将进入 Milestone 5（版本号升级至 `0.4.0`、四目标打包发版与 CI 验收）**：
+  - 反馈归档与方案 ADR：[`docs/feedback/v0.3.0.md`](docs/feedback/v0.3.0.md) · [`docs/plans/v0.4.0.md`](docs/plans/v0.4.0.md) · [`docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md`](docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md)
+  - 本地门禁全绿：`npm run check-licenses`（691 包 0 违规）、`npm run typecheck`（0 errors）、`npm test`（37 套测试套件 / 174 项测试全绿）、`npm run build`、`npm run package:dir`（`app.asar` 含 394 个纯 `.woff2` 字体分片 + 3 份 OFL 1.1 许可证文本、0 个 `.woff` 冗余文件、0 个原始字体 npm 包、`app-update.yml` 指向 `Huanzhi0526/NovelStudio`、`ELECTRON_RUN_AS_NODE=1` 原生 `node:sqlite` + FTS5 冒烟通过）。
+  - 下一步入口：委派 GPT Sol (`medium`) 执行 Milestone 5（升版 `0.4.0`、本地 `package:linux` + `verify-update-manifest.mjs`、推送 `main` 与 `v0.4.0` 标签、盯防三端 CI & 四目标 Release 全绿、补齐 `docs/releases/v0.4.0.md` 与最终交接状态）。
+- **上一正式版本为 `v0.3.0`（矢车菊 Centaurea）**，Milestone 1–5 已交付。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.3.0) · [发布说明](docs/releases/v0.3.0.md)
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性。
+
+## v0.4.0 里程碑交付记录（2026-12-02）
+
+### v0.4.0 Milestone 1：单层一体化顶栏、重绘矢车菊图标、OFL 字体、编辑器 UX 与静默热更新（`62b295c`）
+- 彻底取消 Electron 原生菜单栏并落地 40px 单层一体化无框顶栏（`window-chrome-config.ts` / `window-chrome.ts`），6 套主题精确联动 Windows/Linux `titleBarOverlay` 配色。
+- 重绘简洁对称多瓣矢车菊图标（`build/icon.svg`、`scripts/generate-icon.mjs`、`build/icon.png`），同步内联顶栏/欢迎页品牌图标。
+- 离线捆绑 MIT/OFL 1.1 纯 `.woff2` 三套字体（思源宋体 / 霞鹜文楷 / Inter，`fonts.css`），`electron-builder.yml` 剔除 `.woff` 与原始字体包并随包打包 `build/licenses/fonts/*-OFL.txt`；设置中心字体预设改为直观中文字体名称。
+- 将划词自动弹窗改为编辑器右键鼠标旁精确浮标菜单（`EditorCursorContextMenu.tsx`），修复点击打开章节标题重复、打开后自动聚焦到正文下方、手风琴卡片高亮跟随当前激活文档、侧栏顺滑展开/折叠动效，并将应用内更新升级为静默覆盖重启（`quitAndInstall(true, true)`）。
+
+### v0.4.0 Milestone 2：外部 CLI 动态模型探测、`agy` 纯 ACP 扩写与切模型自动交接（`89b295c`）
+- 扩展 `ReasoningEffortLevel` 至完整 8 档（`default`/`off`/`low`/`medium`/`high`/`xhigh`/`max`/`ultra`），消除 `max` 折叠为 `xhigh` 的信息丢失；各 CLI 驱动（`codex`/`claude`/`gemini`/`opencode`/`agy`）升级为按本机 CLI 动态探测最新模型与真实思考档位，前端三段选择器实时联动并支持一键刷新。
+- 全面切换 `Antigravity CLI (agy)` 原位扩写至纯 `AcpClient` JSON-RPC 零工具隔离流式会话（零 `agy -p` 非法参数调用），并修复非 0 退出码误判与退出清理。
+- 新增 `assistant-handoff.ts`：单线程对话中途切换渠道或模型且历史超 8 条消息时，零耗时确定性组装 `<handoff_context>` 交接块自动无缝衔接上下文，并在时间线展示透明切换胶囊。
+
+### v0.4.0 Milestone 3：同画布递归故事线白板 v2 + 轻量暂存便签槽（`dbb3845`）
+- 重构 `BookVisualBoard` 为 `version: 2` 统一画布契约（`board-types.ts`、`board-migration.ts`），无损自动迁移 v1 故事线卡片、起伏折线与大纲树；支持最多 3 层可折展卷/幕分组（收起即展示微缩起伏折线、自动重路由跨组连线）、多选打包/解包分组、节奏高度参考线、可选「目录自动串联」预设（含修改冲突二选一弹窗）与右侧可折叠轻量暂存便签槽（支持与画布双向流转）。
+
+### v0.4.0 Milestone 4：Agent 自适应外部知识库连接器 + 只读 SQLite/MCP 原语（`ab872f0`）
+- 坚守「零本地语义小模型下载、零侵入、100% 只读」原则，落地四类外部知识库连接器（`local-data` 目录或单 `.sqlite/.db` 文件、`mcp-stdio`、`mcp-http`、`http-api`），鉴权令牌统一加密存于 `SecretVault` 并支持全局/按书独立启停。
+- 基于原生 `node:sqlite` 与严格 AST/关键字 SQL 门禁落地 6 个只读 Agent 原语（`kb_explore_dir`/`kb_grep_files`/`kb_read_file_slice`/`kb_sqlite_inspect`/`kb_sqlite_query`/`kb_external_query`，总计 26 个受控 MCP 工具）与 `data_only="true"` 防注入围栏；首次接入自动探查建档并生成 `<= 1200` 字《知识库调用指南》自动注入后续对话。
+
+### v0.4.0 Stage 2 & Stage 3：GPT Sol (`high`) 独立安全审阅 + 主控 UX 自审与全量加固
+- **安全与可靠性加固**：补齐 IPv4-mapped IPv6（`::ffff:a9fe:a9fe` 等）/ `0.0.0.0` / `fe80::` / DNS 解析后复核与 `redirect: "error"` 防 SSRF；更新端点域名或鉴权头自动清空旧令牌；MCP 写/执行黑名单前置防 `readOnlyHint: true` 绕过；全量接入 `redactKnownSecret` 脱敏外部错误与建档样本；所有变更/执行类 `kbConnector:*` IPC 强制 `requireMainWindow: true`；为 `kb_grep_files` 增设 ReDoS 守卫与行长上限、为 `kb_sqlite_inspect`/`kb_sqlite_query` 增设有界计数与 24KB 硬上限、为识库建档写入增加修订号并发乐观锁防已删连接器孤儿文件回写；`app-updater` 安装失败时主动清除锁态并通知前端解锁；新增 `clipboard:readText` 受控 IPC、`outline-scanner` 符号链接/隐藏路径拦截与 8KB 预览上限、`codex`/`claude`/`acp` 缓冲字节与进程树清理守卫、`assistant-handoff` 超长标签安全闭合与失败不提前提交切换状态。
+- **交互体验打磨**：修复故事线白板跨书切页预设竞态与重复扫描、补齐拖拽卡片进出分组自动归属与 3 层嵌套拦截、新增检视栏一键「移至便签槽」、补齐 Windows 专注模式退出胶囊避让顶栏按钮与折叠侧栏键盘聚焦隔离、`BottomBoardDrawer` `rAF` 丝滑调高、将 `KbConnectorSection` 模块化拆分为三文件并精简卡片徽标与工程黑话；补齐 `tests/m4-v04-review-regressions.test.ts`（10 项专项安全/回归用例）。
 
 ## v0.3.0 里程碑交付记录（2026-12-01）
 

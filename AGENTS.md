@@ -3,7 +3,7 @@
 > 本文档供人类贡献者与 AI Agent 阅读，沉淀项目长期有效的目录职责、架构约束、安全红线与验证命令。
 
 ## 1. 项目简介
-**矢车菊（Centaurea）**（原名 Novel Studio）是一款基于 **MIT 协议** 开源的跨平台本地优先小说创作桌面工作台（Electron 35 + React 19 + TypeScript 5.8 + CodeMirror 6 + Dockview + react-arborist + `@xyflow/react` + `force-graph` + 原生 `node:sqlite` + 主进程内置 Pi Harness + 多协议本机/自定义 CLI 驱动 + 零侵入本地知识库）。
+**矢车菊（Centaurea）**（原名 Novel Studio）是一款基于 **MIT 协议** 开源的跨平台本地优先小说创作桌面工作台（Electron 35 + React 19 + TypeScript 5.8 + CodeMirror 6 + Dockview + react-arborist + `@xyflow/react` + `force-graph` + 原生 `node:sqlite` + 主进程内置 Pi Harness + 动态探测多协议外部 CLI 驱动 + Agent 自适应只读外部知识库连接器 + 同画布递归故事线白板）。
 
 - 数据底座为磁盘上的纯文本 `.md`（以及标准 JSON Canvas 1.0 `.canvas`）文件夹，兼容 Obsidian 小说库。
 - 支持多书总书库模式（`vault`）与单书专享模式（`single-book`）自动识别。
@@ -23,42 +23,43 @@
 ```text
 novel-studio-app/
 ├── .github/workflows/       # GitHub Actions CI（三端门禁）与 Release（v* 四目标发版 + 标签版本门禁）
-├── build/                   # 矢车菊应用图标矢量源 icon.svg 与 512×512 RGBA PNG icon.png
+├── build/                   # 矢车菊应用图标矢量源 icon.svg、512×512 PNG icon.png 及捆绑 OFL 1.1 字体许可证（licenses/fonts/）
 ├── docs/                    # 项目工程与迭代文档中心（详见第 4 节文档规范）
 │   ├── plans/               # 版本开发方案（按目标开发版本命名：v0.1.0.md、v0.2.0.md、v0.3.0.md ...）
 │   ├── feedback/            # 版本使用反馈与迭代需求（按被测版本命名：v0.1.0.md、v0.2.0.md ...）
 │   ├── adr/                 # 跨版本重大架构决策记录（NNNN-topic.md）
 │   └── releases/            # 各版本发布说明与跨平台验收摘要（v0.1.0.md、v0.2.0.md、v0.3.0.md ...）
-├── electron-builder.yml     # 跨平台打包配置（productName: 矢车菊，Centaurea-* 制品名，AppImage/deb、NSIS、DMG）
+├── electron-builder.yml     # 跨平台打包配置（productName: 矢车菊，Centaurea-* 制品名，AppImage/deb、NSIS、DMG，排除非 woff2 与冗余字体包）
 ├── scripts/
 │   ├── check-licenses.mjs   # 递归遍历 node_modules 的 MIT/Permissive 许可证门禁（含 UNLICENSED/UNKNOWN 拦截）
 │   ├── generate-icon.mjs    # 纯 Node + node:zlib 零依赖生成 512×512 抗锯齿矢车菊 PNG 图标
 │   └── verify-update-manifest.mjs # Release 更新清单版本、体积、SHA-512 与 NSIS blockmap 校验脚本
 ├── src/
-│   ├── shared/              # 零 Node/DOM 依赖的三端共享契约、品牌常量与纯算法（editor-formatting/model-normalizer/foreshadow-types/diff/markdown-clean/materials-rank/kb-types 等）
+│   ├── shared/              # 零 Node/DOM 依赖的三端共享契约、品牌常量、窗口顶栏配色（window-chrome-config.ts）、看板 v2（board-types.ts）、外部知识库连接器契约（kb-connector-types.ts）与纯算法
 │   ├── main/
-│   │   ├── agent/           # 主进程内置 PiAssistantRunner、多协议外部/自定义 CLI 驱动（cli-drivers/ + 模型思考档位归一化）、20 工具 HTTP MCP Server、Checkpoint、SkillsManager
-│   │   ├── book/            # 沙盒 FS、单书索引、码字统计、伏笔旁路存储（foreshadow-store.ts）、关系图谱、大纲扫描、时光机、顺序感知导出器（自动剥离行内色标与智能标题去重）与流式 ZIP 预算守卫
-│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/foreshadow/board/settings/assistant/m5/kb/session/updater，全量 assertTrustedIpcSender）
+│   │   ├── agent/           # 主进程内置 PiAssistantRunner、动态探测外部/自定义 CLI 驱动（cli-drivers/ + acp-client + 8 档思考强度归一化）、切模型自动交接（assistant-handoff.ts）、26 工具 HTTP MCP Server、Checkpoint、SkillsManager
+│   │   ├── book/            # 沙盒 FS、单书索引、码字统计、伏笔旁路存储、看板 v1→v2 无损迁移（board-migration.ts）、大纲预设扫描（outline-scanner.ts）、关系图谱、时光机、顺序感知导出器与流式 ZIP 预算守卫
+│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/foreshadow/board/settings/assistant/m5/kb/kb-connector/session/updater，全量 assertTrustedIpcSender）
 │   │   ├── llm/             # 通用 API 连接池与实时 `/v1/models` 拉取（api-connection-manager.ts / api-connection-http.ts）、Pi 模型工厂、无状态 StatelessExpansionRunner 与 SSE 解析
-│   │   ├── reference/       # 零侵入多文件夹本地知识库（kb-* + FTS5 + 知识库优先预检索）及传统参考书架/外部只读 DB 兼容
-│   │   ├── updater/         # 基于 electron-updater 与 GitHub Releases 的跨平台应用内自动更新服务
+│   │   ├── reference/       # Agent 自适应外部知识库连接器（kb-connector-store.ts / kb-readonly-primitives.ts / kb-external-mcp.ts / kb-agent-onboarding.ts）+ 轻量内置参考书架（kb-* + FTS5）
+│   │   ├── updater/         # 基于 electron-updater 与 GitHub Releases 的应用内自动更新服务（静默覆盖重启安装）
+│   │   ├── window/          # 三端无原生菜单栏与一体化自定义顶栏 overlay 协调（window-chrome.ts）
 │   │   ├── workspace/       # 双模式书库管理、跨文件搜索、chokidar 监听、崩溃草稿恢复、会话恢复与默认自动保存全局设置持久化
 │   │   ├── secret-vault.ts  # safeStorage / AES-256-GCM 跨平台加密密钥库
 │   │   └── index.ts         # Electron 主进程入口（锁定 userData 为 Novel Studio）、窗口关闭三态协调、统一退出清理与外链拦截
-│   ├── preload/             # contextIsolation + sandbox: true 的安全 IPC 桥（window.novelApi + webUtils）
+│   ├── preload/             # contextIsolation + sandbox: true 的安全 IPC 桥（window.novelApi + webUtils + clipboard）
 │   └── renderer/
 │       ├── assistant/       # 右侧创作助手（气泡消息流、/、@、Alt+L 胶囊、当前打开文档感知、本书记忆入口、知识库优先开关与来源胶囊、charDiff 审阅）
-│       ├── board/           # Alt+B 图形化故事看板（故事线卡片墙、起伏折线图、树状卷纲，支持断链重绑与副窗口联动）
+│       ├── board/           # Alt+B 同画布递归故事线白板 v2（可折展分组+微缩折线、分组打包/拖入脱出、节奏辅助线、目录自动串联预设与右侧轻量暂存便签槽）
 │       ├── canvas-graph/    # JSON Canvas 1.0 .canvas 白板与 force-graph 人物设定关系图谱
 │       ├── components/      # 公共表单与「渠道 / 模型 / 思考强度」三段独立选择器（ChannelTargetControls.tsx）
-│       ├── editor/          # 无源码感 CM6 核心编辑器（永久隐藏 #/YAML、四档字号与按字号折叠、6 色标记、选中浮动栏与 EditorFeaturePlugin 插槽协议）
+│       ├── editor/          # 无源码感 CM6 核心编辑器（永久隐藏 #/YAML、四档字号与按字号折叠、6 色标记、右键浮标菜单、自动跟随高亮与 EditorFeaturePlugin 插槽协议）
 │       ├── features/        # 可插拔独立特性模块（expansion 原位扩写 / foreshadow 伏笔标记与列表 / entity-links 双链与词条悬停卡片）
-│       ├── layout/          # Dockview 四区外壳、书架手风琴目录树/搜索/知识库/伏笔侧栏标签、纯空白分类新建弹窗、三态退出确认弹窗与命令面板
-│       ├── settings/        # 设置中心（通用 API 连接管理、AI 渠道/模型/思考配置、Skills、知识库挂载管理、关于与更新）与导出预览弹窗
+│       ├── layout/          # 单层一体化顶栏与 Dockview 四区外壳、书架手风琴目录树/搜索/知识库/伏笔侧栏标签、可拖拽调高底部看板抽屉、三态退出确认弹窗与命令面板
+│       ├── settings/        # 设置中心（通用 API 连接管理、AI 渠道/模型/思考配置、Skills、外部知识库连接器 + 轻量参考书架、关于与更新）与导出预览弹窗
 │       ├── stores/          # Zustand 状态仓库（workspace/board/assistant/settings/editor-prefs/foreshadow/draft/updater）
-│       └── styles/          # 6 套精选一体式 Design Tokens（默认矢车菊蓝 / 竹青护眼 / 雾霭紫 / 温润纸墨 / 暖黄羊皮 / 暗夜矢车菊）与模块样式
-└── tests/                   # 33 套 Vitest 自动化测试（os.tmpdir() 隔离 + 仓库卫生/解耦架构/IPC 鉴权与安全回归门禁）
+│       └── styles/          # 捆绑 OFL 1.1 中文字体（fonts.css）、6 套精选一体式 Design Tokens 与模块样式
+└── tests/                   # 37 套 Vitest 自动化测试（os.tmpdir() 隔离 + 仓库卫生/解耦架构/IPC 鉴权/外部知识库安全回归门禁）
 ```
 
 ## 4. 文档存放与版本迭代流转规范

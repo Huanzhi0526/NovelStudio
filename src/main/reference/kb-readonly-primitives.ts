@@ -382,13 +382,20 @@ export function grepConnectorFiles(
 
   let matcher: ((line: string) => boolean);
   if (opts.regex) {
+    if (
+      cleanQuery.length > 100 ||
+      /\((?:[^()]*[+*][^()]*)\)[+*?{]/.test(cleanQuery) ||
+      /(?:\.\*){2,}|(?:\.\+){2,}/.test(cleanQuery)
+    ) {
+      throw new Error("正则表达式过于复杂或存在回溯风险，请简化表达式或使用关键词检索");
+    }
     let re: RegExp;
     try {
       re = new RegExp(cleanQuery, "i");
     } catch {
       throw new Error("正则表达式语法无效");
     }
-    matcher = (line: string) => re.test(line);
+    matcher = (line: string) => re.test(line.slice(0, 2000));
   } else {
     const needle = cleanQuery.toLowerCase();
     matcher = (line: string) => line.toLowerCase().includes(needle);
@@ -652,8 +659,11 @@ export function inspectSqliteDatabase(
       .filter((r) => typeof r.sql === "string" && /USING\s+fts5\b/i.test(r.sql))
       .map((r) => r.name);
 
+    const MAX_INSPECT_TABLES = 40;
+    const ROW_COUNT_SCAN_CAP = 10_001;
     const tables: KbSqliteTableInfo[] = [];
     for (const row of masterRows) {
+      if (tables.length >= MAX_INSPECT_TABLES) break;
       const isShadow = ftsShadowPrefixes.some(
         (prefix) =>
           row.name !== prefix &&
@@ -692,13 +702,15 @@ export function inspectSqliteDatabase(
       }
 
       let rowCount: number | undefined;
-      try {
-        const cnt = db.prepare(`SELECT COUNT(*) AS c FROM ${quoted}`).get() as
-          | { c: number }
-          | undefined;
-        if (typeof cnt?.c === "number") rowCount = cnt.c;
-      } catch {
-        rowCount = undefined;
+      if (tableType !== "view") {
+        try {
+          const cnt = db
+            .prepare(`SELECT COUNT(*) AS c FROM (SELECT 1 FROM ${quoted} LIMIT ${ROW_COUNT_SCAN_CAP})`)
+            .get() as { c: number } | undefined;
+          if (typeof cnt?.c === "number") rowCount = cnt.c;
+        } catch {
+          rowCount = undefined;
+        }
       }
 
       let sampleRows: Array<Record<string, unknown>> = [];
@@ -879,23 +891,29 @@ export function querySqliteReadOnly(
     const rows: Array<Record<string, unknown>> = [];
     let columns: string[] = [];
     let truncated = false;
-    let totalBytes = 2; // "[]"
+    let totalBytes = 64; // base envelope overhead
 
     for (const rawRow of stmt.iterate()) {
       const record = rawRow as Record<string, unknown>;
       if (columns.length === 0) {
-        columns = Object.keys(record);
+        columns = Object.keys(record).slice(0, 64);
+        totalBytes += Buffer.byteLength(JSON.stringify(columns), "utf8");
       }
       if (rows.length >= rowCap) {
         truncated = true;
         break;
       }
-      const cleanRow = sanitizeSqliteRow(record, MAX_SQLITE_QUERY_TEXT_CHARS);
-      const rowJsonBytes = Buffer.byteLength(JSON.stringify(cleanRow), "utf8") + (rows.length > 0 ? 1 : 0);
+      let cleanRow = sanitizeSqliteRow(record, MAX_SQLITE_QUERY_TEXT_CHARS);
+      let rowJsonBytes = Buffer.byteLength(JSON.stringify(cleanRow), "utf8") + (rows.length > 0 ? 1 : 0);
       if (totalBytes + rowJsonBytes > MAX_SQL_BYTES) {
         if (rows.length === 0) {
-          rows.push(cleanRow);
-          totalBytes += rowJsonBytes;
+          // Retry compact cell cap so the first row never breaks the 24KB hard ceiling
+          cleanRow = sanitizeSqliteRow(record, 256);
+          rowJsonBytes = Buffer.byteLength(JSON.stringify(cleanRow), "utf8");
+          if (totalBytes + rowJsonBytes <= MAX_SQL_BYTES) {
+            rows.push(cleanRow);
+            totalBytes += rowJsonBytes;
+          }
         }
         truncated = true;
         break;

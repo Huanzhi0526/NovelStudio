@@ -500,6 +500,9 @@ export interface NovelBridgeApi {
     close(): Promise<IpcResult<{ ok: boolean }>>;
     isMaximized(): Promise<IpcResult<{ maximized: boolean }>>;
   };
+  clipboard: {
+    readText(): Promise<IpcResult<string>>;
+  };
   updater: {
     getState(): Promise<IpcResult<UpdateStateSnapshot>>;
     check(options?: { silent?: boolean }): Promise<IpcResult<UpdateStateSnapshot>>;
@@ -697,6 +700,9 @@ const novelApi: NovelBridgeApi = {
     toggleMaximize: () => ipcRenderer.invoke("window:toggleMaximize"),
     close: () => ipcRenderer.invoke("window:close"),
     isMaximized: () => ipcRenderer.invoke("window:isMaximized")
+  },
+  clipboard: {
+    readText: () => ipcRenderer.invoke("clipboard:readText")
   },
   updater: {
     getState: () => ipcRenderer.invoke("updater:getState"),

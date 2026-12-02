@@ -56,20 +56,42 @@ export function BottomBoardDrawer() {
     if (bottomDrawerMaximized) return;
     e.preventDefault();
     dragStartRef.current = { y: e.clientY, height: bottomDrawerHeight };
+    let rafId = 0;
+    let latestY = e.clientY;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
 
-    const onMove = (ev: PointerEvent) => {
+    const applyFrame = () => {
+      rafId = 0;
       if (!dragStartRef.current) return;
-      const delta = dragStartRef.current.y - ev.clientY;
+      const delta = dragStartRef.current.y - latestY;
       setBottomDrawerHeight(dragStartRef.current.height + delta);
     };
-    const onUp = () => {
+
+    const onMove = (ev: PointerEvent) => {
+      latestY = ev.clientY;
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyFrame);
+      }
+    };
+    const cleanup = () => {
       dragStartRef.current = null;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
     };
 
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
   };
 
   const handlePopoutBoard = async () => {

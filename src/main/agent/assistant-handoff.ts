@@ -192,8 +192,14 @@ function assembleHandoffXml(params: {
  * channels or models mid-thread once valid chat history exceeds 8 messages.
  */
 export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResult {
-  const fromLabel = input.previousTargetLabel?.trim() || input.previousTargetSignature?.trim() || "上一模型";
-  const toLabel = input.nextTargetLabel?.trim() || input.nextTargetSignature?.trim() || "当前模型";
+  const fromLabel = compactText(
+    input.previousTargetLabel?.trim() || input.previousTargetSignature?.trim() || "上一模型",
+    80
+  );
+  const toLabel = compactText(
+    input.nextTargetLabel?.trim() || input.nextTargetSignature?.trim() || "当前模型",
+    80
+  );
 
   const chatMessages = input.messages.filter(
     (m) => m.kind === "chat" && (m.role === "user" || m.role === "assistant")
@@ -264,8 +270,19 @@ export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResul
   }
 
   if (xml.length > MAX_HANDOFF_CONTEXT_CHARS) {
-    const excess = xml.length - MAX_HANDOFF_CONTEXT_CHARS;
-    const trimmedGoal = goalText.slice(0, Math.max(0, goalText.length - excess));
+    const fixedShell = assembleHandoffXml({
+      fromLabel,
+      toLabel,
+      goalText: "",
+      digestText: "",
+      touchedFilesText: "- 已摘要",
+      kbRefsText: "暂无"
+    });
+    const availGoal = Math.max(0, MAX_HANDOFF_CONTEXT_CHARS - fixedShell.length);
+    const trimmedGoal = escapeXmlText(compactText(firstUser?.text || "延续当前会话", Math.max(12, Math.floor(availGoal / 6)))).slice(
+      0,
+      availGoal
+    );
     xml = assembleHandoffXml({
       fromLabel,
       toLabel,
@@ -273,7 +290,7 @@ export function buildHandoffContext(input: BuildHandoffInput): BuildHandoffResul
       digestText: "",
       touchedFilesText: "- 已摘要",
       kbRefsText: "暂无"
-    }).slice(0, MAX_HANDOFF_CONTEXT_CHARS);
+    });
   }
 
   return {

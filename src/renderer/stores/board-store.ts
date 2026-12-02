@@ -29,6 +29,7 @@ export interface BoardStoreState {
     bookRoot: string,
     options?: { sourceDir?: string; relPaths?: string[] }
   ): Promise<void>;
+  mergeOutlinePresetData(bookRoot: string, data: OutlinePresetData): void;
   writeBoard(nextBoard: BookVisualBoard): Promise<boolean>;
   patchBoard(
     ops: BoardPatchOp[],
@@ -196,6 +197,20 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       summariesByRelPath: {
         ...state.summariesByRelPath,
         ...res.data.summariesByRelPath
+      },
+      presetLoading: false
+    }));
+  },
+
+  mergeOutlinePresetData: (bookRoot, data) => {
+    if (normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)) {
+      return;
+    }
+    set((state) => ({
+      outlinePreset: data,
+      summariesByRelPath: {
+        ...state.summariesByRelPath,
+        ...data.summariesByRelPath
       },
       presetLoading: false
     }));

@@ -1,4 +1,15 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync
+} from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import {
@@ -21,7 +32,27 @@ import { resolveExistingDir } from "./workspace-scope";
 const OUTLINE_DIR_NAME = "大纲";
 const MAX_SYNOPSIS_CHARS = 120;
 const MAX_PREVIEW_LINES = 3;
-const MAX_BATCH_REL_PATHS = 500;
+const MAX_BATCH_REL_PATHS = 200;
+const MAX_PRESET_SCAN_FILES = 300;
+const MAX_PRESET_PREVIEW_READ_BYTES = 8 * 1024;
+
+function hasHiddenPathSegment(relPosix: string): boolean {
+  return relPosix.split("/").some((seg) => seg.startsWith("."));
+}
+
+function readPreviewPrefixUtf8(realFilePath: string, maxBytes = MAX_PRESET_PREVIEW_READ_BYTES): string {
+  const fd = openSync(realFilePath, "r");
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size <= 0) return "";
+    const toRead = Math.min(st.size, maxBytes);
+    const buf = Buffer.alloc(toRead);
+    const bytesRead = readSync(fd, buf, 0, toRead, 0);
+    return buf.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
 
 function toPosixRel(fromDir: string, targetFile: string): string {
   return relative(fromDir, targetFile).split(/[\\/]+/).join("/");
@@ -293,7 +324,15 @@ export function scanOutlinePresetData(
   const orderConfig = readBookOrderSafe(realBookRoot);
   const summariesByRelPath: Record<string, string> = {};
 
+  let scannedFiles = 0;
+  const visitedDirs = new Set<string>();
+
   const scanDir = (dirReal: string, bookDirRel: string, folderDepth: number): OutlinePresetTreeItem[] => {
+    if (scannedFiles >= MAX_PRESET_SCAN_FILES || visitedDirs.has(dirReal)) {
+      return [];
+    }
+    visitedDirs.add(dirReal);
+
     const rawEntries = readdirSync(dirReal, { withFileTypes: true });
     const sortable: Array<DirEntrySortable & { realPath: string }> = [];
 
@@ -303,12 +342,14 @@ export function scanOutlinePresetData(
       let realEntry: string;
       let st;
       try {
+        if (lstatSync(fullPath).isSymbolicLink()) continue;
         realEntry = realpathSync(fullPath);
         st = statSync(realEntry);
       } catch {
         continue;
       }
       if (!isStrictlyInside(realBookRoot, realEntry)) continue;
+      if (hasHiddenPathSegment(toPosixRel(realBookRoot, realEntry))) continue;
       if (st.isDirectory()) {
         if (folderDepth < MAX_STORY_GROUP_DEPTH) {
           sortable.push({ name: entry.name, isDir: true, realPath: realEntry });
@@ -322,6 +363,7 @@ export function scanOutlinePresetData(
     const children: OutlinePresetTreeItem[] = [];
 
     ordered.forEach((entry, index) => {
+      if (scannedFiles >= MAX_PRESET_SCAN_FILES) return;
       const bookRelPath = `${bookDirRel}/${entry.name}`;
       if (entry.isDir) {
         children.push({
@@ -334,9 +376,10 @@ export function scanOutlinePresetData(
         return;
       }
 
+      scannedFiles += 1;
       let raw = "";
       try {
-        raw = readFileSync(entry.realPath, "utf8");
+        raw = readPreviewPrefixUtf8(entry.realPath);
       } catch {
         return;
       }
@@ -364,11 +407,16 @@ export function scanOutlinePresetData(
 
   let tree: OutlinePresetTreeItem[] = [];
   const sourceAbs = join(realBookRoot, ...sourceDir.split("/"));
-  if (existsSync(sourceAbs) && statSync(sourceAbs).isDirectory()) {
+  if (existsSync(sourceAbs)) {
     try {
-      const realSource = realpathSync(sourceAbs);
-      if (isStrictlyInside(realBookRoot, realSource)) {
-        tree = scanDir(realSource, sourceDir, 0);
+      if (!lstatSync(sourceAbs).isSymbolicLink() && statSync(sourceAbs).isDirectory()) {
+        const realSource = realpathSync(sourceAbs);
+        if (
+          isStrictlyInside(realBookRoot, realSource) &&
+          !hasHiddenPathSegment(toPosixRel(realBookRoot, realSource))
+        ) {
+          tree = scanDir(realSource, sourceDir, 0);
+        }
       }
     } catch {
       tree = [];
@@ -385,17 +433,23 @@ export function scanOutlinePresetData(
     } catch {
       continue;
     }
+    if (hasHiddenPathSegment(cleanRel)) continue;
     if (Object.prototype.hasOwnProperty.call(summariesByRelPath, cleanRel)) {
       continue;
     }
     const candidate = join(realBookRoot, ...cleanRel.split("/"));
     if (!existsSync(candidate)) continue;
     try {
+      if (lstatSync(candidate).isSymbolicLink()) continue;
       const realTarget = realpathSync(candidate);
-      if (!isStrictlyInside(realBookRoot, realTarget) || !statSync(realTarget).isFile()) {
+      if (
+        !isStrictlyInside(realBookRoot, realTarget) ||
+        hasHiddenPathSegment(toPosixRel(realBookRoot, realTarget)) ||
+        !statSync(realTarget).isFile()
+      ) {
         continue;
       }
-      const raw = readFileSync(realTarget, "utf8");
+      const raw = readPreviewPrefixUtf8(realTarget);
       summariesByRelPath[cleanRel] = extractBoardCleanPreview(raw, MAX_SYNOPSIS_CHARS);
     } catch {
       continue;

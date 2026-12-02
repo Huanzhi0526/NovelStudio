@@ -94,7 +94,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
       payload: KbConnectorAddPayload
     ): Promise<IpcResult<{ connector: KbConnectorStatus; overview: KbConnectorOverview }>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const connector = deps.connectorStore.addConnector(
           { ...payload, bookKey },
@@ -115,7 +118,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
       payload: KbConnectorUpdatePayload
     ): Promise<IpcResult<{ connector: KbConnectorStatus; overview: KbConnectorOverview }>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const connector = deps.connectorStore.updateConnector({ ...payload, bookKey });
@@ -134,7 +140,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
       payload: { id: string; bookKey?: string | null }
     ): Promise<IpcResult<KbConnectorOverview>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const id = assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         deps.connectorStore.removeConnector(id);
@@ -156,7 +165,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
       }
     ): Promise<IpcResult<KbConnectorOverview>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const id = assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const bookEnabled =
@@ -185,7 +197,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
       payload: { id: string; bookKey?: string | null }
     ): Promise<IpcResult<KbOnboardingResult & { overview: KbConnectorOverview }>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const id = assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const result = await onboardKbConnector({
@@ -227,7 +242,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
       payload: { id: string; content: string; bookKey?: string | null }
     ): Promise<IpcResult<{ id: string; content: string; overview: KbConnectorOverview }>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const id = assertValidConnectorId(payload?.id);
         if (typeof payload?.content !== "string") {
           throw new SandboxError("INVALID_ARGUMENT", "调用指南内容无效");

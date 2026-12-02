@@ -387,7 +387,21 @@ function validateCanvasPage(raw: unknown, idx: number): StoryCanvasPage {
 
   const nodes = raw.nodes.map((node, nIdx) => validateStoryNode(node, idx, nIdx));
   validateStoryNodeHierarchy(nodes, idx);
-  const edges = raw.edges.map((edge, eIdx) => validateStoryEdge(edge, idx, eIdx));
+  const nodeIdSet = new Set(nodes.map((n) => n.id));
+  const rawEdges = raw.edges.map((edge, eIdx) => validateStoryEdge(edge, idx, eIdx));
+  const seenEdgeIds = new Set<string>();
+  const edges: StoryBoardEdge[] = [];
+  for (const edge of rawEdges) {
+    if (!nodeIdSet.has(edge.source) || !nodeIdSet.has(edge.target)) {
+      // Drop dangling edges referencing non-existent nodes cleanly
+      continue;
+    }
+    if (seenEdgeIds.has(edge.id)) {
+      continue;
+    }
+    seenEdgeIds.add(edge.id);
+    edges.push(edge);
+  }
   const presetSourceDir = validateOptionalRelDir(raw.presetSourceDir, `pages[${idx}].presetSourceDir`);
 
   return {
@@ -470,7 +484,14 @@ export function validateBoard(input: unknown): BookVisualBoard {
   if (!Array.isArray(input.scratchpad)) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "scratchpad must be an array");
   }
-  const scratchpad = input.scratchpad.map((card, idx) => validateScratchCard(card, idx));
+  const rawScratchpad = input.scratchpad.map((card, idx) => validateScratchCard(card, idx));
+  const seenScratchIds = new Set<string>();
+  const scratchpad: StoryScratchCard[] = [];
+  for (const card of rawScratchpad) {
+    if (seenScratchIds.has(card.id)) continue;
+    seenScratchIds.add(card.id);
+    scratchpad.push(card);
+  }
 
   return {
     version: 2,

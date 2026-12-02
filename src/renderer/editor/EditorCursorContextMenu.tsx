@@ -93,22 +93,39 @@ export function EditorCursorContextMenu({
   const headingLevel = getSelectionHeadingLevel(view.state);
 
   const handlePaste = async () => {
+    const insertText = (text: string) => {
+      if (!text) {
+        onNotify("剪贴板为空");
+        onClose();
+        return;
+      }
+      const sel = view.state.selection.main;
+      view.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: text },
+        selection: { anchor: sel.from + text.length },
+        userEvent: "input.paste"
+      });
+      view.focus();
+      onClose();
+    };
+
+    try {
+      const ipcClip = window.novelApi?.clipboard?.readText;
+      if (ipcClip) {
+        const res = await ipcClip();
+        if (res.ok) {
+          insertText(res.data);
+          return;
+        }
+      }
+    } catch {
+      // fall through to navigator.clipboard
+    }
+
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
         const text = await navigator.clipboard.readText();
-        if (!text) {
-          onNotify("剪贴板为空");
-          onClose();
-          return;
-        }
-        const sel = view.state.selection.main;
-        view.dispatch({
-          changes: { from: sel.from, to: sel.to, insert: text },
-          selection: { anchor: sel.from + text.length },
-          userEvent: "input.paste"
-        });
-        view.focus();
-        onClose();
+        insertText(text);
         return;
       }
     } catch {

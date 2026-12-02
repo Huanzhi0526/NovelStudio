@@ -330,8 +330,16 @@ export function WorkbenchShell() {
   );
   const focusShortcutHint = `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`;
 
+  const platform: NodeJS.Platform =
+    window.novelApi?.platform ??
+    (typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac")
+      ? "darwin"
+      : typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("win")
+        ? "win32"
+        : "linux");
+
   return (
-    <div className={`ns-workbench-root ${focusMode ? "is-focus-mode" : ""}`}>
+    <div className={`ns-workbench-root is-platform-${platform} ${focusMode ? "is-focus-mode" : ""}`}>
       {!focusMode && <TopHeaderBar />}
 
       {errorMessage && (

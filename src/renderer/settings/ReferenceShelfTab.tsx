@@ -161,9 +161,9 @@ export function ReferenceShelfTab() {
 
       <div className="ns-settings-toolbar">
         <div>
-          <h4>本地知识库管理</h4>
+          <h4>轻量内置参考书架（本地文档夹速查）</h4>
           <p>
-            挂载本地参考资料与笔记文件夹（支持文本、电子书、Word 与白板），仅建立本地检索索引，绝不改动原文件。
+            挂载本地拆书笔记与参考书文件夹（支持文本、电子书、Word 与白板），仅建立本地词法速查索引，绝不改动原文件。
           </p>
         </div>
         <div style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
@@ -201,7 +201,7 @@ export function ReferenceShelfTab() {
       <div className="ns-ref-section">
         <div className="ns-ref-section-head">
           <span>
-            <Library size={13} /> 已挂载外部知识库（{mounts.length}）
+            <Library size={13} /> 已挂载轻量书架目录（{mounts.length}）
           </span>
           {loading && <span className="ns-muted-text">刷新中…</span>}
         </div>

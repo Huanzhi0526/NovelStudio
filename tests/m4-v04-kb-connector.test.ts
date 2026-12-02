@@ -296,10 +296,16 @@ describe("m4-v04-kb-connector", () => {
     expect(isAllowedExternalKbTool({ name: "update_record" })).toBe(false);
     expect(
       isAllowedExternalKbTool({
-        name: "create_query_preview",
+        name: "vector_query_preview",
         annotations: { readOnlyHint: true, destructiveHint: false }
       })
     ).toBe(true);
+    expect(
+      isAllowedExternalKbTool({
+        name: "create_query_preview",
+        annotations: { readOnlyHint: true, destructiveHint: false }
+      })
+    ).toBe(false);
     expect(
       isAllowedExternalKbTool({
         name: "search_and_destroy",

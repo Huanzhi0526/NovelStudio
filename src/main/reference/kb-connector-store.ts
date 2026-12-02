@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -21,13 +25,15 @@ import type {
   KbDiscoveredTool,
   KbLocalRootType
 } from "../../shared/types";
+import { isStrictlyInside } from "../book/book-sandbox-fs";
 import type { SecretVault } from "../secret-vault";
-import { validateExternalKbUrl } from "./kb-external-mcp";
+import { redactKnownSecret, validateExternalKbUrl } from "./kb-external-mcp";
 import { computeDirIdentity } from "./kb-folder-scanner";
 import { canonicalKbBookKey, resolveBookScopeOverride } from "./kb-mount-manager";
 
 export const CONNECTOR_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 export const SQLITE_FILE_EXTS = new Set([".sqlite", ".db", ".sqlite3"]);
+export const MAX_STORED_PROFILE_BYTES = 32 * 1024;
 
 export interface KbConnectorStoreOptions {
   userDataDir: string;
@@ -155,39 +161,81 @@ export class KbConnectorStore {
     }
   }
 
-  private profilePath(id: string): string {
-    const cleanId = assertValidConnectorId(id);
-    return join(this.profilesDir, `${cleanId}.md`);
+  private ensureSafeProfilesDir(createIfMissing: boolean): string | null {
+    if (!existsSync(this.profilesDir)) {
+      if (!createIfMissing) return null;
+      mkdirSync(this.profilesDir, { recursive: true });
+    }
+    const lst = lstatSync(this.profilesDir);
+    if (lst.isSymbolicLink() || !lst.isDirectory()) {
+      throw new Error("知识库指南目录安全校验失败（不允许符号链接）");
+    }
+    return realpathSync(this.profilesDir);
   }
 
   readProfile(id: string): string {
-    const filePath = this.profilePath(id);
-    if (!existsSync(filePath)) return "";
+    const cleanId = assertValidConnectorId(id);
     try {
+      const safeDir = this.ensureSafeProfilesDir(false);
+      if (!safeDir) return "";
+      const filePath = join(safeDir, `${cleanId}.md`);
+      if (!existsSync(filePath)) return "";
       if (lstatSync(filePath).isSymbolicLink()) return "";
-      return readFileSync(filePath, "utf8");
+      const realFile = realpathSync(filePath);
+      if (!isStrictlyInside(safeDir, realFile)) return "";
+      const fd = openSync(realFile, "r");
+      try {
+        const st = fstatSync(fd);
+        if (!st.isFile() || st.size <= 0) return "";
+        const toRead = Math.min(st.size, MAX_STORED_PROFILE_BYTES);
+        const buf = Buffer.alloc(toRead);
+        const bytesRead = readSync(fd, buf, 0, toRead, 0);
+        return buf.subarray(0, bytesRead).toString("utf8");
+      } finally {
+        closeSync(fd);
+      }
     } catch {
       return "";
     }
   }
 
-  writeProfile(id: string, content: string): string {
+  writeProfile(
+    id: string,
+    content: string,
+    options?: { expectedUpdatedAt?: string }
+  ): string {
     const cleanId = assertValidConnectorId(id);
-    const normalized = String(content ?? "").replace(/\r\n?/g, "\n").trim();
-    const filePath = this.profilePath(cleanId);
-    atomicWriteUtf8(filePath, normalized ? `${normalized}\n` : "");
-
     const records = this.loadRawRecords();
     const idx = records.findIndex((c) => c.id === cleanId);
-    if (idx >= 0) {
-      const now = new Date().toISOString();
-      records[idx] = {
-        ...records[idx],
-        profileUpdatedAt: now,
-        updatedAt: now
-      };
-      this.saveRawRecords(records);
+    if (idx < 0) {
+      throw new Error(`知识库连接器已不存在，取消写入调用指南: ${cleanId}`);
     }
+    if (options?.expectedUpdatedAt && records[idx].updatedAt !== options.expectedUpdatedAt) {
+      throw new Error("连接器配置已在探查期间被更新，已放弃写入过期的调用指南");
+    }
+
+    const safeDir = this.ensureSafeProfilesDir(true)!;
+    const rawNormalized = String(content ?? "").replace(/\r\n?/g, "\n").trim();
+    const token = this.getAuthToken(cleanId);
+    const redacted = redactKnownSecret(rawNormalized, token);
+    const normalized =
+      Buffer.byteLength(redacted, "utf8") > MAX_STORED_PROFILE_BYTES
+        ? Buffer.from(redacted, "utf8").subarray(0, MAX_STORED_PROFILE_BYTES).toString("utf8").trimEnd()
+        : redacted;
+
+    const filePath = join(safeDir, `${cleanId}.md`);
+    if (existsSync(filePath) && lstatSync(filePath).isSymbolicLink()) {
+      throw new Error("目标调用指南文件为符号链接，已拒绝写入");
+    }
+    atomicWriteUtf8(filePath, normalized ? `${normalized}\n` : "");
+
+    const now = new Date().toISOString();
+    records[idx] = {
+      ...records[idx],
+      profileUpdatedAt: now,
+      updatedAt: now
+    };
+    this.saveRawRecords(records);
     this.safeNotifyChanged();
     return normalized;
   }
@@ -476,13 +524,29 @@ export class KbConnectorStore {
         : existing.enabledByDefault;
 
     const rawToken = typeof input.authToken === "string" ? input.authToken.trim() : "";
-    if (rawToken && (existing.kind === "mcp-http" || existing.kind === "http-api")) {
+    const isHttpKind = existing.kind === "mcp-http" || existing.kind === "http-api";
+    let originChanged = false;
+    if (isHttpKind && existing.endpointUrl && fields.endpointUrl) {
+      try {
+        originChanged =
+          new URL(existing.endpointUrl).origin !== new URL(fields.endpointUrl).origin;
+      } catch {
+        originChanged = existing.endpointUrl !== fields.endpointUrl;
+      }
+    }
+    const headerChanged =
+      isHttpKind &&
+      (existing.authHeaderName ?? "Authorization").toLowerCase() !==
+        (fields.authHeaderName ?? "Authorization").toLowerCase();
+
+    if (rawToken && isHttpKind) {
       if (rawToken.includes("\0")) throw new Error("Token 格式无效");
       if (!this.secretVault) {
         throw new Error("密钥存储服务未就绪，无法安全保存鉴权 Token");
       }
       this.secretVault.set(secretKeyForKbConnector(cleanId), rawToken);
-    } else if (input.clearAuthToken && this.secretVault) {
+    } else if ((input.clearAuthToken || originChanged || headerChanged) && this.secretVault) {
+      // Never silently forward previously stored credentials to a new origin or header
       this.secretVault.delete(secretKeyForKbConnector(cleanId));
     }
 
@@ -521,7 +585,13 @@ export class KbConnectorStore {
       }
     }
     try {
-      rmSync(this.profilePath(cleanId), { force: true });
+      const safeDir = this.ensureSafeProfilesDir(false);
+      if (safeDir) {
+        const target = join(safeDir, `${cleanId}.md`);
+        if (existsSync(target) && !lstatSync(target).isSymbolicLink()) {
+          rmSync(target, { force: true });
+        }
+      }
     } catch {
       // ignore profile delete failure
     }
@@ -590,19 +660,30 @@ export class KbConnectorStore {
       lastProbedAt?: string | null;
       lastError?: string | null;
       discoveredTools?: KbDiscoveredTool[];
-    }
+    },
+    options?: { expectedUpdatedAt?: string }
   ): KbConnectorConfig | null {
     const cleanId = assertValidConnectorId(id);
     const records = this.loadRawRecords();
     const idx = records.findIndex((c) => c.id === cleanId);
     if (idx < 0) return null;
     const existing = records[idx];
+    if (options?.expectedUpdatedAt && existing.updatedAt !== options.expectedUpdatedAt) {
+      return null;
+    }
+    const token = this.getAuthToken(cleanId);
+    const safeLastError =
+      patch.lastError === undefined
+        ? undefined
+        : patch.lastError === null
+          ? null
+          : redactKnownSecret(String(patch.lastError), token).slice(0, 200);
     const updated: KbConnectorConfig = {
       ...existing,
       updatedAt: new Date().toISOString(),
       ...(patch.profileUpdatedAt !== undefined ? { profileUpdatedAt: patch.profileUpdatedAt } : {}),
       ...(patch.lastProbedAt !== undefined ? { lastProbedAt: patch.lastProbedAt } : {}),
-      ...(patch.lastError !== undefined ? { lastError: patch.lastError } : {}),
+      ...(safeLastError !== undefined ? { lastError: safeLastError } : {}),
       ...(patch.discoveredTools !== undefined ? { discoveredTools: patch.discoveredTools } : {})
     };
     records[idx] = updated;

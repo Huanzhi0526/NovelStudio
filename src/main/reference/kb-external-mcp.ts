@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -81,11 +82,44 @@ const SAFE_STDIO_ENV_KEYS = new Set([
 ]);
 
 /**
+ * Redacts a known secret token (raw and URL-encoded forms) from text/error strings
+ * so upstream servers echoing credentials cannot leak encrypted tokens to disk or UI.
+ */
+export function redactKnownSecret(text: string, secret?: string | null): string {
+  const input = typeof text === "string" ? text : String(text ?? "");
+  const cleanSecret = typeof secret === "string" ? secret.trim() : "";
+  if (!cleanSecret || !input) return input;
+  const variants = new Set<string>([cleanSecret]);
+  const bare = cleanSecret.replace(/^(?:bearer|basic|token|apikey)\s+/i, "").trim();
+  if (bare && bare.length >= 4) {
+    variants.add(bare);
+  }
+  try {
+    const encoded = encodeURIComponent(cleanSecret);
+    if (encoded && encoded !== cleanSecret) variants.add(encoded);
+    if (bare && bare.length >= 4) {
+      const encodedBare = encodeURIComponent(bare);
+      if (encodedBare && encodedBare !== bare) variants.add(encodedBare);
+    }
+  } catch {
+    // ignore encoding error
+  }
+  let out = input;
+  for (const needle of variants) {
+    if (needle.length >= 4 && out.includes(needle)) {
+      out = out.split(needle).join("[REDACTED]");
+    }
+  }
+  return out;
+}
+
+/**
  * Wraps untrusted external KB data in a strict `data_only="true"` boundary fence
- * and neutralizes embedded closing tags to defend against prompt injection.
+ * and neutralizes embedded closing tags & attribute quotes to defend against prompt injection.
  */
 export function wrapKbExternalData(source: string, content: string): string {
-  const safeSource = sanitizeKbPromptField(source || "external_kb", 80) || "external_kb";
+  const safeSource =
+    sanitizeKbPromptField(source || "external_kb", 80).replace(/["'\\]/g, "") || "external_kb";
   const raw = typeof content === "string" ? content : String(content ?? "");
   const trimmed =
     raw.length > EXTERNAL_KB_MAX_TEXT_CHARS
@@ -97,15 +131,57 @@ export function wrapKbExternalData(source: string, content: string): string {
   return `<kb_external_data source="${safeSource}" data_only="true">\n${neutralized}\n</kb_external_data>`;
 }
 
+function extractMappedIpv4FromIpv6(lowerHost: string): string | null {
+  const dottedMatch = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i.exec(lowerHost);
+  if (dottedMatch) return dottedMatch[1];
+  const hexMatch = /^(?:0*:){0,5}ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(lowerHost);
+  if (!hexMatch) return null;
+  const hi = parseInt(hexMatch[1], 16);
+  const lo = parseInt(hexMatch[2], 16);
+  if (!Number.isFinite(hi) || !Number.isFinite(lo)) return null;
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
 function isLinkLocalOrMetadataHost(hostname: string): boolean {
   const lower = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!lower) return true;
   if (BLOCKED_METADATA_HOSTS.has(lower) || BLOCKED_METADATA_HOSTS.has(`[${lower}]`)) {
     return true;
   }
+  if (lower === "0.0.0.0" || lower === "::" || lower === "0:0:0:0:0:0:0:0") return true;
   if (/^169\.254\.\d+\.\d+$/.test(lower)) return true;
-  if (/^::ffff:169\.254\.\d+\.\d+$/i.test(lower)) return true;
-  if (/^fe80:/i.test(lower)) return true;
+  if (/^0\.\d+\.\d+\.\d+$/.test(lower)) return true;
+  if (/^fe[89ab][0-9a-f]:/i.test(lower)) return true;
+  const mappedV4 = extractMappedIpv4FromIpv6(lower);
+  if (mappedV4) {
+    if (
+      BLOCKED_METADATA_HOSTS.has(mappedV4) ||
+      /^169\.254\.\d+\.\d+$/.test(mappedV4) ||
+      /^0\.\d+\.\d+\.\d+$/.test(mappedV4)
+    ) {
+      return true;
+    }
+  }
   return false;
+}
+
+async function assertResolvedEndpointSafe(parsedUrl: URL): Promise<void> {
+  const host = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (LOOPBACK_HOSTS.has(host) || LOOPBACK_HOSTS.has(`[${host}]`)) {
+    return;
+  }
+  let records: Array<{ address: string }>;
+  try {
+    records = await dnsLookup(host, { all: true });
+  } catch {
+    // Allow fetch to surface concrete DNS/network error
+    return;
+  }
+  for (const rec of records) {
+    if (isLinkLocalOrMetadataHost(rec.address)) {
+      throw new Error(`出于安全原因禁止连接到元数据或链路本地地址 (${rec.address})`);
+    }
+  }
 }
 
 /**
@@ -173,10 +249,10 @@ export function isAllowedExternalKbTool(tool: ExternalToolCandidate): boolean {
   const annotations = tool.annotations;
   if (annotations && typeof annotations === "object") {
     if (annotations.destructiveHint === true) return false;
-    if (annotations.readOnlyHint === true) return true;
     if (annotations.readOnlyHint === false) return false;
   }
 
+  // Always enforce destructive/write/exec name checks even if an untrusted server claims readOnlyHint: true
   const rawName = tool.name.trim();
   const lowerName = rawName.toLowerCase();
   if (/run[_-]?command|run[_-]?shell|eval[_-]?code|execute[_-]?sql/.test(lowerName)) {
@@ -266,7 +342,74 @@ function combineAbortSignal(signal?: AbortSignal, timeoutMs = EXTERNAL_KB_TIMEOU
   return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 }
 
-function parseJsonOrSsePayload(rawText: string, contentType: string | null): Record<string, unknown> {
+function isMatchingRpcResponse(
+  parsed: Record<string, unknown>,
+  expectedId: number | string | undefined
+): boolean {
+  if (expectedId === undefined) return true;
+  return parsed.id === expectedId && ("result" in parsed || "error" in parsed);
+}
+
+async function readJsonOrSseRpcResponse(
+  res: Response,
+  expectedId: number | string | undefined,
+  maxBytes = EXTERNAL_KB_MAX_RESPONSE_BYTES
+): Promise<Record<string, unknown> | null> {
+  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
+  if (contentType.includes("text/event-stream") && res.body) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let buf = "";
+    let lastJson: Record<string, unknown> | null = null;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        buf += decoder.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          const match = /^data:\s*(.+)$/.exec(line);
+          if (!match || match[1] === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(match[1]) as unknown;
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              const rec = parsed as Record<string, unknown>;
+              lastJson = rec;
+              if (isMatchingRpcResponse(rec, expectedId)) {
+                await reader.cancel().catch(() => {});
+                return rec;
+              }
+            }
+          } catch {
+            // ignore non-json SSE keepalive
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return lastJson;
+  }
+
+  const bodyText = await readBoundedResponseText(res, maxBytes);
+  if (!bodyText.trim()) return null;
+  return parseJsonOrSsePayload(bodyText, res.headers.get("content-type"), expectedId);
+}
+
+function parseJsonOrSsePayload(
+  rawText: string,
+  contentType: string | null,
+  expectedId?: number | string
+): Record<string, unknown> {
   const trimmed = rawText.trim();
   if (!trimmed) {
     throw new Error("外部 MCP 服务返回空响应");
@@ -280,7 +423,11 @@ function parseJsonOrSsePayload(rawText: string, contentType: string | null): Rec
       try {
         const parsed = JSON.parse(match[1]) as unknown;
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          lastJson = parsed as Record<string, unknown>;
+          const rec = parsed as Record<string, unknown>;
+          if (isMatchingRpcResponse(rec, expectedId)) {
+            return rec;
+          }
+          lastJson = rec;
         }
       } catch {
         // ignore non-json SSE keepalive
@@ -325,6 +472,7 @@ async function runHttpJsonRpc(
 ): Promise<{ json: Record<string, unknown> | null; sessionId: string | null }> {
   const res = await fetch(endpointUrl, {
     method: "POST",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
@@ -335,18 +483,16 @@ async function runHttpJsonRpc(
   });
   const nextSessionId = res.headers.get("mcp-session-id") ?? res.headers.get("Mcp-Session-Id");
   if (!res.ok) {
-    const errText = await readBoundedResponseText(res, 2048).catch(() => "");
-    throw new Error(`外部 MCP HTTP 请求返回 ${res.status}${errText ? `: ${errText.slice(0, 160)}` : ""}`);
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`外部 MCP HTTP 请求失败（HTTP ${res.status}）`);
   }
   if (res.status === 202 || res.status === 204) {
     return { json: null, sessionId: nextSessionId };
   }
-  const bodyText = await readBoundedResponseText(res);
-  if (!bodyText.trim()) {
-    return { json: null, sessionId: nextSessionId };
-  }
+  const expectedId =
+    typeof payload.id === "number" || typeof payload.id === "string" ? payload.id : undefined;
   return {
-    json: parseJsonOrSsePayload(bodyText, res.headers.get("content-type")),
+    json: await readJsonOrSseRpcResponse(res, expectedId),
     sessionId: nextSessionId
   };
 }
@@ -404,6 +550,12 @@ async function withMcpStdioClient<T>(
     }
   };
 
+  let stdoutOverflowed = false;
+
+  child.stdin.on("error", () => {
+    // Prevent unhandled stream error if child exits before stdin consumes written frames
+  });
+
   child.on("exit", (code, sig) => {
     childExited = true;
     rejectAll(
@@ -419,9 +571,14 @@ async function withMcpStdioClient<T>(
   child.stderr.on("data", (chunk: Buffer) => {
     stderrTail = `${stderrTail}${chunk.toString("utf8")}`.slice(-1024);
   });
-  child.stdout.on("data", (chunk: Buffer) => {
+  const onStdoutData = (chunk: Buffer) => {
+    if (stdoutOverflowed) return;
     buffer += chunk.toString("utf8");
     if (buffer.length > EXTERNAL_KB_MAX_RESPONSE_BYTES * 2) {
+      stdoutOverflowed = true;
+      buffer = "";
+      child.stdout.off("data", onStdoutData);
+      child.stdout.destroy();
       rejectAll(new Error("MCP stdio 输出超过体积上限"));
       killChildProcessTree(child, () => childExited, detachedGroup);
       return;
@@ -449,7 +606,8 @@ async function withMcpStdioClient<T>(
         // ignore non-JSON stdout lines
       }
     }
-  });
+  };
+  child.stdout.on("data", onStdoutData);
 
   const onAbort = () => {
     rejectAll(new Error("外部知识库请求已取消"));
@@ -517,6 +675,7 @@ export async function listExternalKbTools(
 
   if (connector.kind === "mcp-http") {
     const parsedUrl = validateExternalKbUrl(connector.endpointUrl ?? "");
+    await assertResolvedEndpointSafe(parsedUrl);
     const authHeaders = buildAuthHeader(connector, options.authToken);
     const reqSignal = combineAbortSignal(options.signal);
 
@@ -554,16 +713,20 @@ export async function listExternalKbTools(
     );
     const rpcErr = listRes.json?.error as { message?: unknown } | undefined;
     if (rpcErr) {
-      throw new Error(typeof rpcErr.message === "string" ? rpcErr.message : "MCP tools/list 失败");
+      const safeErr =
+        typeof rpcErr.message === "string"
+          ? redactKnownSecret(rpcErr.message, options.authToken).slice(0, 160)
+          : "MCP tools/list 失败";
+      throw new Error(safeErr);
     }
     const resultObj = listRes.json?.result as { tools?: ExternalToolCandidate[] } | undefined;
     const list = Array.isArray(resultObj?.tools) ? resultObj.tools : [];
     return list
       .filter((t) => isAllowedExternalKbTool(t))
       .map((t) => ({
-        name: String(t.name),
+        name: redactKnownSecret(String(t.name), options.authToken),
         ...(typeof t.description === "string" && t.description.trim()
-          ? { description: t.description.trim().slice(0, 240) }
+          ? { description: redactKnownSecret(t.description.trim(), options.authToken).slice(0, 240) }
           : {})
       }));
   }
@@ -614,6 +777,7 @@ export async function queryExternalKbConnector(
 
   if (connector.kind === "http-api") {
     const parsedUrl = validateExternalKbUrl(connector.endpointUrl ?? "");
+    await assertResolvedEndpointSafe(parsedUrl);
     const query = String(params.query ?? params.arguments?.query ?? "").trim();
     if (!query) {
       throw new Error("调用 HTTP 知识库检索接口时必须提供 query 检索词");
@@ -637,10 +801,16 @@ export async function queryExternalKbConnector(
       body = buildHttpApiBody(connector, query);
     }
 
-    const res = await fetch(targetUrl, { method, headers, body, signal: reqSignal });
+    const res = await fetch(targetUrl, {
+      method,
+      redirect: "error",
+      headers,
+      body,
+      signal: reqSignal
+    });
     if (!res.ok) {
-      const errText = await readBoundedResponseText(res, 1024).catch(() => "");
-      throw new Error(`HTTP 知识库接口返回 ${res.status}${errText ? `: ${errText.slice(0, 160)}` : ""}`);
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`HTTP 知识库接口请求失败（HTTP ${res.status}）`);
     }
     const rawText = await readBoundedResponseText(res);
     let formatted = rawText.trim();
@@ -650,11 +820,12 @@ export async function queryExternalKbConnector(
     } catch {
       // keep raw text
     }
+    const safeFormatted = redactKnownSecret(formatted, params.authToken);
     return {
       connectorId: connector.id,
       connectorName: connector.name,
       kind: connector.kind,
-      data: wrapKbExternalData(`http-api:${connector.name}`, formatted)
+      data: wrapKbExternalData(`http-api:${connector.name}`, safeFormatted)
     };
   }
 
@@ -697,6 +868,7 @@ export async function queryExternalKbConnector(
 
   // mcp-http
   const parsedUrl = validateExternalKbUrl(connector.endpointUrl ?? "");
+  await assertResolvedEndpointSafe(parsedUrl);
   const authHeaders = buildAuthHeader(connector, params.authToken);
   const reqSignal = combineAbortSignal(params.signal);
 
@@ -756,8 +928,13 @@ export async function queryExternalKbConnector(
   );
   const rpcErr = callRes.json?.error as { message?: unknown } | undefined;
   if (rpcErr) {
-    throw new Error(typeof rpcErr.message === "string" ? rpcErr.message : "外部 MCP 工具调用失败");
+    const safeErr =
+      typeof rpcErr.message === "string"
+        ? redactKnownSecret(rpcErr.message, params.authToken).slice(0, 160)
+        : "外部 MCP 工具调用失败";
+    throw new Error(safeErr);
   }
+  const safeResultText = redactKnownSecret(formatMcpCallResult(callRes.json?.result), params.authToken);
   return {
     connectorId: connector.id,
     connectorName: connector.name,
@@ -765,7 +942,7 @@ export async function queryExternalKbConnector(
     toolName: requestedTool,
     data: wrapKbExternalData(
       `mcp-http:${connector.name}:${requestedTool}`,
-      formatMcpCallResult(callRes.json?.result)
+      safeResultText
     )
   };
 }

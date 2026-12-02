@@ -143,7 +143,7 @@ export function EditorExpansionTab() {
         <div className="ns-settings-form-head">
           <div>
             <h4>正文括号扩写</h4>
-            <p>框选（…）可在浮动栏直接点「AI 扩写」，或输入（（…））按 Alt+E 触发。</p>
+            <p>选中（…）后右键呼出操作栏即可点「AI 扩写」，或输入（（…））按 Alt+E 触发。</p>
           </div>
         </div>
 

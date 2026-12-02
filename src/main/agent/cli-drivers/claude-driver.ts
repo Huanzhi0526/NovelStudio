@@ -57,6 +57,7 @@ export async function probeClaudeModels(
         const fetchSignal = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
         const res = await fetch(url, {
           method: "GET",
+          redirect: "error",
           headers: {
             "x-api-key": apiKey,
             "anthropic-version": "2023-06-01",
@@ -65,8 +66,12 @@ export async function probeClaudeModels(
           signal: fetchSignal
         });
         if (res.ok) {
-          const json = (await res.json()) as { data?: unknown[] };
-          const list = Array.isArray(json?.data) ? json.data : [];
+          const rawText = await res.text();
+          if (Buffer.byteLength(rawText, "utf8") > 512 * 1024) {
+            throw new Error("Claude models response exceeded size limit");
+          }
+          const json = JSON.parse(rawText) as { data?: unknown[] };
+          const list = Array.isArray(json?.data) ? json.data.slice(0, 200) : [];
           const out: CliModelOption[] = [];
           for (const item of list) {
             if (!item || typeof item !== "object") continue;

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolveSpawnCommand } from "./cli-drivers/binary-discovery";
+import { killChildProcessTree } from "./cli-drivers/subprocess-runner";
 import {
   AcpClientError,
   buildAcpChildEnv,
@@ -22,6 +23,7 @@ export {
 };
 
 const MAX_LINE_BUFFER_BYTES = 4 * 1024 * 1024;
+const MAX_SESSION_TEXT_CHARS = 512_000;
 
 interface PendingRpc {
   resolve: (value: unknown) => void;
@@ -42,6 +44,7 @@ export class AcpClient {
 
   private child: ChildProcessWithoutNullStreams | null = null;
   private childExited = false;
+  private childDetachedGroup = false;
   private seq = 0;
   private pending = new Map<number, PendingRpc>();
   private closed = false;
@@ -253,12 +256,7 @@ export class AcpClient {
       } catch {
         // ignore
       }
-      try {
-        if (!exited) child.kill("SIGTERM");
-      } catch {
-        clearTimeout(forceTimer);
-        done();
-      }
+      killChildProcessTree(child, () => exited, this.childDetachedGroup);
     });
   }
 
@@ -286,13 +284,16 @@ export class AcpClient {
     const resolved = this.options.spawnImpl
       ? { command: this.options.command, args: this.options.args, env }
       : resolveSpawnCommand(this.options.command, this.options.args, env);
+    const detachedGroup = process.platform !== "win32" && !this.options.spawnImpl;
     const child = this.spawnImpl(resolved.command, resolved.args, {
       cwd: this.options.cwd,
       env: resolved.env,
       shell: false,
       windowsHide: true,
+      ...(detachedGroup ? { detached: true } : {}),
       stdio: ["pipe", "pipe", "pipe"]
     });
+    this.childDetachedGroup = detachedGroup;
     child.stdin.on("error", () => {
       // avoid unhandled EPIPE if child exits before consuming stdin
     });
@@ -390,12 +391,16 @@ export class AcpClient {
         return;
       }
       if (update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
-        buf.text += update.content.text;
+        if (buf.text.length < MAX_SESSION_TEXT_CHARS) {
+          buf.text += update.content.text.slice(0, MAX_SESSION_TEXT_CHARS - buf.text.length);
+        }
       } else if (
         update.sessionUpdate === "agent_thought_chunk" &&
         typeof update.content?.text === "string"
       ) {
-        buf.thought += update.content.text;
+        if (buf.thought.length < MAX_SESSION_TEXT_CHARS) {
+          buf.thought += update.content.text.slice(0, MAX_SESSION_TEXT_CHARS - buf.thought.length);
+        }
       }
       this.options.onUpdate?.(sessionId, update);
       return;

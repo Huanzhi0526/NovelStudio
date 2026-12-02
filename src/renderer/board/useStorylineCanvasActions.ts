@@ -1,18 +1,23 @@
 import { useCallback, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { type Connection, type OnNodeDrag } from "@xyflow/react";
 import { stripDocExtension } from "../../shared/doc-templates";
-import type {
-  BookContextInfo,
-  BookVisualBoard,
-  StoryBoardEdge,
-  StoryBoardNode,
-  StoryCanvasPage
+import {
+  MAX_STORY_GROUP_DEPTH,
+  type BookContextInfo,
+  type BookVisualBoard,
+  type StoryBoardEdge,
+  type StoryBoardNode,
+  type StoryCanvasPage,
+  type StoryScratchCard
 } from "../../shared/types";
 import { useBoardStore } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import type { StoryFlowNode } from "./board-flow-builder";
 import {
+  CARD_HEIGHT,
+  CARD_WIDTH,
   canAssignParent,
+  getNodeGroupDepth,
   getWorldPosition,
   packNodesIntoNewGroup,
   projectPageForCollapsedGroups,
@@ -178,36 +183,70 @@ export function useStorylineCanvasActions({
     [page.nodes, upsertSingleNode]
   );
 
-  const findEnclosingGroupForDrop = useCallback(
-    (worldPos: { x: number; y: number }): { parentId?: string; localPos: { x: number; y: number } } => {
+  const findEnclosingGroupTarget = useCallback(
+    (
+      worldPoint: { x: number; y: number },
+      kind: "card" | "group" = "card",
+      movingNodeId?: string
+    ): { group: StoryBoardNode; worldPos: { x: number; y: number } } | null => {
       const byId = new Map(page.nodes.map((n) => [n.id, n]));
       const visible = projectPageForCollapsedGroups(page).visibleNodes;
       const expandedGroups = visible
-        .filter((n) => n.kind === "group" && !n.collapsed)
+        .filter((n) => n.kind === "group" && !n.collapsed && n.id !== movingNodeId)
         .map((g) => ({
-          g,
-          wp: getWorldPosition(g, byId),
+          group: g,
+          worldPos: getWorldPosition(g, byId),
           w: g.expandedSize?.width ?? 420,
           h: g.expandedSize?.height ?? 260
         }))
         .filter(
-          ({ wp, w, h }) =>
-            worldPos.x >= wp.x && worldPos.x <= wp.x + w && worldPos.y >= wp.y && worldPos.y <= wp.y + h
+          ({ worldPos, w, h }) =>
+            worldPoint.x >= worldPos.x &&
+            worldPoint.x <= worldPos.x + w &&
+            worldPoint.y >= worldPos.y &&
+            worldPoint.y <= worldPos.y + h
         );
 
-      if (expandedGroups.length === 0) {
-        return { localPos: { x: Math.round(worldPos.x), y: Math.round(worldPos.y) } };
+      for (let i = expandedGroups.length - 1; i >= 0; i--) {
+        const candidate = expandedGroups[i];
+        if (movingNodeId) {
+          if (canAssignParent(movingNodeId, candidate.group.id, page.nodes)) {
+            return { group: candidate.group, worldPos: candidate.worldPos };
+          }
+          continue;
+        }
+        const parentGroupDepth = 1 + getNodeGroupDepth(candidate.group.id, byId);
+        const extraLevels = kind === "group" ? 1 : 0;
+        if (
+          parentGroupDepth + extraLevels <= MAX_STORY_GROUP_DEPTH &&
+          canAssignParent("__drop__", candidate.group.id, page.nodes)
+        ) {
+          return { group: candidate.group, worldPos: candidate.worldPos };
+        }
       }
-      const target = expandedGroups[expandedGroups.length - 1];
-      if (!canAssignParent("__drop__", target.g.id, page.nodes)) {
+      return null;
+    },
+    [page]
+  );
+
+  const findEnclosingGroupForDrop = useCallback(
+    (
+      worldPos: { x: number; y: number },
+      kind: "card" | "group" = "card"
+    ): { parentId?: string; localPos: { x: number; y: number } } => {
+      const target = findEnclosingGroupTarget(worldPos, kind);
+      if (!target) {
         return { localPos: { x: Math.round(worldPos.x), y: Math.round(worldPos.y) } };
       }
       return {
-        parentId: target.g.id,
-        localPos: { x: Math.round(worldPos.x - target.wp.x), y: Math.round(worldPos.y - target.wp.y) }
+        parentId: target.group.id,
+        localPos: {
+          x: Math.round(worldPos.x - target.worldPos.x),
+          y: Math.round(worldPos.y - target.worldPos.y)
+        }
       };
     },
-    [page]
+    [findEnclosingGroupTarget]
   );
 
   const createNodeAt = useCallback(
@@ -216,7 +255,7 @@ export function useStorylineCanvasActions({
       worldPos: { x: number; y: number },
       extra?: { title?: string; summary?: string; linkedRelPath?: string; color?: string }
     ) => {
-      const placement = findEnclosingGroupForDrop(worldPos);
+      const placement = findEnclosingGroupForDrop(worldPos, kind);
       const newNode: StoryBoardNode = {
         id: createBoardItemId(kind),
         kind,
@@ -317,13 +356,83 @@ export function useStorylineCanvasActions({
     (_event, movedNode) => {
       const existing = page.nodes.find((n) => n.id === movedNode.id);
       if (!existing) return;
-      upsertSingleNode({
-        ...existing,
-        position: { x: Math.round(movedNode.position.x), y: Math.round(movedNode.position.y) },
-        ...(existing.autoGeneratedByPreset ? { userModified: true } : {})
-      });
+      const byId = new Map(page.nodes.map((n) => [n.id, n]));
+      const prevParent = existing.parentId ? byId.get(existing.parentId) : undefined;
+      const prevParentWorld = prevParent ? getWorldPosition(prevParent, byId) : { x: 0, y: 0 };
+      const worldTopLeft = {
+        x: prevParentWorld.x + movedNode.position.x,
+        y: prevParentWorld.y + movedNode.position.y
+      };
+      const nodeW =
+        existing.kind === "group" && !existing.collapsed
+          ? (existing.expandedSize?.width ?? 420)
+          : CARD_WIDTH;
+      const nodeH =
+        existing.kind === "group" && !existing.collapsed
+          ? (existing.expandedSize?.height ?? 260)
+          : CARD_HEIGHT;
+      const center = { x: worldTopLeft.x + nodeW / 2, y: worldTopLeft.y + nodeH / 2 };
+      const target = findEnclosingGroupTarget(center, existing.kind, existing.id);
+
+      const { parentId: _prevParentId, ...withoutParent } = existing;
+      const nextNode: StoryBoardNode = target
+        ? {
+            ...withoutParent,
+            parentId: target.group.id,
+            position: {
+              x: Math.round(worldTopLeft.x - target.worldPos.x),
+              y: Math.round(worldTopLeft.y - target.worldPos.y)
+            },
+            ...(existing.autoGeneratedByPreset ? { userModified: true } : {})
+          }
+        : {
+            ...withoutParent,
+            position: { x: Math.round(worldTopLeft.x), y: Math.round(worldTopLeft.y) },
+            ...(existing.autoGeneratedByPreset ? { userModified: true } : {})
+          };
+
+      upsertSingleNode(nextNode);
     },
-    [page.nodes, upsertSingleNode]
+    [findEnclosingGroupTarget, page.nodes, upsertSingleNode]
+  );
+
+  const handleMoveCardToScratchpad = useCallback(
+    (nodeId: string) => {
+      const card = page.nodes.find((n) => n.id === nodeId && n.kind === "card");
+      if (!card) return;
+      if (editingNodeId === nodeId) setEditingNodeId(null);
+      setSelectedNodeIds((prev) => prev.filter((id) => id !== nodeId));
+
+      const scratchCard: StoryScratchCard = {
+        id: createBoardItemId("scratch"),
+        title: card.title,
+        ...(card.summary ? { summary: card.summary } : {}),
+        ...(card.linkedRelPath ? { linkedRelPath: card.linkedRelPath } : {}),
+        ...(card.color ? { color: card.color } : {})
+      };
+      useBoardStore.getState().setScratchpadOpen(true);
+      void patchBoard(
+        [
+          { op: "upsertScratchCard", card: scratchCard },
+          { op: "deleteNode", pageId: page.id, id: card.id }
+        ],
+        (prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) =>
+            p.id === page.id
+              ? {
+                  ...p,
+                  nodes: p.nodes.filter((n) => n.id !== card.id),
+                  edges: p.edges.filter((e) => e.source !== card.id && e.target !== card.id)
+                }
+              : p
+          ),
+          scratchpad: [...prev.scratchpad, scratchCard]
+        })
+      );
+      flashStatus(`已将「${card.title}」移入右侧便签槽`);
+    },
+    [editingNodeId, flashStatus, page.id, page.nodes, patchBoard, setEditingNodeId, setSelectedNodeIds]
   );
 
   const handleConnect = useCallback(
@@ -357,11 +466,25 @@ export function useStorylineCanvasActions({
     if (!page.presetEnabled) {
       const api = window.novelApi;
       if (!api?.board?.getOutlinePresetData) return;
+      const originBookId = activeBook.id;
+      const originBookRoot = activeBook.bookRoot;
+      const originPageId = page.id;
+      const sourceDir = page.presetSourceDir ?? "大纲";
+      const normalizeRoot = (p: string | null | undefined) =>
+        String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+
       const res = await api.board.getOutlinePresetData({
-        bookId: activeBook.id,
-        bookRoot: activeBook.bookRoot,
-        sourceDir: page.presetSourceDir ?? "大纲"
+        bookId: originBookId,
+        bookRoot: originBookRoot,
+        sourceDir
       });
+      const currentState = useBoardStore.getState();
+      if (
+        normalizeRoot(currentState.bookRoot) !== normalizeRoot(originBookRoot) ||
+        normalizeRoot(currentState.loadedBookRoot) !== normalizeRoot(originBookRoot)
+      ) {
+        return;
+      }
       if (!res.ok) {
         flashStatus(`读取大纲目录失败：${res.error}`);
         return;
@@ -370,16 +493,37 @@ export function useStorylineCanvasActions({
         flashStatus("当前作品「大纲/」目录下暂无文档或子文件夹");
         return;
       }
-      const nextContent = generateOutlinePresetPageContent(res.data, page);
-      await loadOutlinePresetData(activeBook.id, activeBook.bookRoot, {
-        sourceDir: page.presetSourceDir ?? "大纲"
-      });
-      updatePageInBoard((p) => ({
-        ...p,
+      const latestPage = currentState.board?.pages.find((p) => p.id === originPageId);
+      if (!latestPage || latestPage.presetEnabled) {
+        return;
+      }
+      currentState.mergeOutlinePresetData(originBookRoot, res.data);
+      const nextContent = generateOutlinePresetPageContent(res.data, latestPage);
+      const updatedPage: StoryCanvasPage = {
+        ...latestPage,
         presetEnabled: true,
         nodes: nextContent.nodes,
         edges: nextContent.edges
-      }));
+      };
+      void patchBoard(
+        [
+          {
+            op: "replacePageContent",
+            pageId: updatedPage.id,
+            name: updatedPage.name,
+            edgeStyle: updatedPage.edgeStyle,
+            showPacingGuides: updatedPage.showPacingGuides,
+            presetEnabled: true,
+            presetSourceDir: updatedPage.presetSourceDir,
+            nodes: updatedPage.nodes,
+            edges: updatedPage.edges
+          }
+        ],
+        (prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) => (p.id === updatedPage.id ? updatedPage : p))
+        })
+      );
       return;
     }
 
@@ -427,6 +571,7 @@ export function useStorylineCanvasActions({
     updatePageInBoard,
     upsertSingleNode,
     handleDeleteNode,
+    handleMoveCardToScratchpad,
     handleRebindLink,
     handleToggleCollapse,
     handleUnpackGroup,

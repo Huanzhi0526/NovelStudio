@@ -3,6 +3,7 @@ import {
   ChevronUp,
   ExternalLink,
   FolderPlus,
+  StickyNote,
   Trash2,
   Ungroup,
   X
@@ -18,6 +19,7 @@ export interface StoryNodeInspectorProps {
   mdChoices: ReadonlyArray<BookMdChoice>;
   onUpdateNode: (node: StoryBoardNode) => void;
   onDeleteNode: (nodeId: string) => void;
+  onMoveToScratchpad: (nodeId: string) => void;
   onToggleGroupCollapse: (nodeId: string) => void;
   onUnpackGroup: (nodeId: string) => void;
   onPackSelected: () => void;
@@ -34,6 +36,7 @@ export function StoryNodeInspector({
   mdChoices,
   onUpdateNode,
   onDeleteNode,
+  onMoveToScratchpad,
   onToggleGroupCollapse,
   onUnpackGroup,
   onPackSelected,
@@ -199,6 +202,18 @@ export function StoryNodeInspector({
             <span>解包分组</span>
           </button>
         </>
+      )}
+
+      {node.kind === "card" && (
+        <button
+          type="button"
+          className="ns-btn ns-btn-compact"
+          onClick={() => onMoveToScratchpad(node.id)}
+          title="将此卡片暂存到右侧便签槽并从当前画布移除"
+        >
+          <StickyNote size={12} />
+          <span>移至便签槽</span>
+        </button>
       )}
 
       {selectedNodeCount >= 2 && (

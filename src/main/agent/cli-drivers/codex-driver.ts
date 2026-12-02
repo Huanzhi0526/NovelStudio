@@ -175,9 +175,17 @@ export async function probeCodexAppServerModels(
       }
     };
 
+    const MAX_PROBE_STDOUT_BYTES = 2 * 1024 * 1024;
+    let totalStdoutBytes = 0;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       if (settled) return;
+      totalStdoutBytes += Buffer.byteLength(chunk, "utf8");
+      if (totalStdoutBytes > MAX_PROBE_STDOUT_BYTES) {
+        stdoutBuf = "";
+        finish([]);
+        return;
+      }
       stdoutBuf += chunk;
       let nl: number;
       while ((nl = stdoutBuf.indexOf("\n")) >= 0) {
@@ -191,7 +199,10 @@ export async function probeCodexAppServerModels(
           continue;
         }
 
-        if (!initializedAcked && msg.id === 1 && !("method" in msg && msg.method)) {
+        const isResponse =
+          ("result" in msg || "error" in msg) && !("method" in msg && msg.method);
+
+        if (!initializedAcked && msg.id === 1 && isResponse) {
           if (msg.error) {
             finish([]);
             return;
@@ -202,7 +213,7 @@ export async function probeCodexAppServerModels(
           continue;
         }
 
-        if (msg.id === 2 && !("method" in msg && msg.method)) {
+        if (msg.id === 2 && isResponse) {
           if (msg.error) {
             finish([]);
             return;
@@ -211,7 +222,7 @@ export async function probeCodexAppServerModels(
             msg.result && typeof msg.result === "object"
               ? (msg.result as Record<string, unknown>)
               : undefined;
-          const dataArr = Array.isArray(resultObj?.data) ? resultObj.data : [];
+          const dataArr = Array.isArray(resultObj?.data) ? resultObj.data.slice(0, 200) : [];
           const out: CliModelOption[] = [];
           for (const item of dataArr) {
             const parsed = parseCodexModelItem(item);

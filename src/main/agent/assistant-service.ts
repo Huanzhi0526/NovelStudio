@@ -666,8 +666,6 @@ export class AssistantService {
         : {})
     };
     thread.messages.push(userMsg);
-    thread.lastTargetSignature = targetIdentity.signature;
-    thread.lastTargetLabel = targetIdentity.label;
     if (thread.title === "新对话") thread.title = deriveThreadTitle([userMsg]);
     entry.store.saveThread(thread);
     this.emit({ bookKey: entry.bookKey, type: "snapshot", state: this.buildRuntimeState(entry) });
@@ -933,6 +931,8 @@ export class AssistantService {
         ...(entry.liveFileChanges.length > 0 ? { fileChanges: [...entry.liveFileChanges] } : {}),
         ...(entry.liveKbCitations.length > 0 ? { kbCitations: [...entry.liveKbCitations] } : {})
       });
+      thread.lastTargetSignature = targetIdentity.signature;
+      thread.lastTargetLabel = targetIdentity.label;
       entry.store.saveThread(thread);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

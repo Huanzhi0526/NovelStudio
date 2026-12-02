@@ -245,6 +245,7 @@ function StorylineCanvasInner({
         mdChoices={mdChoices}
         onUpdateNode={actions.upsertSingleNode}
         onDeleteNode={actions.handleDeleteNode}
+        onMoveToScratchpad={actions.handleMoveCardToScratchpad}
         onToggleGroupCollapse={actions.handleToggleCollapse}
         onUnpackGroup={actions.handleUnpackGroup}
         onPackSelected={actions.handlePackSelected}
