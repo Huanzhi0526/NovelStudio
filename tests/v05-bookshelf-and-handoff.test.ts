@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -94,7 +95,7 @@ describe("v0.5.0 Bookshelf Catalog, Cover Validation, API Efforts, >=1-Turn Hand
     importLocalBookFolder(settingsStore, created.bookRoot);
 
     const catalog = listBookshelfCatalog(settingsStore);
-    expect(catalog.primaryVaultPath).toBe(vaultDir);
+    expect(catalog.primaryVaultPath).toBe(realpathSync(vaultDir));
     expect(catalog.primaryVaultName).toBe("主书库");
     expect(catalog.books).toHaveLength(2);
 
