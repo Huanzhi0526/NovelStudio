@@ -3,11 +3,9 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **已完成 `v0.4.0` Milestone 1–4 全部研发、跨模型独立安全审阅（GPT Sol `high` + 主控 UX 自审）与 Stage 3 全部修复及本地门禁/打包冒烟，即将进入 Milestone 5（版本号升级至 `0.4.0`、四目标打包发版与 CI 验收）**：
-  - 反馈归档与方案 ADR：[`docs/feedback/v0.3.0.md`](docs/feedback/v0.3.0.md) · [`docs/plans/v0.4.0.md`](docs/plans/v0.4.0.md) · [`docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md`](docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md)
-  - 本地门禁全绿：`npm run check-licenses`（691 包 0 违规）、`npm run typecheck`（0 errors）、`npm test`（37 套测试套件 / 174 项测试全绿）、`npm run build`、`npm run package:dir`（`app.asar` 含 394 个纯 `.woff2` 字体分片 + 3 份 OFL 1.1 许可证文本、0 个 `.woff` 冗余文件、0 个原始字体 npm 包、`app-update.yml` 指向 `Huanzhi0526/NovelStudio`、`ELECTRON_RUN_AS_NODE=1` 原生 `node:sqlite` + FTS5 冒烟通过）。
-  - 下一步入口：委派 GPT Sol (`medium`) 执行 Milestone 5（升版 `0.4.0`、本地 `package:linux` + `verify-update-manifest.mjs`、推送 `main` 与 `v0.4.0` 标签、盯防三端 CI & 四目标 Release 全绿、补齐 `docs/releases/v0.4.0.md` 与最终交接状态）。
-- **上一正式版本为 `v0.3.0`（矢车菊 Centaurea）**，Milestone 1–5 已交付。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.3.0) · [发布说明](docs/releases/v0.3.0.md)
+- **`v0.4.0` 已于 2026-12-02 正式发布**，Milestone 1–5 已完成。三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
+- 本地许可证扫描、类型检查、37 套件共 174 项测试、生产构建、Linux x64 AppImage 与 deb 打包及更新清单校验均通过。
+- 版本需求与架构决策见 [v0.3.0 反馈](docs/feedback/v0.3.0.md) · [v0.4.0 开发方案](docs/plans/v0.4.0.md) · [外部知识库与故事线画布 ADR](docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md)。
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性。
 
 ## v0.4.0 里程碑交付记录（2026-12-02）
@@ -228,3 +226,8 @@
 - [x] Milestone 3：修复 `Antigravity CLI (agy)` 扩写 `-p` 参数报错、渠道/模型/思考强度三控件独立拆分与防溢出、通用「API 连接管理」（实时拉取 `/v1/models` 取代十平台静态卡片）与创作助手气泡框
 - [x] Milestone 4：全软件文案去 AI 味/去括号废话专项清扫、GPT Sol (`high`) + Neon (`xhigh`) 独立交叉审阅修复与自动化回归测试补齐（33 套件 / 148 项全绿）
 - [x] Milestone 5：全平台构建、更新清单校验与 `v0.3.0` 正式发版验收
+
+### v0.4.0（已发布）
+
+- [x] Milestone 1–4：一体化顶栏与写作体验、CLI 模型探测与自动交接、递归故事线白板、只读外部知识库。
+- [x] Milestone 5：三端 CI、四目标打包、更新清单校验与 10 项发布资产验收。 [版本方案](docs/plans/v0.4.0.md) · [发布记录](docs/releases/v0.4.0.md)
