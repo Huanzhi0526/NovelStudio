@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
+import { clampSidebarWidth } from "../layout/useLayoutBudget";
 import { bumpBufferGen, bumpWorkspaceEpoch, createFileStoreActions } from "./workspace-file-ops";
 import { buildUnsavedFilesList, createSessionStoreActions } from "./workspace-session-ops";
 import {
@@ -372,18 +373,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
   },
 
   toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen, focusMode: false })),
+  setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open, ...(open ? { focusMode: false } : {}) }),
   setLeftSidebarWidth: (width) => {
-    const viewportCap =
-      typeof window !== "undefined" ? Math.floor(window.innerWidth * 0.28) : 460;
-    const maxWidth = Math.max(200, Math.min(460, viewportCap));
-    set({ leftSidebarWidth: Math.min(maxWidth, Math.max(200, width)) });
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+    set({ leftSidebarWidth: clampSidebarWidth(width, 180, vw) });
   },
   toggleRightSidebar: () => set((s) => ({ rightSidebarOpen: !s.rightSidebarOpen, focusMode: false })),
+  setRightSidebarOpen: (open) => set({ rightSidebarOpen: open, ...(open ? { focusMode: false } : {}) }),
   setRightSidebarWidth: (width) => {
-    const viewportCap =
-      typeof window !== "undefined" ? Math.floor(window.innerWidth * 0.34) : 540;
-    const maxWidth = Math.max(250, Math.min(540, viewportCap));
-    set({ rightSidebarWidth: Math.min(maxWidth, Math.max(250, width)) });
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+    set({ rightSidebarWidth: clampSidebarWidth(width, 220, vw) });
   },
   toggleBottomDrawer: () => set((s) => ({ bottomDrawerOpen: !s.bottomDrawerOpen, focusMode: false })),
   setBottomDrawerOpen: (open) => set({ bottomDrawerOpen: open }),

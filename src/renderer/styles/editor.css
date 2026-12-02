@@ -872,6 +872,27 @@
   gap: 4px;
 }
 
+/* Editor empty-selection right-click menu */
+.ns-editor-context-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 224px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ns-editor-ctx-heading-label {
+  padding: 2px 8px 1px;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
 /* Foreshadow Popover */
 .ns-foreshadow-popover {
   position: fixed;

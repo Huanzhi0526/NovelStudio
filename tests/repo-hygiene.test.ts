@@ -227,6 +227,7 @@ describe("repo-hygiene", () => {
     const coreFiles = [
       join(ROOT, "src", "renderer", "editor", "cm6-setup.ts"),
       join(ROOT, "src", "renderer", "editor", "SelectionFloatingBar.tsx"),
+      join(ROOT, "src", "renderer", "editor", "EditorCursorContextMenu.tsx"),
       join(ROOT, "src", "renderer", "editor", "plugin-types.ts")
     ];
     for (const filePath of coreFiles) {

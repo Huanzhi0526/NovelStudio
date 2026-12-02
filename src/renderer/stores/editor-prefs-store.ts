@@ -10,16 +10,28 @@ import type {
 } from "../../shared/types";
 import {
   applyEditorComfortCssVars,
+  applyEditorFontCssVar,
+  applyEditorWidthCssVars,
   DEFAULT_SELECTION_QUICK_ACTIONS,
   EDITOR_COMFORT_PRESETS,
-  type EditorComfortPreset
+  EDITOR_FONT_PRESETS,
+  EDITOR_WIDTH_PRESETS,
+  type EditorComfortPreset,
+  type EditorFontPreset,
+  type EditorWidthPreset
 } from "./editor-comfort-presets";
 
 export {
   applyEditorComfortCssVars,
+  applyEditorFontCssVar,
+  applyEditorWidthCssVars,
   DEFAULT_SELECTION_QUICK_ACTIONS,
   EDITOR_COMFORT_PRESETS,
-  type EditorComfortPreset
+  EDITOR_FONT_PRESETS,
+  EDITOR_WIDTH_PRESETS,
+  type EditorComfortPreset,
+  type EditorFontPreset,
+  type EditorWidthPreset
 };
 
 const PREFS_STORAGE_KEY = "novel-studio:editor-prefs:v1";
@@ -27,6 +39,9 @@ const PREFS_STORAGE_KEY = "novel-studio:editor-prefs:v1";
 interface PersistedGlobalPrefs {
   livePreview: boolean;
   editorComfort: EditorComfortPreset;
+  editorWidthPreset: EditorWidthPreset;
+  editorFontPreset: EditorFontPreset;
+  customEditorFont: string;
   expansionSyntax: ExpansionTriggerSyntax;
   expansionPrefix: string;
   expansionQuickMode: boolean;
@@ -39,6 +54,9 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
   const fallback: PersistedGlobalPrefs = {
     livePreview: true,
     editorComfort: "standard",
+    editorWidthPreset: "wide",
+    editorFontPreset: "noto-serif",
+    customEditorFont: "",
     expansionSyntax: "double",
     expansionPrefix: "AI",
     expansionQuickMode: true,
@@ -59,6 +77,23 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
         parsed.editorComfort === "relaxed"
           ? parsed.editorComfort
           : fallback.editorComfort,
+      editorWidthPreset:
+        parsed.editorWidthPreset === "standard" ||
+        parsed.editorWidthPreset === "wide" ||
+        parsed.editorWidthPreset === "full"
+          ? parsed.editorWidthPreset
+          : fallback.editorWidthPreset,
+      editorFontPreset:
+        parsed.editorFontPreset === "noto-serif" ||
+        parsed.editorFontPreset === "lxgw-wenkai" ||
+        parsed.editorFontPreset === "sans" ||
+        parsed.editorFontPreset === "custom"
+          ? parsed.editorFontPreset
+          : fallback.editorFontPreset,
+      customEditorFont:
+        typeof parsed.customEditorFont === "string"
+          ? parsed.customEditorFont
+          : fallback.customEditorFont,
       expansionSyntax:
         parsed.expansionSyntax === "paren" ||
         parsed.expansionSyntax === "double" ||
@@ -133,6 +168,9 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
   refreshWritingStats(bookId: string, bookRoot?: string): Promise<void>;
   toggleLivePreview(): void;
   setEditorComfort(preset: EditorComfortPreset): void;
+  setEditorWidthPreset(preset: EditorWidthPreset): void;
+  setEditorFontPreset(preset: EditorFontPreset): void;
+  setCustomEditorFont(font: string): void;
   toggleFirstLineIndent(bookId?: string | null, bookRoot?: string): Promise<void>;
   toggleEntityHighlight(bookId?: string | null, bookRoot?: string): Promise<void>;
   toggleTypewriterMode(bookId?: string | null, bookRoot?: string): Promise<void>;
@@ -149,6 +187,8 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
 
 const initialGlobal = loadPersistedGlobalPrefs();
 applyEditorComfortCssVars(initialGlobal.editorComfort);
+applyEditorWidthCssVars(initialGlobal.editorWidthPreset);
+applyEditorFontCssVar(initialGlobal.editorFontPreset, initialGlobal.customEditorFont);
 
 function getApi(): NovelBridgeApi | undefined {
   if (typeof window !== "undefined") {
@@ -161,6 +201,9 @@ function persistFromState(s: EditorPrefsState): void {
   savePersistedGlobalPrefs({
     livePreview: s.livePreview,
     editorComfort: s.editorComfort,
+    editorWidthPreset: s.editorWidthPreset,
+    editorFontPreset: s.editorFontPreset,
+    customEditorFont: s.customEditorFont,
     expansionSyntax: s.expansionSyntax,
     expansionPrefix: s.expansionPrefix,
     expansionQuickMode: s.expansionQuickMode,
@@ -269,6 +312,35 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
       const next = { ...s, editorComfort };
       persistFromState(next);
       return { editorComfort };
+    });
+  },
+
+  setEditorWidthPreset: (editorWidthPreset) => {
+    applyEditorWidthCssVars(editorWidthPreset);
+    set((s) => {
+      const next = { ...s, editorWidthPreset };
+      persistFromState(next);
+      return { editorWidthPreset };
+    });
+  },
+
+  setEditorFontPreset: (editorFontPreset) => {
+    const customFont = get().customEditorFont;
+    applyEditorFontCssVar(editorFontPreset, customFont);
+    set((s) => {
+      const next = { ...s, editorFontPreset };
+      persistFromState(next);
+      return { editorFontPreset };
+    });
+  },
+
+  setCustomEditorFont: (customEditorFont) => {
+    const preset = get().editorFontPreset;
+    applyEditorFontCssVar(preset, customEditorFont);
+    set((s) => {
+      const next = { ...s, customEditorFont };
+      persistFromState(next);
+      return { customEditorFont };
     });
   },
 
@@ -415,6 +487,9 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
       savePersistedGlobalPrefs({
         livePreview: next.livePreview,
         editorComfort: next.editorComfort,
+        editorWidthPreset: next.editorWidthPreset,
+        editorFontPreset: next.editorFontPreset,
+        customEditorFont: next.customEditorFont,
         expansionSyntax: next.expansionSyntax,
         expansionPrefix: next.expansionPrefix,
         expansionQuickMode: next.expansionQuickMode,

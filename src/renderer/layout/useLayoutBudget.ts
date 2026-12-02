@@ -1,6 +1,22 @@
 import { useEffect, useState, type RefObject } from "react";
 
-export const MIN_EDITOR_BUDGET_PX = 560;
+export const MIN_EDITOR_BUDGET_PX = 420;
+export const SIDEBAR_MAX_RATIO = 0.42;
+export const SIDEBAR_COLLAPSE_THRESHOLD_PX = 130;
+
+export function clampSidebarWidth(
+  rawWidth: number,
+  minWidth: number,
+  viewportWidth: number
+): number {
+  const safeViewport = viewportWidth > 0 ? viewportWidth : 1280;
+  const maxWidth = Math.max(minWidth, Math.floor(safeViewport * SIDEBAR_MAX_RATIO));
+  return Math.min(maxWidth, Math.max(minWidth, Math.round(rawWidth)));
+}
+
+export function shouldCollapseSidebarOnDrag(rawWidth: number): boolean {
+  return rawWidth < SIDEBAR_COLLAPSE_THRESHOLD_PX;
+}
 
 export interface LayoutBudgetResult {
   rightOverlay: boolean;

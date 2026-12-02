@@ -166,7 +166,7 @@ describe("AppUpdaterService lifecycle", () => {
     const installed = await service.installUpdate();
     expect(installed.started).toBe(true);
     expect(order).toEqual(["prepare", "quitAndInstall"]);
-    expect(fake.quitAndInstallCalls).toEqual([{ isSilent: false, isForceRunAfter: true }]);
+    expect(fake.quitAndInstallCalls).toEqual([{ isSilent: true, isForceRunAfter: true }]);
     expect(events).toContain("checking");
     expect(events).toContain("available");
     expect(events).toContain("downloading");

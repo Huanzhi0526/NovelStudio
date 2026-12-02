@@ -1,6 +1,8 @@
 import type { SelectionQuickAction } from "../../shared/types";
 
 export type EditorComfortPreset = "compact" | "standard" | "relaxed";
+export type EditorWidthPreset = "standard" | "wide" | "full";
+export type EditorFontPreset = "noto-serif" | "lxgw-wenkai" | "sans" | "custom";
 
 export const EDITOR_COMFORT_PRESETS: Record<
   EditorComfortPreset,
@@ -39,6 +41,84 @@ export const EDITOR_COMFORT_PRESETS: Record<
   }
 };
 
+export const EDITOR_WIDTH_PRESETS: Record<
+  EditorWidthPreset,
+  {
+    label: string;
+    desc: string;
+    width: string;
+    padX: string;
+  }
+> = {
+  standard: {
+    label: "标准",
+    desc: "78% · 上限 740px",
+    width: "min(78%, 740px)",
+    padX: "clamp(20px, 3.6vw, 44px)"
+  },
+  wide: {
+    label: "宽幅（默认）",
+    desc: "84% · 上限 920px",
+    width: "min(84%, 920px)",
+    padX: "clamp(24px, 4.5vw, 56px)"
+  },
+  full: {
+    label: "铺满",
+    desc: "100% 全幅舒展",
+    width: "100%",
+    padX: "clamp(24px, 4.5vw, 56px)"
+  }
+};
+
+export const EDITOR_FONT_PRESETS: Record<
+  EditorFontPreset,
+  {
+    label: string;
+    desc: string;
+    fontFamily: string;
+  }
+> = {
+  "noto-serif": {
+    label: "思源宋体（默认）",
+    desc: "典雅出版印刷衬线体",
+    fontFamily:
+      '"Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif'
+  },
+  "lxgw-wenkai": {
+    label: "霞鹜文楷",
+    desc: "温润书卷手写楷韵",
+    fontFamily:
+      '"LXGW WenKai Lite", "LXGW WenKai", "Kaiti SC", "STKaiti", "Noto Serif SC", serif'
+  },
+  sans: {
+    label: "现代黑体",
+    desc: "清晰利落无衬线体",
+    fontFamily:
+      '"Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif'
+  },
+  custom: {
+    label: "自定义字体",
+    desc: "填写本机已安装字体名称",
+    fontFamily:
+      '"Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif'
+  }
+};
+
+export function resolveEditorFontFamily(preset: EditorFontPreset, customFont: string): string {
+  if (preset === "custom") {
+    const cleaned = customFont
+      .replace(/[;{}<>]/g, "")
+      .trim();
+    if (cleaned) {
+      const hasCommaOrQuote = cleaned.includes(",") || cleaned.includes('"') || cleaned.includes("'");
+      const primary = hasCommaOrQuote ? cleaned : `"${cleaned}"`;
+      return `${primary}, "Noto Serif SC", "PingFang SC", sans-serif`;
+    }
+    return EDITOR_FONT_PRESETS["noto-serif"].fontFamily;
+  }
+  return (EDITOR_FONT_PRESETS[preset] ?? EDITOR_FONT_PRESETS["noto-serif"]).fontFamily;
+}
+
 export function applyEditorComfortCssVars(preset: EditorComfortPreset): void {
   if (typeof document === "undefined") return;
   const spec = EDITOR_COMFORT_PRESETS[preset] ?? EDITOR_COMFORT_PRESETS.standard;
@@ -47,6 +127,22 @@ export function applyEditorComfortCssVars(preset: EditorComfortPreset): void {
   rootStyle.setProperty("--editor-line-height", spec.lineHeight);
   rootStyle.setProperty("--editor-measure", spec.measure);
   rootStyle.setProperty("--editor-letter-spacing", spec.letterSpacing);
+}
+
+export function applyEditorWidthCssVars(preset: EditorWidthPreset): void {
+  if (typeof document === "undefined") return;
+  const spec = EDITOR_WIDTH_PRESETS[preset] ?? EDITOR_WIDTH_PRESETS.wide;
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty("--editor-page-width", spec.width);
+  rootStyle.setProperty("--editor-page-pad-x", spec.padX);
+}
+
+export function applyEditorFontCssVar(preset: EditorFontPreset, customFont: string): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.style.setProperty(
+    "--font-editor",
+    resolveEditorFontFamily(preset, customFont)
+  );
 }
 
 export const DEFAULT_SELECTION_QUICK_ACTIONS: SelectionQuickAction[] = [

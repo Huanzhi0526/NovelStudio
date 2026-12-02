@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect } from "react";
 import { AlertTriangle, BookText, FileClock, Settings2, ShieldCheck, Sparkles } from "lucide-react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
 import { getChannelSafetyBadge } from "../../shared/types";
@@ -7,16 +7,22 @@ import { useAssistantStore } from "../stores/assistant-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
+import { useSidebarResize } from "./useSidebarResize";
 
 export interface RightAssistantShellProps {
   overlay?: boolean;
+  collapsed?: boolean;
 }
 
-export function RightAssistantShell({ overlay = false }: RightAssistantShellProps) {
+export function RightAssistantShell({
+  overlay = false,
+  collapsed = false
+}: RightAssistantShellProps) {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const rightSidebarWidth = useWorkspaceStore((s) => s.rightSidebarWidth);
   const setRightSidebarWidth = useWorkspaceStore((s) => s.setRightSidebarWidth);
+  const setRightSidebarOpen = useWorkspaceStore((s) => s.setRightSidebarOpen);
   const appSettings = useSettingsStore((s) => s.appSettings);
   const clis = useSettingsStore((s) => s.clis);
   const ensureChannelsLoaded = useSettingsStore((s) => s.ensureChannelsLoaded);
@@ -34,7 +40,12 @@ export function RightAssistantShell({ overlay = false }: RightAssistantShellProp
       : runtime?.activeCliProtocol;
   const safety = getChannelSafetyBadge(activeTarget ?? runtime, activeCliProtocol);
 
-  const dragStartRef = useRef<{ x: number; width: number } | null>(null);
+  const { isResizing, handlePointerDown: handleResizePointerDown } = useSidebarResize({
+    side: "right",
+    width: rightSidebarWidth,
+    setWidth: setRightSidebarWidth,
+    onAutoCollapse: () => setRightSidebarOpen(false)
+  });
 
   const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
 
@@ -44,29 +55,18 @@ export function RightAssistantShell({ overlay = false }: RightAssistantShellProp
     void openWorkspaceTab(relPath);
   };
 
-  const handleResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    dragStartRef.current = { x: e.clientX, width: rightSidebarWidth };
-
-    const onMove = (ev: PointerEvent) => {
-      if (!dragStartRef.current) return;
-      const delta = dragStartRef.current.x - ev.clientX;
-      setRightSidebarWidth(dragStartRef.current.width + delta);
-    };
-    const onUp = () => {
-      dragStartRef.current = null;
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
   return (
     <aside
-      className={`ns-right-sidebar ${overlay ? "is-overlay" : ""}`}
-      style={{ width: `${rightSidebarWidth}px` }}
+      className={[
+        "ns-right-sidebar",
+        overlay ? "is-overlay" : "",
+        collapsed ? "is-collapsed" : "",
+        isResizing ? "is-resizing" : ""
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={collapsed ? undefined : { width: `${rightSidebarWidth}px` }}
+      aria-hidden={collapsed || undefined}
       aria-label="右侧创作助手面板"
     >
       <div
@@ -79,6 +79,17 @@ export function RightAssistantShell({ overlay = false }: RightAssistantShellProp
         <div className="ns-pane-title">
           <Sparkles size={14} style={{ color: "var(--accent-primary)" }} />
           <span>创作助手</span>
+          <span
+            className={`ns-asst-safety-icon ${safety.tier === "external-cli" ? "is-warning" : "is-strict"}`}
+            title={`${safety.badgeLabel}：${safety.detail}`}
+            aria-label={safety.badgeLabel}
+          >
+            {safety.tier === "external-cli" ? (
+              <AlertTriangle size={12} />
+            ) : (
+              <ShieldCheck size={12} />
+            )}
+          </span>
           {activeBook && <span className="ns-asst-book-pill">《{activeBook.title}》</span>}
         </div>
         <button
@@ -90,14 +101,6 @@ export function RightAssistantShell({ overlay = false }: RightAssistantShellProp
         >
           <Settings2 size={14} />
         </button>
-      </div>
-
-      <div
-        className={`ns-asst-safety-strip ${safety.tier === "external-cli" ? "is-warning" : "is-strict"}`}
-        title={safety.detail}
-      >
-        {safety.tier === "external-cli" ? <AlertTriangle size={11} /> : <ShieldCheck size={11} />}
-        <span className="ns-ellipsis">{safety.badgeLabel}</span>
       </div>
 
       {activeBook && (

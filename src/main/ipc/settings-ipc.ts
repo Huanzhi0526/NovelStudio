@@ -19,7 +19,8 @@ import type {
   ProviderSavePayload,
   ProviderTestResult,
   SkillPackageInfo,
-  SkillsOverviewState
+  SkillsOverviewState,
+  ThemeMode
 } from "../../shared/types";
 import type { CliRegistry } from "../agent/cli-drivers/cli-registry";
 import type { HarnessRegistry } from "../agent/harness-registry";
@@ -38,6 +39,7 @@ export interface SettingsIpcDeps {
   skillsManager: SkillsManager;
   getMainWindow: () => BrowserWindow | null;
   onConfigChanged?: () => Promise<void> | void;
+  onThemeChanged?: (theme: ThemeMode) => void;
 }
 
 function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
@@ -105,7 +107,11 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
           }
           if (patch.expansionPrefs !== undefined) safePatch.expansionPrefs = patch.expansionPrefs;
         }
-        return deps.settingsStore.update(safePatch);
+        const updated = deps.settingsStore.update(safePatch);
+        if (safePatch.theme !== undefined) {
+          deps.onThemeChanged?.(updated.theme);
+        }
+        return updated;
       })
   );
 

@@ -1,124 +1,69 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
-    <linearGradient id="paperBg" x1="64" y1="48" x2="448" y2="464" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#f8faff" />
-      <stop offset="100%" stop-color="#e9effb" />
+    <linearGradient id="tileBg" x1="48" y1="36" x2="464" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbfdff" />
+      <stop offset="100%" stop-color="#e8effe" />
     </linearGradient>
-    <linearGradient id="petalLight" x1="256" y1="74" x2="256" y2="270" gradientUnits="userSpaceOnUse">
+    <radialGradient id="flowerGlow" cx="256" cy="256" r="185" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#748ffc" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#748ffc" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="petalBack" x1="0" y1="-178" x2="0" y2="-24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#91a7ff" />
+      <stop offset="100%" stop-color="#5c7cfa" />
+    </linearGradient>
+    <linearGradient id="petalFront" x1="0" y1="-194" x2="0" y2="-24" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#748ffc" />
-      <stop offset="100%" stop-color="#4c6ef5" />
-    </linearGradient>
-    <linearGradient id="petalDeep" x1="256" y1="88" x2="256" y2="274" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4c6ef5" />
+      <stop offset="58%" stop-color="#4c6ef5" />
       <stop offset="100%" stop-color="#364fc7" />
     </linearGradient>
-    <linearGradient id="nibBody" x1="198" y1="102" x2="314" y2="278" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#edf2ff" />
-      <stop offset="55%" stop-color="#748ffc" />
-      <stop offset="100%" stop-color="#4c6ef5" />
-    </linearGradient>
+    <radialGradient id="stamenCore" cx="256" cy="256" r="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e2b5c" />
+      <stop offset="100%" stop-color="#364fc7" />
+    </radialGradient>
   </defs>
 
-  <!-- Cool paper-white rounded square base with deep indigo-ink frame -->
-  <rect x="24" y="24" width="464" height="464" rx="104" fill="url(#paperBg)" stroke="#1b233b" stroke-width="14" />
-  <rect x="44" y="44" width="424" height="424" rx="86" stroke="#748ffc" stroke-opacity="0.34" stroke-width="3" />
+  <!-- Clear porcelain-white rounded tile -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#tileBg)" />
+  <rect x="25" y="25" width="462" height="462" rx="111" stroke="#4c6ef5" stroke-opacity="0.16" stroke-width="2" />
+  <circle cx="256" cy="256" r="185" fill="url(#flowerGlow)" />
 
-  <!-- Outer cornflower petals -->
-  <path
-    d="M256 262 C202 246, 128 214, 102 168 C134 156, 198 176, 256 238 Z"
-    fill="url(#petalLight)"
-    stroke="#1b233b"
-    stroke-width="9"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M256 262 C310 246, 384 214, 410 168 C378 156, 314 176, 256 238 Z"
-    fill="url(#petalLight)"
-    stroke="#1b233b"
-    stroke-width="9"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M256 254 C210 218, 166 154, 166 98 C198 106, 234 156, 256 226 Z"
-    fill="url(#petalLight)"
-    stroke="#1b233b"
-    stroke-width="9"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M256 254 C302 218, 346 154, 346 98 C314 106, 278 156, 256 226 Z"
-    fill="url(#petalLight)"
-    stroke="#1b233b"
-    stroke-width="9"
-    stroke-linejoin="round"
-  />
+  <!-- Back layer: 4 diagonal cornflower petals -->
+  <g transform="translate(256 256)">
+    <g transform="rotate(45)">
+      <path d="M 0 -24 C 36 -76, 44 -136, 0 -176 C -44 -136, -36 -76, 0 -24 Z" fill="url(#petalBack)" />
+    </g>
+    <g transform="rotate(135)">
+      <path d="M 0 -24 C 36 -76, 44 -136, 0 -176 C -44 -136, -36 -76, 0 -24 Z" fill="url(#petalBack)" />
+    </g>
+    <g transform="rotate(225)">
+      <path d="M 0 -24 C 36 -76, 44 -136, 0 -176 C -44 -136, -36 -76, 0 -24 Z" fill="url(#petalBack)" />
+    </g>
+    <g transform="rotate(315)">
+      <path d="M 0 -24 C 36 -76, 44 -136, 0 -176 C -44 -136, -36 -76, 0 -24 Z" fill="url(#petalBack)" />
+    </g>
 
-  <!-- Inner layered cornflower petals -->
-  <path
-    d="M256 258 C202 232, 146 184, 134 128 C168 128, 218 168, 256 232 Z"
-    fill="url(#petalDeep)"
-    stroke="#1b233b"
-    stroke-width="9"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M256 258 C310 232, 366 184, 378 128 C344 128, 294 168, 256 232 Z"
-    fill="url(#petalDeep)"
-    stroke="#1b233b"
-    stroke-width="9"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M256 244 C224 196, 218 124, 256 76 C294 124, 288 196, 256 244 Z"
-    fill="url(#petalDeep)"
-    stroke="#1b233b"
-    stroke-width="9"
-    stroke-linejoin="round"
-  />
+    <!-- Front layer: 4 cardinal cornflower petals with subtle inner facet -->
+    <g transform="rotate(0)">
+      <path d="M 0 -24 C 36 -84, 44 -146, 0 -192 C -44 -146, -36 -84, 0 -24 Z" fill="url(#petalFront)" />
+      <path d="M 0 -26 C -32 -84, -40 -142, 0 -186 L 0 -26 Z" fill="#ffffff" fill-opacity="0.12" />
+    </g>
+    <g transform="rotate(90)">
+      <path d="M 0 -24 C 36 -84, 44 -146, 0 -192 C -44 -146, -36 -84, 0 -24 Z" fill="url(#petalFront)" />
+      <path d="M 0 -26 C -32 -84, -40 -142, 0 -186 L 0 -26 Z" fill="#ffffff" fill-opacity="0.12" />
+    </g>
+    <g transform="rotate(180)">
+      <path d="M 0 -24 C 36 -84, 44 -146, 0 -192 C -44 -146, -36 -84, 0 -24 Z" fill="url(#petalFront)" />
+      <path d="M 0 -26 C -32 -84, -40 -142, 0 -186 L 0 -26 Z" fill="#ffffff" fill-opacity="0.12" />
+    </g>
+    <g transform="rotate(270)">
+      <path d="M 0 -24 C 36 -84, 44 -146, 0 -192 C -44 -146, -36 -84, 0 -24 Z" fill="url(#petalFront)" />
+      <path d="M 0 -26 C -32 -84, -40 -142, 0 -186 L 0 -26 Z" fill="#ffffff" fill-opacity="0.12" />
+    </g>
+  </g>
 
-  <!-- Bookmark ribbon -->
-  <path
-    d="M332 380 L332 438 L348 424 L364 438 L364 380 Z"
-    fill="#364fc7"
-    stroke="#1b233b"
-    stroke-width="7"
-    stroke-linejoin="round"
-  />
-
-  <!-- Open book pages -->
-  <path
-    d="M104 260 C156 246, 212 256, 256 286 C300 256, 356 246, 408 260 L408 390 C356 376, 300 386, 256 414 C212 386, 156 376, 104 390 Z"
-    fill="#ffffff"
-    stroke="#1b233b"
-    stroke-width="11"
-    stroke-linejoin="round"
-  />
-  <path d="M256 286 L256 414" stroke="#1b233b" stroke-width="9" stroke-linecap="round" />
-
-  <!-- Subtle cornflower ruled lines on pages -->
-  <path d="M132 296 C166 288, 200 294, 232 308" stroke="#748ffc" stroke-opacity="0.9" stroke-width="6" stroke-linecap="round" />
-  <path d="M132 326 C166 318, 200 324, 232 338" stroke="#748ffc" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" />
-  <path d="M132 356 C166 348, 198 354, 224 364" stroke="#748ffc" stroke-opacity="0.48" stroke-width="6" stroke-linecap="round" />
-
-  <path d="M380 296 C346 288, 312 294, 280 308" stroke="#748ffc" stroke-opacity="0.9" stroke-width="6" stroke-linecap="round" />
-  <path d="M380 326 C346 318, 312 324, 280 338" stroke="#748ffc" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" />
-  <path d="M380 356 C346 348, 314 354, 288 364" stroke="#748ffc" stroke-opacity="0.48" stroke-width="6" stroke-linecap="round" />
-
-  <!-- Fountain pen nib centered above spine -->
-  <path
-    d="M256 106 L310 214 L286 278 L226 278 L202 214 Z"
-    fill="url(#nibBody)"
-    stroke="#1b233b"
-    stroke-width="10"
-    stroke-linejoin="round"
-  />
-  <path d="M256 106 L310 214 L286 278 L256 278 Z" fill="#364fc7" fill-opacity="0.34" />
-
-  <!-- Nib collar -->
-  <rect x="218" y="276" width="76" height="24" rx="8" fill="#1b233b" />
-  <rect x="230" y="285" width="52" height="6" rx="3" fill="#748ffc" />
-
-  <!-- Nib slit and breather hole -->
-  <path d="M256 114 L256 206" stroke="#1b233b" stroke-width="7" stroke-linecap="round" />
-  <circle cx="256" cy="214" r="12" fill="#f8faff" stroke="#1b233b" stroke-width="7" />
+  <!-- Refined deep-blue stamen core -->
+  <circle cx="256" cy="256" r="42" fill="#f4f7ff" />
+  <circle cx="256" cy="256" r="30" fill="url(#stamenCore)" />
+  <circle cx="256" cy="256" r="9" fill="#edf2ff" />
 </svg>

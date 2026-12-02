@@ -452,6 +452,10 @@ export interface NovelBridgeApi {
     confirmClose(payload: { requestId: string; allow: boolean }): Promise<IpcResult<{ ok: boolean }>>;
     reportDirtyState(payload: { relPath?: string; dirty: boolean }): Promise<IpcResult<{ ok: boolean }>>;
     getDirtyPopoutPaths(): Promise<IpcResult<string[]>>;
+    minimize(): Promise<IpcResult<{ ok: boolean }>>;
+    toggleMaximize(): Promise<IpcResult<{ maximized: boolean }>>;
+    close(): Promise<IpcResult<{ ok: boolean }>>;
+    isMaximized(): Promise<IpcResult<{ maximized: boolean }>>;
   };
   updater: {
     getState(): Promise<IpcResult<UpdateStateSnapshot>>;
@@ -461,6 +465,7 @@ export interface NovelBridgeApi {
     openReleasePage(): Promise<IpcResult<{ url: string }>>;
   };
   onWindowCloseCheck(listener: (payload: WindowCloseCheckPayload) => void): () => void;
+  onWindowMaximizedChanged(listener: (maximized: boolean) => void): () => void;
   onQuitCancelled(listener: () => void): () => void;
   onWorkspaceChanged(listener: (events: WorkspaceChangeEvent[]) => void): () => void;
   onEntriesRenamed(listener: (event: WorkspaceEntriesRenamedEvent) => void): () => void;
@@ -632,7 +637,11 @@ const novelApi: NovelBridgeApi = {
     ackCloseCheck: (payload) => ipcRenderer.invoke("window:ackCloseCheck", payload),
     confirmClose: (payload) => ipcRenderer.invoke("window:confirmClose", payload),
     reportDirtyState: (payload) => ipcRenderer.invoke("window:reportDirtyState", payload),
-    getDirtyPopoutPaths: () => ipcRenderer.invoke("window:getDirtyPopoutPaths")
+    getDirtyPopoutPaths: () => ipcRenderer.invoke("window:getDirtyPopoutPaths"),
+    minimize: () => ipcRenderer.invoke("window:minimize"),
+    toggleMaximize: () => ipcRenderer.invoke("window:toggleMaximize"),
+    close: () => ipcRenderer.invoke("window:close"),
+    isMaximized: () => ipcRenderer.invoke("window:isMaximized")
   },
   updater: {
     getState: () => ipcRenderer.invoke("updater:getState"),
@@ -648,6 +657,15 @@ const novelApi: NovelBridgeApi = {
     ipcRenderer.on("window:requestCloseCheck", handler);
     return () => {
       ipcRenderer.removeListener("window:requestCloseCheck", handler);
+    };
+  },
+  onWindowMaximizedChanged: (listener) => {
+    const handler = (_event: IpcRendererEvent, maximized: boolean) => {
+      listener(maximized);
+    };
+    ipcRenderer.on("window:maximizedChanged", handler);
+    return () => {
+      ipcRenderer.removeListener("window:maximizedChanged", handler);
     };
   },
   onQuitCancelled: (listener) => {

@@ -177,8 +177,10 @@ export interface WorkspaceState {
   runSearch(query?: string): Promise<void>;
 
   toggleLeftSidebar(): void;
+  setLeftSidebarOpen(open: boolean): void;
   setLeftSidebarWidth(width: number): void;
   toggleRightSidebar(): void;
+  setRightSidebarOpen(open: boolean): void;
   setRightSidebarWidth(width: number): void;
   toggleBottomDrawer(): void;
   setBottomDrawerOpen(open: boolean): void;

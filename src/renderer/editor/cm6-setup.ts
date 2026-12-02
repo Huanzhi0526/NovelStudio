@@ -3,7 +3,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bracketMatching } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Annotation, Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
-import { drawSelection, EditorView, highlightSpecialChars, keymap } from "@codemirror/view";
+import { EditorView, highlightSpecialChars, keymap } from "@codemirror/view";
 import { colorMarkExtension } from "./extensions/color-mark";
 import { createNovelEditorTheme } from "./extensions/editor-theme";
 import { headingFoldExtension } from "./extensions/heading-fold";
@@ -64,7 +64,6 @@ export function createNovelEditorState(params: {
       markdown({ base: markdownLanguage }),
       EditorView.lineWrapping,
       highlightSpecialChars(),
-      drawSelection(),
       bracketMatching(),
       highlightSelectionMatches(),
       createNovelEditorTheme(),

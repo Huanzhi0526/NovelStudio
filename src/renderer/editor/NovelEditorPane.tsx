@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { EditorView } from "@codemirror/view";
 import { AlertCircle } from "lucide-react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { stripInlineColorTags } from "../../shared/editor-formatting";
 import { countNovelNetWords } from "../../shared/markdown-clean";
 import { formatShortcut } from "../../shared/shortcut-label";
 import { useEntityLinksFeature } from "../features/entity-links/entity-links-plugin";
@@ -22,6 +23,7 @@ import {
   reconfigureNovelEditor,
   Transaction
 } from "./cm6-setup";
+import { EditorCursorContextMenu } from "./EditorCursorContextMenu";
 import { EditorSubbar } from "./EditorSubbar";
 import { SelectionFloatingBar } from "./SelectionFloatingBar";
 import { TimeMachineDrawer, useChapterTimeMachine } from "./TimeMachineDrawer";
@@ -75,6 +77,9 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
   const [hintDismissed, setHintDismissed] = useState(false);
   const [selectionTick, setSelectionTick] = useState(0);
   const [mountedView, setMountedView] = useState<EditorView | null>(null);
+  const [editorContextMenu, setEditorContextMenu] = useState<
+    { kind: "selection" | "cursor"; x: number; y: number } | null
+  >(null);
   const mainRowRef = useRef<HTMLDivElement | null>(null);
 
   const buffer = standaloneBuffer ?? storeBuffer;
@@ -211,7 +216,44 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
 
   useEffect(() => {
     setHintDismissed(false);
+    setEditorContextMenu(null);
   }, [relPath]);
+
+  const closeEditorContextMenu = useCallback(() => {
+    setEditorContextMenu(null);
+  }, []);
+
+  const hasActiveExpansionSession = expansionFeature.hasActiveSession;
+  const hasActiveExpansionRef = useRef(hasActiveExpansionSession);
+  hasActiveExpansionRef.current = hasActiveExpansionSession;
+
+  useEffect(() => {
+    if (hasActiveExpansionSession) {
+      setEditorContextMenu(null);
+    }
+  }, [hasActiveExpansionSession]);
+
+  useEffect(() => {
+    if (!mountedView) return;
+    const onContextMenu = (e: MouseEvent) => {
+      if (hasActiveExpansionRef.current) return;
+      e.preventDefault();
+      const sel = mountedView.state.selection.main;
+      const cleanSelected = sel.empty
+        ? ""
+        : stripInlineColorTags(mountedView.state.sliceDoc(sel.from, sel.to));
+      if (!sel.empty && cleanSelected.trim()) {
+        setEditorContextMenu({ kind: "selection", x: e.clientX, y: e.clientY });
+      } else {
+        setEditorContextMenu({ kind: "cursor", x: e.clientX, y: e.clientY });
+      }
+    };
+    const dom = mountedView.dom;
+    dom.addEventListener("contextmenu", onContextMenu);
+    return () => {
+      dom.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, [mountedView]);
 
   useEffect(() => {
     if (!isReady || !hostRef.current) return;
@@ -403,6 +445,11 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
             relPath={relPath}
             bookRelPath={foreshadowFeature.bookRelPath}
             selectionTick={selectionTick}
+            anchorPoint={
+              editorContextMenu?.kind === "selection"
+                ? { x: editorContextMenu.x, y: editorContextMenu.y }
+                : null
+            }
             disabled={expansionFeature.hasActiveSession}
             onApplyHeadingLevel={(level) => {
               if (viewRef.current) {
@@ -416,6 +463,24 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
                 viewRef.current.focus();
               }
             }}
+            onClose={closeEditorContextMenu}
+            onNotify={notify}
+          />
+          <EditorCursorContextMenu
+            view={mountedView}
+            anchorPoint={
+              editorContextMenu?.kind === "cursor"
+                ? { x: editorContextMenu.x, y: editorContextMenu.y }
+                : null
+            }
+            disabled={expansionFeature.hasActiveSession}
+            onApplyHeadingLevel={(level) => {
+              if (viewRef.current) {
+                applyHeadingLevelInView(viewRef.current, level);
+                viewRef.current.focus();
+              }
+            }}
+            onClose={closeEditorContextMenu}
             onNotify={notify}
           />
         </div>

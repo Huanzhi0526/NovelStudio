@@ -55,6 +55,7 @@ export interface WorkspaceIpcControllerDeps {
     dirRelPath: string;
     renamed: ReadonlyArray<{ from: string; to: string }>;
   }) => void;
+  onThemeChanged?: (theme: ThemeMode) => void;
 }
 
 function toIpcError<T>(err: unknown): IpcResult<T> {
@@ -243,6 +244,7 @@ export class WorkspaceRuntimeController {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const updated = this.deps.settingsStore.setTheme(theme);
+        this.deps.onThemeChanged?.(updated.theme);
         this.broadcast("workspace:themeChanged", updated.theme);
         return updated;
       })

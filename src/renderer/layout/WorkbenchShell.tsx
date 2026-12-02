@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Bookmark, Files, Library, Minimize2, Search, X } from "lucide-react";
 import { formatShortcut, matchGlobalWorkbenchShortcut } from "../../shared/shortcut-label";
 import { EvidenceReaderModal } from "../assistant/EvidenceReaderModal";
@@ -27,6 +27,7 @@ import { SidebarSearchPanel } from "./SidebarSearchPanel";
 import { TopHeaderBar } from "./TopHeaderBar";
 import { UnsavedChangesModal } from "./UnsavedChangesModal";
 import { useLayoutBudget } from "./useLayoutBudget";
+import { useSidebarResize } from "./useSidebarResize";
 import { WorkspacePromptModal } from "./WorkspacePromptModal";
 
 export function WorkbenchShell() {
@@ -69,6 +70,7 @@ export function WorkbenchShell() {
   const applyThemeLocal = useWorkspaceStore((s) => s.applyThemeLocal);
   const handleWorkspaceChanged = useWorkspaceStore((s) => s.handleWorkspaceChanged);
   const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
+  const setLeftSidebarOpen = useWorkspaceStore((s) => s.setLeftSidebarOpen);
   const setLeftSidebarWidth = useWorkspaceStore((s) => s.setLeftSidebarWidth);
   const toggleFocusMode = useWorkspaceStore((s) => s.toggleFocusMode);
   const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
@@ -77,8 +79,15 @@ export function WorkbenchShell() {
   const clearError = useWorkspaceStore((s) => s.clearError);
 
   const mainAreaRef = useRef<HTMLDivElement | null>(null);
-  const dragStartRef = useRef<{ x: number; width: number } | null>(null);
   const [focusEnterToast, setFocusEnterToast] = useState(false);
+
+  const { isResizing: isLeftResizing, handlePointerDown: handleLeftResizePointerDown } =
+    useSidebarResize({
+      side: "left",
+      width: leftSidebarWidth,
+      setWidth: setLeftSidebarWidth,
+      onAutoCollapse: () => setLeftSidebarOpen(false)
+    });
 
   const layoutBudget = useLayoutBudget({
     containerRef: mainAreaRef,
@@ -300,7 +309,7 @@ export function WorkbenchShell() {
           ) ||
           Boolean(
             document.querySelector(
-              "dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer, .ns-floating-bar, .ns-foreshadow-popover"
+              "dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer, .ns-floating-bar, .ns-editor-context-menu, .ns-foreshadow-popover"
             )
           );
         if (ws.focusMode && !hasFloatingOverlay) {
@@ -314,24 +323,8 @@ export function WorkbenchShell() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [setCommandPaletteOpen, setSidebarTab, toggleBottomDrawer, toggleFocusMode, saveFile]);
 
-  const handleLeftResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    dragStartRef.current = { x: e.clientX, width: leftSidebarWidth };
-    const onMove = (ev: PointerEvent) => {
-      if (!dragStartRef.current) return;
-      const delta = ev.clientX - dragStartRef.current.x;
-      setLeftSidebarWidth(dragStartRef.current.width + delta);
-    };
-    const onUp = () => {
-      dragStartRef.current = null;
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
   const showLeftSidebar = !focusMode && leftSidebarOpen && !layoutBudget.autoCollapsedLeft;
+  const showRightSidebar = !focusMode && rightSidebarOpen;
   const activeBookStats = activeBook ? writingStatsById[activeBook.id] : undefined;
   const activeWords = getActiveFileNetWords(
     { openFiles, activeRelPath },
@@ -359,10 +352,11 @@ export function WorkbenchShell() {
       )}
 
       <div ref={mainAreaRef} className="ns-workbench-main">
-        {showLeftSidebar && (
+        {!focusMode && (
           <aside
-            className="ns-left-sidebar"
-            style={{ width: `${leftSidebarWidth}px` }}
+            className={`ns-left-sidebar ${!showLeftSidebar ? "is-collapsed" : ""} ${isLeftResizing ? "is-resizing" : ""}`}
+            style={showLeftSidebar ? { width: `${leftSidebarWidth}px` } : undefined}
+            aria-hidden={!showLeftSidebar || undefined}
             aria-label="左侧作品目录与全书搜索"
           >
             <div className="ns-sidebar-tabs" role="tablist">
@@ -435,8 +429,11 @@ export function WorkbenchShell() {
           {!focusMode && <BottomBoardDrawer />}
         </div>
 
-        {!focusMode && rightSidebarOpen && (
-          <RightAssistantShell overlay={layoutBudget.rightOverlay} />
+        {!focusMode && (
+          <RightAssistantShell
+            overlay={layoutBudget.rightOverlay}
+            collapsed={!showRightSidebar}
+          />
         )}
       </div>
 

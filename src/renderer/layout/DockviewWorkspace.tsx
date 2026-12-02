@@ -26,6 +26,7 @@ import { formatShortcut } from "../../shared/shortcut-label";
 import type { FileTreeNode } from "../../shared/types";
 import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { EntityGraphPane } from "../canvas-graph/EntityGraphPane";
+import { CentaureaLogo } from "../components/CentaureaLogo";
 import { NovelEditorPane } from "../editor/NovelEditorPane";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { ENTITY_GRAPH_PANEL_ID, setDockviewApi } from "./dockview-bridge";
@@ -293,7 +294,7 @@ export function DockviewWorkspace() {
         <section className="ns-welcome-card">
           <div className="ns-welcome-hero">
             <span className="ns-welcome-icon">
-              <BookOpen size={22} />
+              <CentaureaLogo size={24} />
             </span>
             <div>
               <h1>开始写你的长篇</h1>

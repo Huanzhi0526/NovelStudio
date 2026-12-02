@@ -538,9 +538,9 @@
 }
 
 :root {
-  /* Chinese typography stacks */
-  --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-editor: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
+  /* Chinese & Latin typography stacks */
+  --font-sans: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-editor: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
   --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
 
   /* Font size scale (minimum 11px for legibility) */
@@ -560,11 +560,13 @@
   --space-5: 20px;
   --space-6: 24px;
 
-  /* Literary manuscript defaults (overridable by comfort preset) */
+  /* Literary manuscript defaults (overridable by comfort & width presets) */
   --editor-font-size: 17px;
   --editor-line-height: 1.9;
   --editor-measure: 36em;
   --editor-letter-spacing: 0.02em;
+  --editor-page-width: min(84%, 920px);
+  --editor-page-pad-x: clamp(24px, 4.5vw, 56px);
 
   /* Radii */
   --radius-xs: 4px;

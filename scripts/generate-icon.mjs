@@ -128,7 +128,7 @@ function sdPolygon(px, py, pts) {
   return inside ? -d : d;
 }
 
-function sampleCubicBezier(p0, p1, p2, p3, steps = 20) {
+function sampleCubicBezier(p0, p1, p2, p3, steps = 24) {
   const out = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
@@ -148,82 +148,47 @@ function sampleCubicBezier(p0, p1, p2, p3, steps = 20) {
   return out;
 }
 
-function buildPetalPolygon(base, c1, c2, tip, r1, r2) {
-  const sideA = sampleCubicBezier(base, c1, c2, tip, 16);
-  const sideB = sampleCubicBezier(tip, r1, r2, base, 16);
-  return [...sideA, ...sideB.slice(1, -1)];
+function rotatePoint(pt, angleRad, cx = 256, cy = 256) {
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
+  return [cx + pt[0] * cos - pt[1] * sin, cy + pt[0] * sin + pt[1] * cos];
 }
 
-function buildBookPolygon() {
-  const topLeft = sampleCubicBezier([104, 260], [156, 246], [212, 256], [256, 286], 18);
-  const topRight = sampleCubicBezier([256, 286], [300, 256], [356, 246], [408, 260], 18);
-  const bottomRight = sampleCubicBezier([408, 390], [356, 376], [300, 386], [256, 414], 18);
-  const bottomLeft = sampleCubicBezier([256, 414], [212, 386], [156, 376], [104, 390], 18);
-  return [...topLeft, ...topRight.slice(1), ...bottomRight, ...bottomLeft.slice(1)];
+function buildSymmetricPetal(angleDeg, tipY, ctrlX, ctrlY1, ctrlY2) {
+  const angleRad = (angleDeg * Math.PI) / 180;
+  const rightSide = sampleCubicBezier([0, -24], [ctrlX, ctrlY1], [ctrlX + 8, ctrlY2], [0, tipY], 22);
+  const leftSide = sampleCubicBezier([0, tipY], [-ctrlX - 8, ctrlY2], [-ctrlX, ctrlY1], [0, -24], 22);
+  const combined = [...rightSide, ...leftSide.slice(1, -1)];
+  return {
+    angleRad,
+    poly: combined.map((pt) => rotatePoint(pt, angleRad)),
+    highlightPoly: leftSide.map((pt) => rotatePoint(pt, angleRad))
+  };
 }
 
-function sdPolyline(px, py, pts) {
-  let d = Infinity;
-  for (let i = 1; i < pts.length; i++) {
-    const seg = sdSegment(px, py, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
-    if (seg < d) d = seg;
-  }
-  return d;
-}
-
-const INK = [27, 35, 59]; // #1b233b
-const CORNFLOWER_LIGHT = [116, 143, 252]; // #748ffc
-const CORNFLOWER_MID = [76, 110, 245]; // #4c6ef5
-const CORNFLOWER_DEEP = [54, 79, 199]; // #364fc7
-const NIB_ICE = [237, 242, 255]; // #edf2ff
+const TILE_TOP_LEFT = [251, 253, 255]; // #fbfdff
+const TILE_BOTTOM_RIGHT = [232, 239, 254]; // #e8effe
+const TILE_BORDER = [76, 110, 245]; // #4c6ef5
+const PETAL_BACK_TIP = [145, 167, 255]; // #91a7ff
+const PETAL_BACK_BASE = [92, 124, 250]; // #5c7cfa
+const PETAL_FRONT_TIP = [116, 143, 252]; // #748ffc
+const PETAL_FRONT_MID = [76, 110, 245]; // #4c6ef5
+const PETAL_FRONT_BASE = [54, 79, 199]; // #364fc7
+const STAMEN_HALO = [244, 247, 255]; // #f4f7ff
+const STAMEN_CORE_INNER = [30, 43, 92]; // #1e2b5c
+const STAMEN_CORE_OUTER = [54, 79, 199]; // #364fc7
+const STAMEN_JEWEL = [237, 242, 255]; // #edf2ff
 
 export function renderNovelStudioIcon(size = ICON_SIZE) {
   const scale = size / 512;
   const rgba = Buffer.alloc(size * size * 4);
 
-  const outerPetals = [
-    buildPetalPolygon([256, 262], [202, 246], [128, 214], [102, 168], [134, 156], [198, 176]),
-    buildPetalPolygon([256, 262], [310, 246], [384, 214], [410, 168], [378, 156], [314, 176]),
-    buildPetalPolygon([256, 254], [210, 218], [166, 154], [166, 98], [198, 106], [234, 156]),
-    buildPetalPolygon([256, 254], [302, 218], [346, 154], [346, 98], [314, 106], [278, 156])
-  ];
-
-  const innerPetals = [
-    buildPetalPolygon([256, 258], [202, 232], [146, 184], [134, 128], [168, 128], [218, 168]),
-    buildPetalPolygon([256, 258], [310, 232], [366, 184], [378, 128], [344, 128], [294, 168]),
-    buildPetalPolygon([256, 244], [224, 196], [218, 124], [256, 76], [294, 124], [288, 196])
-  ];
-
-  const bookPoly = buildBookPolygon();
-  const nibPoly = [
-    [256, 106],
-    [310, 214],
-    [286, 278],
-    [226, 278],
-    [202, 214]
-  ];
-  const nibRightFacet = [
-    [256, 106],
-    [310, 214],
-    [286, 278],
-    [256, 278]
-  ];
-  const ribbonPoly = [
-    [332, 380],
-    [364, 380],
-    [364, 438],
-    [348, 424],
-    [332, 438]
-  ];
-
-  const ruledLines = [
-    { pts: sampleCubicBezier([132, 296], [166, 288], [200, 294], [232, 308], 12), alpha: 0.9 },
-    { pts: sampleCubicBezier([132, 326], [166, 318], [200, 324], [232, 338], 12), alpha: 0.65 },
-    { pts: sampleCubicBezier([132, 356], [166, 348], [198, 354], [224, 364], 12), alpha: 0.48 },
-    { pts: sampleCubicBezier([380, 296], [346, 288], [312, 294], [280, 308], 12), alpha: 0.9 },
-    { pts: sampleCubicBezier([380, 326], [346, 318], [312, 324], [280, 338], 12), alpha: 0.65 },
-    { pts: sampleCubicBezier([380, 356], [346, 348], [314, 354], [288, 364], 12), alpha: 0.48 }
-  ];
+  const backPetals = [45, 135, 225, 315].map((deg) =>
+    buildSymmetricPetal(deg, -176, 36, -76, -136)
+  );
+  const frontPetals = [0, 90, 180, 270].map((deg) =>
+    buildSymmetricPetal(deg, -192, 36, -84, -146)
+  );
 
   for (let py = 0; py < size; py++) {
     const y = (py + 0.5) / scale;
@@ -231,129 +196,80 @@ export function renderNovelStudioIcon(size = ICON_SIZE) {
       const x = (px + 0.5) / scale;
       const idx = (py * size + px) * 4;
 
-      // 1. Cool paper-white rounded square base + indigo-ink frame
-      const baseDist = sdRoundedRect(x, y, 256, 256, 232, 232, 104);
-      const outerAlpha = smoothCoverage(baseDist - 7, 1.3);
+      // 1. Soft porcelain-white rounded square base + hairline border
+      const baseDist = sdRoundedRect(x, y, 256, 256, 232, 232, 112);
+      const outerAlpha = smoothCoverage(baseDist, 1.3);
       if (outerAlpha <= 0) continue;
 
-      const tGrad = clamp01(((x - 64) + (y - 48)) / 800);
-      const bgR = Math.round(248 - tGrad * 15);
-      const bgG = Math.round(250 - tGrad * 11);
-      const bgB = Math.round(255 - tGrad * 4);
-      blendPixel(rgba, idx, bgR, bgG, bgB, outerAlpha);
+      const tGrad = clamp01(((x - 48) + (y - 36)) / 856);
+      const bgRgb = mixRgb(TILE_TOP_LEFT, TILE_BOTTOM_RIGHT, tGrad);
+      blendPixel(rgba, idx, bgRgb[0], bgRgb[1], bgRgb[2], outerAlpha);
 
-      // Subtle inner cornflower hairline
-      const innerRingDist = Math.abs(sdRoundedRect(x, y, 256, 256, 212, 212, 86)) - 1.5;
+      const borderDist = Math.abs(baseDist + 1) - 1;
       blendPixel(
         rgba,
         idx,
-        CORNFLOWER_LIGHT[0],
-        CORNFLOWER_LIGHT[1],
-        CORNFLOWER_LIGHT[2],
-        0.34 * smoothCoverage(innerRingDist, 1.2)
+        TILE_BORDER[0],
+        TILE_BORDER[1],
+        TILE_BORDER[2],
+        0.16 * smoothCoverage(borderDist, 1.2) * outerAlpha
       );
 
-      // Deep indigo outer border
-      const borderDist = Math.abs(baseDist) - 7;
-      blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(borderDist, 1.3));
-
-      // 2. Layered cornflower petals (outer light petals, then inner deep petals)
-      const ptOuter = clamp01((y - 74) / 196);
-      const outerRgb = mixRgb(CORNFLOWER_LIGHT, CORNFLOWER_MID, ptOuter);
-      for (const petal of outerPetals) {
-        const d = sdPolygon(x, y, petal);
-        blendPixel(rgba, idx, outerRgb[0], outerRgb[1], outerRgb[2], smoothCoverage(d, 1.2));
-        blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(Math.abs(d) - 4.5, 1.2));
+      // Subtle ambient cornflower glow behind the crown
+      const radialDist = Math.hypot(x - 256, y - 256);
+      if (radialDist < 185) {
+        const glowAlpha = 0.18 * (1 - radialDist / 185);
+        blendPixel(rgba, idx, PETAL_FRONT_TIP[0], PETAL_FRONT_TIP[1], PETAL_FRONT_TIP[2], glowAlpha);
       }
 
-      const ptInner = clamp01((y - 88) / 186);
-      const innerRgb = mixRgb(CORNFLOWER_MID, CORNFLOWER_DEEP, ptInner);
-      for (const petal of innerPetals) {
-        const d = sdPolygon(x, y, petal);
-        blendPixel(rgba, idx, innerRgb[0], innerRgb[1], innerRgb[2], smoothCoverage(d, 1.2));
-        blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(Math.abs(d) - 4.5, 1.2));
-      }
-
-      // 3. Bookmark ribbon
-      const ribbonDist = sdPolygon(x, y, ribbonPoly);
-      blendPixel(
-        rgba,
-        idx,
-        CORNFLOWER_DEEP[0],
-        CORNFLOWER_DEEP[1],
-        CORNFLOWER_DEEP[2],
-        smoothCoverage(ribbonDist, 1.2)
-      );
-      blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(Math.abs(ribbonDist) - 3.5, 1.2));
-
-      // 4. Open book pages
-      const bookDist = sdPolygon(x, y, bookPoly);
-      const bookFillA = smoothCoverage(bookDist, 1.2);
-      if (bookFillA > 0) {
-        blendPixel(rgba, idx, 255, 255, 255, bookFillA);
-      }
-
-      if (bookDist < 2) {
-        const spineDist = sdSegment(x, y, 256, 286, 256, 414) - 4.5;
-        blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(spineDist, 1.2));
-
-        for (const line of ruledLines) {
-          const lineDist = sdPolyline(x, y, line.pts) - 3.0;
-          blendPixel(
-            rgba,
-            idx,
-            CORNFLOWER_LIGHT[0],
-            CORNFLOWER_LIGHT[1],
-            CORNFLOWER_LIGHT[2],
-            line.alpha * smoothCoverage(lineDist, 1.2)
-          );
+      // 2. Back layer: 4 diagonal petals
+      const tBack = clamp01((radialDist - 24) / 152);
+      const backRgb = mixRgb(PETAL_BACK_BASE, PETAL_BACK_TIP, tBack);
+      for (const petal of backPetals) {
+        const d = sdPolygon(x, y, petal.poly);
+        const a = smoothCoverage(d, 1.2);
+        if (a > 0) {
+          blendPixel(rgba, idx, backRgb[0], backRgb[1], backRgb[2], a);
         }
       }
 
-      blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(Math.abs(bookDist) - 5.5, 1.2));
-
-      // 5. Fountain pen nib
-      const nibDist = sdPolygon(x, y, nibPoly);
-      const nibFillA = smoothCoverage(nibDist, 1.2);
-      if (nibFillA > 0) {
-        const nt = clamp01(((x - 198) + (y - 102)) / 292);
-        const nibRgb =
-          nt < 0.55
-            ? mixRgb(NIB_ICE, CORNFLOWER_LIGHT, nt / 0.55)
-            : mixRgb(CORNFLOWER_LIGHT, CORNFLOWER_MID, (nt - 0.55) / 0.45);
-        blendPixel(rgba, idx, nibRgb[0], nibRgb[1], nibRgb[2], nibFillA);
-
-        const facetDist = sdPolygon(x, y, nibRightFacet);
-        blendPixel(
-          rgba,
-          idx,
-          CORNFLOWER_DEEP[0],
-          CORNFLOWER_DEEP[1],
-          CORNFLOWER_DEEP[2],
-          0.34 * smoothCoverage(facetDist, 1.1)
-        );
+      // 3. Front layer: 4 cardinal petals with radial gradient & subtle facet highlight
+      const tFront = clamp01((radialDist - 24) / 168);
+      const frontRgb =
+        tFront < 0.42
+          ? mixRgb(PETAL_FRONT_BASE, PETAL_FRONT_MID, tFront / 0.42)
+          : mixRgb(PETAL_FRONT_MID, PETAL_FRONT_TIP, (tFront - 0.42) / 0.58);
+      for (const petal of frontPetals) {
+        const d = sdPolygon(x, y, petal.poly);
+        const a = smoothCoverage(d, 1.2);
+        if (a > 0) {
+          blendPixel(rgba, idx, frontRgb[0], frontRgb[1], frontRgb[2], a);
+          const hl = smoothCoverage(sdPolygon(x, y, petal.highlightPoly), 1.2);
+          if (hl > 0) {
+            blendPixel(rgba, idx, 255, 255, 255, 0.12 * hl * a);
+          }
+        }
       }
-      blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(Math.abs(nibDist) - 5.0, 1.2));
 
-      // Nib slit and breather hole
-      const slitDist = sdSegment(x, y, 256, 114, 256, 206) - 3.5;
-      blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(slitDist, 1.1));
+      // 4. Center porcelain halo + deep-blue stamen core + luminous center jewel
+      const haloDist = radialDist - 42;
+      blendPixel(rgba, idx, STAMEN_HALO[0], STAMEN_HALO[1], STAMEN_HALO[2], smoothCoverage(haloDist, 1.2));
 
-      const holeDist = Math.hypot(x - 256, y - 214) - 12;
-      blendPixel(rgba, idx, 248, 250, 255, smoothCoverage(holeDist, 1.1));
-      blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(Math.abs(holeDist) - 3.5, 1.1));
+      const coreDist = radialDist - 30;
+      const coreAlpha = smoothCoverage(coreDist, 1.2);
+      if (coreAlpha > 0) {
+        const coreRgb = mixRgb(STAMEN_CORE_INNER, STAMEN_CORE_OUTER, clamp01(radialDist / 30));
+        blendPixel(rgba, idx, coreRgb[0], coreRgb[1], coreRgb[2], coreAlpha);
+      }
 
-      // Nib collar
-      const collarDist = sdRoundedRect(x, y, 256, 288, 38, 12, 8);
-      blendPixel(rgba, idx, INK[0], INK[1], INK[2], smoothCoverage(collarDist, 1.2));
-      const trimDist = sdRoundedRect(x, y, 256, 288, 26, 3, 3);
+      const jewelDist = radialDist - 9;
       blendPixel(
         rgba,
         idx,
-        CORNFLOWER_LIGHT[0],
-        CORNFLOWER_LIGHT[1],
-        CORNFLOWER_LIGHT[2],
-        smoothCoverage(trimDist, 1.1)
+        STAMEN_JEWEL[0],
+        STAMEN_JEWEL[1],
+        STAMEN_JEWEL[2],
+        smoothCoverage(jewelDist, 1.1)
       );
     }
   }

@@ -291,9 +291,13 @@ export function SidebarFilesTree() {
           childrenAccessor="children"
           width={size.width}
           height={size.height}
-          rowHeight={(node) =>
-            snapshot.mode === "vault" && node.level === 0 && node.data.kind === "folder" ? 38 : 28
-          }
+          rowHeight={(node) => {
+            if (snapshot.mode === "vault" && node.level === 0 && node.data.kind === "folder") {
+              const isFirst = node.tree.root.children?.[0]?.id === node.id;
+              return isFirst ? 32 : 40;
+            }
+            return 28;
+          }}
           indent={16}
           openByDefault={snapshot.mode === "single-book"}
           disableMultiSelection
@@ -345,6 +349,7 @@ export function SidebarFilesTree() {
           renderRow={({ node, innerRef, attrs, children }) => {
             const isBookRoot =
               snapshot.mode === "vault" && node.level === 0 && node.data.kind === "folder";
+            const isFirstBook = isBookRoot && node.tree.root.children?.[0]?.id === node.id;
             const isBookChild = snapshot.mode === "vault" && node.level > 0;
             return (
               <div
@@ -353,6 +358,7 @@ export function SidebarFilesTree() {
                 className={[
                   "ns-tree-row-outer",
                   isBookRoot ? "is-book-root" : "",
+                  isFirstBook ? "is-first-book" : "",
                   isBookChild ? "is-book-child" : ""
                 ]
                   .filter(Boolean)

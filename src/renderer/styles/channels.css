@@ -2,23 +2,25 @@
  * Uses strictly tokens.css variables for Light / Dark / Sepia themes.
  */
 
-.ns-asst-safety-strip {
-  display: flex;
+.ns-asst-safety-icon {
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  border-bottom: 1px solid var(--border-subtle);
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.76;
+  cursor: help;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.ns-asst-safety-strip.is-strict {
-  background-color: var(--color-success-soft);
+.ns-asst-safety-icon:hover {
+  opacity: 1;
+}
+
+.ns-asst-safety-icon.is-strict {
   color: var(--color-success);
 }
 
-.ns-asst-safety-strip.is-warning {
-  background-color: var(--color-warning-soft);
+.ns-asst-safety-icon.is-warning {
   color: var(--color-warning);
 }
 

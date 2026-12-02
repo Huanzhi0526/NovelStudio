@@ -45,9 +45,11 @@ export interface SelectionFloatingBarProps {
   relPath: string;
   bookRelPath: string;
   selectionTick: number;
+  anchorPoint: { x: number; y: number } | null;
   disabled?: boolean;
   onApplyHeadingLevel: (level: EditorHeadingLevel) => void;
   onApplyColor: (color: EditorMarkColor | null) => void;
+  onClose: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -57,57 +59,19 @@ export function SelectionFloatingBar({
   relPath,
   bookRelPath,
   selectionTick,
+  anchorPoint,
   disabled = false,
   onApplyHeadingLevel,
   onApplyColor,
+  onClose,
   onNotify
 }: SelectionFloatingBarProps) {
   const barRef = useRef<HTMLDivElement | null>(null);
-  const isPointerDownRef = useRef(false);
-  const [dismissedTick, setDismissedTick] = useState<number>(-1);
-  const [dragReleaseTick, setDragReleaseTick] = useState(0);
-  const [scrollTick, setScrollTick] = useState(0);
   const [pos, setPos] = useState<FloatingBarPosition>({ left: -9999, top: -9999, placedBelow: false });
-
-  useEffect(() => {
-    if (!view) return;
-    const dom = view.dom;
-    const scroller = view.scrollDOM;
-
-    const onMouseDown = (e: MouseEvent) => {
-      if (e.button === 0) {
-        isPointerDownRef.current = true;
-      }
-    };
-    const onWindowMouseUp = () => {
-      if (isPointerDownRef.current) {
-        isPointerDownRef.current = false;
-        setDragReleaseTick((t) => t + 1);
-      }
-    };
-    const onScroll = () => {
-      setScrollTick((t) => t + 1);
-    };
-
-    dom.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("mouseup", onWindowMouseUp);
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-
-    return () => {
-      dom.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("mouseup", onWindowMouseUp);
-      scroller.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [view]);
 
   const selectionSnapshot = useMemo(() => {
     void selectionTick;
-    void dragReleaseTick;
-    void scrollTick;
-    if (!view || disabled || isPointerDownRef.current) return null;
-    if (dismissedTick === selectionTick) return null;
+    if (!view || !anchorPoint || disabled) return null;
 
     const sel = view.state.selection.main;
     if (sel.empty) return null;
@@ -119,22 +83,19 @@ export function SelectionFloatingBar({
     const cFrom = view.coordsAtPos(sel.from);
     const cTo = view.coordsAtPos(sel.to);
     const rectBase = cFrom ?? cTo;
-    if (!rectBase) return null;
-
-    const anchorRect: EditorSelectionRect = {
-      left: Math.min(cFrom?.left ?? rectBase.left, cTo?.left ?? rectBase.left),
-      right: Math.max(cFrom?.right ?? rectBase.right, cTo?.right ?? rectBase.right),
-      top: Math.min(cFrom?.top ?? rectBase.top, cTo?.top ?? rectBase.top),
-      bottom: Math.max(cFrom?.bottom ?? rectBase.bottom, cTo?.bottom ?? rectBase.bottom)
-    };
-
-    const scrollRect = view.scrollDOM.getBoundingClientRect();
-    if (
-      scrollRect.height > 0 &&
-      (anchorRect.bottom < scrollRect.top || anchorRect.top > scrollRect.bottom)
-    ) {
-      return null;
-    }
+    const anchorRect: EditorSelectionRect = rectBase
+      ? {
+          left: Math.min(cFrom?.left ?? rectBase.left, cTo?.left ?? rectBase.left),
+          right: Math.max(cFrom?.right ?? rectBase.right, cTo?.right ?? rectBase.right),
+          top: Math.min(cFrom?.top ?? rectBase.top, cTo?.top ?? rectBase.top),
+          bottom: Math.max(cFrom?.bottom ?? rectBase.bottom, cTo?.bottom ?? rectBase.bottom)
+        }
+      : {
+          left: anchorPoint.x,
+          right: anchorPoint.x,
+          top: anchorPoint.y,
+          bottom: anchorPoint.y
+        };
 
     return {
       from: sel.from,
@@ -145,48 +106,63 @@ export function SelectionFloatingBar({
       headingLevel: getSelectionHeadingLevel(view.state),
       anchorRect
     };
-  }, [view, disabled, selectionTick, dragReleaseTick, scrollTick, dismissedTick]);
+  }, [view, anchorPoint, disabled, selectionTick]);
 
   const isVisible = Boolean(selectionSnapshot);
 
   useLayoutEffect(() => {
-    if (!selectionSnapshot || !barRef.current) return;
+    if (!selectionSnapshot || !anchorPoint || !barRef.current) return;
     const rect = barRef.current.getBoundingClientRect();
     const nextPos = computeFloatingBarPosition({
       selectionRect: selectionSnapshot.anchorRect,
       barWidth: rect.width || 300,
       barHeight: rect.height || 108,
       viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight
+      viewportHeight: window.innerHeight,
+      pointerPoint: anchorPoint
     });
     setPos(nextPos);
-  }, [selectionSnapshot]);
+  }, [selectionSnapshot, anchorPoint]);
 
   useEffect(() => {
-    if (!isVisible) return;
+    if (!isVisible || !view) return;
+    const scroller = view.scrollDOM;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (document.querySelector("dialog[open]")) return;
-        setDismissedTick(selectionTick);
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
       }
     };
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (barRef.current?.contains(target)) return;
-      if (view?.dom.contains(target)) return;
-      setDismissedTick(selectionTick);
+      onClose();
     };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("mousedown", onPointerDown);
+    const onEditorKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") {
+        onClose();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("mousedown", onPointerDown, true);
+    view.dom.addEventListener("keydown", onEditorKeyDown);
+    scroller.addEventListener("scroll", onClose, { passive: true });
+    window.addEventListener("resize", onClose);
+    window.addEventListener("blur", onClose);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("mousedown", onPointerDown, true);
+      view.dom.removeEventListener("keydown", onEditorKeyDown);
+      scroller.removeEventListener("scroll", onClose);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("blur", onClose);
     };
-  }, [isVisible, selectionTick, view]);
+  }, [isVisible, view, onClose]);
 
   if (!view || !selectionSnapshot) return null;
-
-  const closeFloatingBar = () => setDismissedTick(selectionTick);
 
   const actionContext: EditorSelectionActionContext = {
     view,
@@ -197,7 +173,7 @@ export function SelectionFloatingBar({
     selectedText: selectionSnapshot.rawSelected,
     cleanSelectedText: selectionSnapshot.cleanSelected,
     anchorRect: selectionSnapshot.anchorRect,
-    closeFloatingBar,
+    closeFloatingBar: onClose,
     notify: onNotify
   };
 
@@ -213,6 +189,7 @@ export function SelectionFloatingBar({
     const text = selectionSnapshot.cleanSelected || selectionSnapshot.rawSelected;
     const ok = await copyTextToClipboard(text);
     onNotify(ok ? "已复制选中内容" : "写入剪贴板失败");
+    onClose();
   };
 
   const handleCut = async () => {
@@ -228,11 +205,13 @@ export function SelectionFloatingBar({
       userEvent: "delete.cut"
     });
     view.focus();
+    onClose();
   };
 
   const handleSelectAll = () => {
     selectAll(view);
     view.focus();
+    onClose();
   };
 
   const preventFocusLoss = (e: React.MouseEvent) => {

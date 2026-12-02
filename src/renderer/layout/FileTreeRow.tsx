@@ -32,7 +32,6 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
   const isVault = snapshot?.mode === "vault";
   const isBookRoot = isVault && node.level === 0 && isFolder;
   const isBookChild = isVault && node.level > 0;
-  const isBookLastChild = isBookChild && (!node.next || node.next.level === 0);
   const isCanvas = data.extension === ".canvas";
   const isMarkdown = !isFolder && data.extension === ".md";
   const isActive = !isFolder && activeRelPath === data.relPath;
@@ -81,7 +80,6 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
         isBookRoot ? "is-book-root" : "",
         isBookRoot && node.isOpen ? "is-book-open" : "",
         isBookChild ? "is-book-child" : "",
-        isBookLastChild ? "is-book-last-child" : "",
         isActive ? "is-active" : "",
         node.isSelected ? "is-selected" : "",
         node.isDragging ? "is-dragging" : "",
@@ -134,7 +132,7 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
           node.isOpen ? (
             <BookOpen size={15} style={{ color: "var(--accent-primary)" }} />
           ) : (
-            <BookMarked size={15} style={{ color: "var(--accent-primary)" }} />
+            <BookMarked size={15} style={{ color: "var(--text-secondary)" }} />
           )
         ) : isFolder ? (
           data.name === MANUSCRIPT_DIR_NAME ? (

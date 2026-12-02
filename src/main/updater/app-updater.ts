@@ -686,7 +686,8 @@ export class AppUpdaterService {
         this.installing = false;
         return { started: false };
       }
-      updater.quitAndInstall(false, true);
+      // Silent NSIS overlay install & auto-relaunch when triggered in-app (first-time installer stays wizard-based).
+      updater.quitAndInstall(true, true);
       return { started: true };
     } catch (err) {
       this.installing = false;

@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
-  BookOpen,
   Check,
   Command,
+  Copy,
   Download,
   FolderOpen,
   Library,
   Maximize2,
   Minimize2,
+  Minus,
   Palette,
   PanelBottom,
   PanelLeft,
@@ -17,10 +18,13 @@ import {
   RotateCw,
   Settings,
   Share2,
-  Sparkles
+  Sparkles,
+  Square,
+  X
 } from "lucide-react";
 import { APP_NAME } from "../../shared/brand";
 import { formatShortcut } from "../../shared/shortcut-label";
+import { CentaureaLogo } from "../components/CentaureaLogo";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -51,7 +55,32 @@ export function TopHeaderBar() {
   const updateState = useUpdaterStore((s) => s.state);
 
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [windowMaximized, setWindowMaximized] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const platform: NodeJS.Platform =
+    window.novelApi?.platform ??
+    (typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac")
+      ? "darwin"
+      : typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("win")
+        ? "win32"
+        : "linux");
+
+  useEffect(() => {
+    if (platform !== "linux") return;
+    const winApi = window.novelApi?.window;
+    if (winApi?.isMaximized) {
+      void winApi.isMaximized().then((res) => {
+        if (res.ok) setWindowMaximized(res.data.maximized);
+      });
+    }
+    const unsub = window.novelApi?.onWindowMaximizedChanged?.((maximized) => {
+      setWindowMaximized(maximized);
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [platform]);
 
   useEffect(() => {
     if (!themeMenuOpen) return;
@@ -79,11 +108,23 @@ export function TopHeaderBar() {
   const cmdShortcut = formatShortcut("Mod+P");
   const focusShortcutLabel = `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`;
 
+  const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLElement>) => {
+    if (platform !== "linux") return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, select, input, a, .ns-theme-popover, .ns-no-drag")) {
+      return;
+    }
+    void window.novelApi?.window?.toggleMaximize();
+  };
+
   return (
-    <header className="ns-topbar">
+    <header
+      className={`ns-topbar is-platform-${platform}`}
+      onDoubleClick={handleHeaderDoubleClick}
+    >
       <div className="ns-topbar-group ns-topbar-left">
         <div className="ns-brand-badge">
-          <BookOpen size={15} style={{ color: "var(--accent-primary)", flexShrink: 0 }} />
+          <CentaureaLogo size={16} />
           <span className="ns-brand-name">{snapshot ? snapshot.workspaceName : APP_NAME}</span>
           {snapshot && (
             <span className="ns-mode-pill">
@@ -301,6 +342,38 @@ export function TopHeaderBar() {
             <Settings size={15} />
           </button>
         </div>
+
+        {platform === "linux" && (
+          <div className="ns-window-controls" aria-label="窗口控制">
+            <button
+              type="button"
+              className="ns-win-ctrl-btn"
+              title="最小化"
+              aria-label="最小化窗口"
+              onClick={() => void window.novelApi?.window?.minimize()}
+            >
+              <Minus size={13} />
+            </button>
+            <button
+              type="button"
+              className="ns-win-ctrl-btn"
+              title={windowMaximized ? "还原窗口" : "最大化窗口"}
+              aria-label={windowMaximized ? "还原窗口" : "最大化窗口"}
+              onClick={() => void window.novelApi?.window?.toggleMaximize()}
+            >
+              {windowMaximized ? <Copy size={11} /> : <Square size={11} />}
+            </button>
+            <button
+              type="button"
+              className="ns-win-ctrl-btn is-close"
+              title="关闭窗口"
+              aria-label="关闭窗口"
+              onClick={() => void window.novelApi?.window?.close()}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

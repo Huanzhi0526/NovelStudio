@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { formatShortcut, matchGlobalWorkbenchShortcut } from "../src/shared/shortcut-label";
-import { computeLayoutBudget } from "../src/renderer/layout/useLayoutBudget";
+import {
+  clampSidebarWidth,
+  computeLayoutBudget,
+  MIN_EDITOR_BUDGET_PX,
+  shouldCollapseSidebarOnDrag
+} from "../src/renderer/layout/useLayoutBudget";
 
 describe("shortcut-label & matchGlobalWorkbenchShortcut", () => {
   it("formats platform-specific shortcuts with macOS symbols and Ctrl fallback", () => {
@@ -81,21 +86,10 @@ describe("shortcut-label & matchGlobalWorkbenchShortcut", () => {
   });
 });
 
-describe("computeLayoutBudget", () => {
-  it("keeps both sidebars docked when editor retains >= 560px", () => {
-    // 268 + 336 + 560 = 1164
-    expect(
-      computeLayoutBudget({
-        containerWidth: 1280,
-        leftWidth: 268,
-        rightWidth: 336,
-        leftOpen: true,
-        rightOpen: true
-      })
-    ).toEqual({ rightOverlay: false, autoCollapsedLeft: false });
-  });
-
-  it("switches right assistant to overlay first between 828px and 1163px", () => {
+describe("computeLayoutBudget & sidebar damping resize", () => {
+  it("keeps both sidebars docked when editor retains >= 420px", () => {
+    expect(MIN_EDITOR_BUDGET_PX).toBe(420);
+    // 268 + 336 + 420 = 1024
     expect(
       computeLayoutBudget({
         containerWidth: 1024,
@@ -104,19 +98,38 @@ describe("computeLayoutBudget", () => {
         leftOpen: true,
         rightOpen: true
       })
+    ).toEqual({ rightOverlay: false, autoCollapsedLeft: false });
+  });
+
+  it("switches right assistant to overlay first between 688px and 1023px", () => {
+    expect(
+      computeLayoutBudget({
+        containerWidth: 960,
+        leftWidth: 268,
+        rightWidth: 336,
+        leftOpen: true,
+        rightOpen: true
+      })
     ).toEqual({ rightOverlay: true, autoCollapsedLeft: false });
   });
 
-  it("auto-collapses left sidebar when container drops below leftWidth + 560px", () => {
-    // 268 + 560 = 828
+  it("auto-collapses left sidebar when container drops below leftWidth + 420px", () => {
+    // 268 + 420 = 688
     expect(
       computeLayoutBudget({
-        containerWidth: 800,
+        containerWidth: 680,
         leftWidth: 268,
         rightWidth: 336,
         leftOpen: true,
         rightOpen: true
       })
     ).toEqual({ rightOverlay: true, autoCollapsedLeft: true });
+  });
+
+  it("allows sidebar dragging up to 42% of viewport width and auto-collapses below 130px", () => {
+    expect(clampSidebarWidth(900, 180, 1600)).toBe(672); // 1600 * 0.42 = 672
+    expect(clampSidebarWidth(150, 180, 1600)).toBe(180);
+    expect(shouldCollapseSidebarOnDrag(129)).toBe(true);
+    expect(shouldCollapseSidebarOnDrag(130)).toBe(false);
   });
 });

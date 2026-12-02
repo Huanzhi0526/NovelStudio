@@ -1,10 +1,20 @@
 import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
-import { useEditorPrefsStore, EDITOR_COMFORT_PRESETS, type EditorComfortPreset } from "../stores/editor-prefs-store";
+import {
+  useEditorPrefsStore,
+  EDITOR_COMFORT_PRESETS,
+  EDITOR_FONT_PRESETS,
+  EDITOR_WIDTH_PRESETS,
+  type EditorComfortPreset,
+  type EditorFontPreset,
+  type EditorWidthPreset
+} from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 const COMFORT_ORDER: readonly EditorComfortPreset[] = ["compact", "standard", "relaxed"];
+const WIDTH_ORDER: readonly EditorWidthPreset[] = ["standard", "wide", "full"];
+const FONT_ORDER: readonly EditorFontPreset[] = ["noto-serif", "lxgw-wenkai", "sans", "custom"];
 
 export function EditorExpansionTab() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
@@ -17,6 +27,9 @@ export function EditorExpansionTab() {
   const autoSaveEnabled = (appSettings?.autoSaveEnabled ?? wsSettings?.autoSaveEnabled) !== false;
 
   const editorComfort = useEditorPrefsStore((s) => s.editorComfort);
+  const editorWidthPreset = useEditorPrefsStore((s) => s.editorWidthPreset);
+  const editorFontPreset = useEditorPrefsStore((s) => s.editorFontPreset);
+  const customEditorFont = useEditorPrefsStore((s) => s.customEditorFont);
   const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
   const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
   const expansionQuickMode = useEditorPrefsStore((s) => s.expansionQuickMode);
@@ -26,6 +39,9 @@ export function EditorExpansionTab() {
   const selectionQuickActions = useEditorPrefsStore((s) => s.selectionQuickActions);
 
   const setEditorComfort = useEditorPrefsStore((s) => s.setEditorComfort);
+  const setEditorWidthPreset = useEditorPrefsStore((s) => s.setEditorWidthPreset);
+  const setEditorFontPreset = useEditorPrefsStore((s) => s.setEditorFontPreset);
+  const setCustomEditorFont = useEditorPrefsStore((s) => s.setCustomEditorFont);
   const setExpansionSyntax = useEditorPrefsStore((s) => s.setExpansionSyntax);
   const setExpansionQuickMode = useEditorPrefsStore((s) => s.setExpansionQuickMode);
   const setExpansionDefaultLength = useEditorPrefsStore((s) => s.setExpansionDefaultLength);
@@ -62,6 +78,64 @@ export function EditorExpansionTab() {
               </button>
             );
           })}
+        </div>
+
+        <div className="ns-field" style={{ marginTop: 12 }}>
+          <span className="ns-field-label">稿纸版幅宽窄</span>
+          <div className="ns-length-chips" role="radiogroup" aria-label="稿纸版幅宽窄">
+            {WIDTH_ORDER.map((preset) => {
+              const spec = EDITOR_WIDTH_PRESETS[preset];
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  role="radio"
+                  aria-checked={editorWidthPreset === preset}
+                  className={`ns-chip-btn ${editorWidthPreset === preset ? "is-active" : ""}`}
+                  onClick={() => setEditorWidthPreset(preset)}
+                  title={spec.desc}
+                >
+                  <span>{spec.label}</span>
+                  <span className="ns-muted-text" style={{ fontSize: 11 }}>
+                    ({spec.desc})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="ns-field" style={{ marginTop: 12 }}>
+          <span className="ns-field-label">正文字体</span>
+          <div className="ns-length-chips" role="radiogroup" aria-label="正文字体">
+            {FONT_ORDER.map((preset) => {
+              const spec = EDITOR_FONT_PRESETS[preset];
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  role="radio"
+                  aria-checked={editorFontPreset === preset}
+                  className={`ns-chip-btn ${editorFontPreset === preset ? "is-active" : ""}`}
+                  onClick={() => setEditorFontPreset(preset)}
+                  title={spec.desc}
+                >
+                  <span>{spec.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {editorFontPreset === "custom" && (
+            <input
+              type="text"
+              className="ns-input"
+              style={{ marginTop: 8 }}
+              value={customEditorFont}
+              onChange={(e) => setCustomEditorFont(e.target.value)}
+              placeholder="输入本机已安装字体名称，例如：方正书宋、LXGW WenKai"
+              aria-label="自定义正文字体名称"
+            />
+          )}
         </div>
       </div>
 

@@ -2,7 +2,10 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { foldable, foldEffect, foldedRanges } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { computeFloatingBarPosition } from "../src/renderer/editor/floating-bar-position";
+import {
+  computeCursorContextMenuPosition,
+  computeFloatingBarPosition
+} from "../src/renderer/editor/floating-bar-position";
 import { colorMarkExtension } from "../src/renderer/editor/extensions/color-mark";
 import { headingFoldExtension } from "../src/renderer/editor/extensions/heading-fold";
 import {
@@ -231,5 +234,30 @@ describe("writer-first CM6 extensions (no-source mode, StateField frontmatter, h
     expect(nearTop.placedBelow).toBe(true);
     expect(nearTop.left).toBe(12);
     expect(nearTop.top).toBe(54);
+
+    // Right-click pointer positioning avoids occluding single-line selection and clamps near cursor
+    const rightClickCompact = computeFloatingBarPosition({
+      selectionRect: { left: 200, right: 380, top: 300, bottom: 324 },
+      barWidth: 300,
+      barHeight: 110,
+      viewportWidth: 1200,
+      viewportHeight: 800,
+      pointerPoint: { x: 340, y: 312 }
+    });
+    expect(rightClickCompact.placedBelow).toBe(true);
+    expect(rightClickCompact.top).toBe(332);
+    expect(rightClickCompact.left).toBe(190);
+
+    // Cursor context menu clamps cleanly to viewport edges
+    expect(
+      computeCursorContextMenuPosition({
+        x: 1150,
+        y: 760,
+        menuWidth: 228,
+        menuHeight: 132,
+        viewportWidth: 1200,
+        viewportHeight: 800
+      })
+    ).toEqual({ left: 960, top: 656 });
   });
 });

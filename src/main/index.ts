@@ -11,7 +11,8 @@ import {
   MANUSCRIPT_DIR_NAME
 } from "../shared/brand";
 import { stripDocExtension } from "../shared/doc-templates";
-import type { AppInfo, IpcResult, WorkspaceRenamedPair } from "../shared/types";
+import type { AppInfo, IpcResult, ThemeMode, WorkspaceRenamedPair } from "../shared/types";
+import { getMainWindowChromeOptions } from "../shared/window-chrome-config";
 import { AssistantService } from "./agent/assistant-service";
 import { CliRegistry } from "./agent/cli-drivers/cli-registry";
 import { HarnessRegistry } from "./agent/harness-registry";
@@ -40,6 +41,11 @@ import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
 import { AppUpdaterService } from "./updater/app-updater";
 import { WindowCloseCoordinator } from "./window/close-coordinator";
+import {
+  applyWindowMenuPolicy,
+  configureApplicationMenu,
+  updateMainWindowTitleBarOverlay
+} from "./window/window-chrome";
 import { AppSettingsStore } from "./workspace/app-settings-store";
 import { DraftRecoveryStore } from "./workspace/draft-recovery-store";
 import { WorkspaceSessionStore } from "./workspace/workspace-session-store";
@@ -316,9 +322,47 @@ function registerAppIpc(): void {
       return { ok: true, data: closeCoordinator.getDirtyPopoutPaths(canonicalizePath(root)) };
     }
   );
+
+  ipcMain.handle("window:minimize", (event): IpcResult<{ ok: boolean }> => {
+    assertTrustedIpcSender(event);
+    const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    if (win && !win.isDestroyed()) {
+      win.minimize();
+    }
+    return { ok: true, data: { ok: true } };
+  });
+
+  ipcMain.handle("window:toggleMaximize", (event): IpcResult<{ maximized: boolean }> => {
+    assertTrustedIpcSender(event);
+    const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    if (!win || win.isDestroyed()) {
+      return { ok: true, data: { maximized: false } };
+    }
+    if (win.isMaximized()) {
+      win.unmaximize();
+    } else {
+      win.maximize();
+    }
+    return { ok: true, data: { maximized: win.isMaximized() } };
+  });
+
+  ipcMain.handle("window:close", (event): IpcResult<{ ok: boolean }> => {
+    assertTrustedIpcSender(event);
+    const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    if (win && !win.isDestroyed()) {
+      win.close();
+    }
+    return { ok: true, data: { ok: true } };
+  });
+
+  ipcMain.handle("window:isMaximized", (event): IpcResult<{ maximized: boolean }> => {
+    assertTrustedIpcSender(event);
+    const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    return { ok: true, data: { maximized: Boolean(win && !win.isDestroyed() && win.isMaximized()) } };
+  });
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(initialTheme: ThemeMode): BrowserWindow {
   const win = new BrowserWindow({
     width: 1400,
     height: 880,
@@ -326,11 +370,23 @@ function createMainWindow(): BrowserWindow {
     minHeight: 640,
     title: APP_NAME,
     show: false,
+    ...getMainWindowChromeOptions(initialTheme),
     webPreferences: createSharedWebPreferences()
   });
 
+  applyWindowMenuPolicy(win);
   attachExternalLinkHandler(win);
   attachCloseHandshake(win);
+  win.on("maximize", () => {
+    if (!win.isDestroyed()) {
+      win.webContents.send("window:maximizedChanged", true);
+    }
+  });
+  win.on("unmaximize", () => {
+    if (!win.isDestroyed()) {
+      win.webContents.send("window:maximizedChanged", false);
+    }
+  });
   win.once("ready-to-show", () => {
     win.show();
   });
@@ -362,10 +418,12 @@ function openPopoutWindow(workspaceRoot: string, relPath: string, title?: string
     minWidth: 480,
     minHeight: 400,
     title: title ? `${title} - ${APP_NAME}` : APP_NAME,
+    autoHideMenuBar: true,
     show: false,
     webPreferences: createSharedWebPreferences()
   });
 
+  applyWindowMenuPolicy(win);
   const wcId = win.webContents.id;
   popoutWindows.set(key, win);
   popoutFileBindings.set(wcId, { workspaceRoot: canonicalRoot, relPath });
@@ -408,10 +466,12 @@ function openBoardPopoutWindow(payload?: {
     minWidth: 680,
     minHeight: 480,
     title: payload?.title ? `${payload.title} · 故事看板 - ${APP_NAME}` : `故事看板 - ${APP_NAME}`,
+    autoHideMenuBar: true,
     show: false,
     webPreferences: createSharedWebPreferences()
   });
 
+  applyWindowMenuPolicy(win);
   const wcId = win.webContents.id;
   popoutWindows.set(key, win);
   if (payload?.workspaceRoot && canonicalBookRoot) {
@@ -450,6 +510,7 @@ if (process.platform === "win32") {
 }
 
 app.whenReady().then(() => {
+  configureApplicationMenu();
   registerAppIpc();
   const userDataDir = app.getPath("userData");
   const settingsStore = new AppSettingsStore({
@@ -544,6 +605,7 @@ app.whenReady().then(() => {
     openPopoutWindow,
     getPopoutFileBinding: (senderId) => popoutFileBindings.get(senderId) ?? null,
     getBoundPopoutRoot,
+    onThemeChanged: (nextTheme) => updateMainWindowTitleBarOverlay(mainWindow, nextTheme),
     onEntryRenamed: ({ workspaceRoot, oldRelPath, newRelPath }) => {
       try {
         const mode = detectWorkspaceMode(workspaceRoot);
@@ -787,7 +849,8 @@ app.whenReady().then(() => {
     cliRegistry,
     skillsManager,
     getMainWindow: () => mainWindow,
-    onConfigChanged: () => assistantService?.notifyConfigChanged()
+    onConfigChanged: () => assistantService?.notifyConfigChanged(),
+    onThemeChanged: (nextTheme) => updateMainWindowTitleBarOverlay(mainWindow, nextTheme)
   });
 
   registerAssistantIpcHandlers(assistantService);
@@ -835,11 +898,11 @@ app.whenReady().then(() => {
   registerUpdaterIpcHandlers(updaterService);
   updaterService.scheduleStartupCheck(initialSettings.autoCheckUpdates !== false);
 
-  mainWindow = createMainWindow();
+  mainWindow = createMainWindow(initialSettings.theme);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow();
+      mainWindow = createMainWindow(settingsStore.load().theme);
     }
   });
 });

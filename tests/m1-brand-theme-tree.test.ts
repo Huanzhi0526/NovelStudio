@@ -9,6 +9,15 @@ import {
   resolveInlineRenameSubmitName
 } from "../src/renderer/layout/tree-utils";
 import {
+  EDITOR_WIDTH_PRESETS,
+  resolveEditorFontFamily
+} from "../src/renderer/stores/editor-comfort-presets";
+import {
+  getMainWindowChromeOptions,
+  getTitleBarOverlayColors,
+  TOPBAR_HEIGHT_PX
+} from "../src/shared/window-chrome-config";
+import {
   APP_DATA_DIR_NAME,
   APP_EN_NAME,
   APP_ID,
@@ -194,5 +203,39 @@ describe("v0.3.0 M1 brand, 6 themes, autosave default & bookshelf tree utils", (
         extension: ""
       })
     ).toBe("新卷名");
+  });
+
+  it("maps all 6 themes to unified single-layer titlebar chrome and resolves font/width presets", () => {
+    expect(TOPBAR_HEIGHT_PX).toBe(40);
+    for (const mode of THEME_MODES) {
+      const overlay = getTitleBarOverlayColors(mode);
+      expect(overlay.color).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(overlay.symbolColor).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+
+    const winOpts = getMainWindowChromeOptions("dark", "win32");
+    expect(winOpts.titleBarStyle).toBe("hidden");
+    expect(winOpts.titleBarOverlay).toEqual({
+      color: "#1b1f2e",
+      symbolColor: "#b3bdd6",
+      height: 40
+    });
+
+    const macOpts = getMainWindowChromeOptions("cornflower", "darwin");
+    expect(macOpts.titleBarStyle).toBe("hiddenInset");
+
+    const linuxOpts = getMainWindowChromeOptions("cornflower", "linux");
+    expect(linuxOpts.frame).toBe(false);
+    expect(linuxOpts.resizable).toBe(true);
+
+    expect(resolveEditorFontFamily("noto-serif", "")).toContain("Noto Serif SC");
+    expect(resolveEditorFontFamily("lxgw-wenkai", "")).toContain("LXGW WenKai Lite");
+    expect(resolveEditorFontFamily("sans", "")).toContain("Inter");
+    expect(resolveEditorFontFamily("custom", "方正书宋;{}<>")).toContain('"方正书宋"');
+    expect(resolveEditorFontFamily("custom", "   ")).toContain("Noto Serif SC");
+
+    expect(EDITOR_WIDTH_PRESETS.standard.width).toBe("min(78%, 740px)");
+    expect(EDITOR_WIDTH_PRESETS.wide.width).toBe("min(84%, 920px)");
+    expect(EDITOR_WIDTH_PRESETS.full.width).toBe("100%");
   });
 });

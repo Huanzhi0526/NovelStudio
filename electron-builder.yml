@@ -23,6 +23,8 @@ files:
   - "!node_modules/@smithy/**/*"
   - "!node_modules/@google/**/*"
   - "!node_modules/@mistralai/**/*"
+  - "!node_modules/@fontsource/**/*"
+  - "!node_modules/lxgw-wenkai-lite-webfont/**/*"
 
 linux:
   target:
