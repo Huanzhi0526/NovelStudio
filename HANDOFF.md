@@ -3,7 +3,7 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **`v0.5.0` Milestone 1–5 研发、双模型独立交叉审阅与主控全量收口加固已完成（2026-12-03）**，即将进入 Stage 4 跨平台打包与正式发版（由 GPT Sol 负责执行版本升级、Linux 预打包校验、`main` + `v0.5.0` 标签推送、三端 CI 与四目标 GitHub Release 验收）。
+- **`v0.5.0` 已于 2026-12-03 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.5.0) · [发布记录](docs/releases/v0.5.0.md)
 - 本地全量工程门禁均已通过：`check-licenses`（693 包 0 违规）、`typecheck`（0 errors）、`vitest`（40 套件 191 用例全绿）、`electron-vite build` 全通过、全渲染端零原生 `<select>`、零样式硬编码色值（`tokens.css` 以外）。
 - **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
 - 需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
@@ -29,6 +29,12 @@
   - `CardStore` 新增 `upsertCardForBook` 杜绝跨书劫持与静默丢错；悬浮便签层 z-index 降至顶栏与浮层侧栏下方并加入视口缩放实时防裁切与卸载刷盘；卡片删除带画布引用数确认并联动清理各页 placements/edges。
   - 画框拖拽改为原子增量 `patchBoard` 并支持嵌套画框联动；`board-store.ts` 引入单调修订号防过期失败回滚；`StorylineCanvas` 保留选区态并规整导出卡片缩略折线；补齐全部剩余原生 `<select>` / 复选框替换为公共扁平控件，修复网格线段落间距、纵向菜单视口上限与浮窗内 `Esc` 隔离。
 - **回归测试补齐**：新增 [`tests/v05-review-regressions.test.ts`](tests/v05-review-regressions.test.ts)（6 项专项回归用例），同步完善 `tests/board-store.test.ts` 与卡片迁移断言；全部 40 套件 191 用例通过。
+
+### v0.5.0 Stage 4 跨平台发版验收
+
+- 首轮 macOS CI 与两个 macOS 打包目标因临时目录别名导致书架路径断言失败。断言改用 `realpathSync` 后重新运行全套门禁，标签更新至修复提交。
+- 注解标签 `v0.5.0` 指向 `dd55d0f`。本地许可证扫描、类型检查、191 项测试和生产构建通过。Linux x64 AppImage 与 deb 打包通过，`latest-linux.yml` 校验通过。
+- 三端 CI 和四目标 Release 均通过，正式发布的 10 项资产均非空，字节大小和 SHA-256 已写入发布记录。 [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46934775233) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46934777834) · [发布记录](docs/releases/v0.5.0.md)
 
 ## v0.4.0 里程碑交付记录（2026-12-02）
 
@@ -254,11 +260,11 @@
 - [x] Milestone 1–4：一体化顶栏与写作体验、CLI 模型探测与自动交接、递归故事线白板、只读外部知识库。
 - [x] Milestone 5：三端 CI、四目标打包、更新清单校验与 10 项发布资产验收。 [版本方案](docs/plans/v0.4.0.md) · [发布记录](docs/releases/v0.4.0.md)
 
-### v0.5.0（Stage 1–3 已完成，待 Stage 4 跨平台发版验收，详见 [`docs/feedback/v0.4.0.md`](docs/feedback/v0.4.0.md) · [`docs/plans/v0.5.0.md`](docs/plans/v0.5.0.md) · [`ADR 0005`](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)）
+### v0.5.0（Stage 1–4 已完成，详见 [`docs/feedback/v0.4.0.md`](docs/feedback/v0.4.0.md) · [`docs/plans/v0.5.0.md`](docs/plans/v0.5.0.md) · [`ADR 0005`](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)）
 
 - [x] Milestone 1：内嵌 SIL OFL 1.1 思源黑体与 Phosphor 图标底座、去「默认风」公共控件库（`FlatSelect`/`SwitchToggle`/`PathToken`/`DropZoneBox`）、参考书架瘦身与右上角按钮激活态修复
 - [x] Milestone 2：启动「书架主页（Bookshelf Home）」、随书封面支持与顶栏 `[书架] | [当前作品 ×]` 单活动作品标签导航
 - [x] Milestone 3：独立一等分类「卡片盒（`.novel-studio/cards.json`）」体系、段落/整文独立快照建卡与溯源跳转、置顶悬浮便签窗及 AI `card_*` MCP 工具
 - [x] Milestone 4：故事线白板 v3（便签纸卡片样式、左键框选/拖动切换与 `Ctrl+滚轮` 缩放、自由缩放背景画框、框选折线段/整图导出为新卡片、`v2 → v3` 零丢数迁移）
 - [x] Milestone 5：编辑顶栏即时「字体 / 背景横线」浮层、最右侧多功能垂直窄轨（助手/卡片盒/快捷双栏/知识库/伏笔 + 弹窗「收到侧栏」）、纵向右键菜单、API 思考强度开放与 `≥ 1` 轮切模型即时交接气泡 + 双维度交叉审阅收口
-- [ ] Milestone 6：全平台构建验证、更新清单校验与 `v0.5.0` 正式发版验收
+- [x] Milestone 6：全平台构建验证、更新清单校验与 `v0.5.0` 正式发版验收
