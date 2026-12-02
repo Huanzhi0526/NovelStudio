@@ -10,14 +10,16 @@ describe("useBoardStore cross-book isolation (H6)", () => {
 
   it("clears previous board immediately on book switch, discards stale responses, and blocks mismatched writes", async () => {
     const boardA = createEmptyBoard("2026-12-01T00:00:00.000Z");
-    boardA.storylineBoard.cards.push({
+    boardA.pages[0].nodes.push({
       id: "card-a",
+      kind: "card",
       title: "甲书事件",
       position: { x: 0, y: 0 }
     });
     const boardB = createEmptyBoard("2026-12-01T00:00:00.000Z");
-    boardB.storylineBoard.cards.push({
+    boardB.pages[0].nodes.push({
       id: "card-b",
+      kind: "card",
       title: "乙书事件",
       position: { x: 10, y: 10 }
     });
@@ -41,7 +43,8 @@ describe("useBoardStore cross-book isolation (H6)", () => {
             return Promise.resolve({ ok: true, data: boardB });
           },
           patch: () => Promise.resolve({ ok: true, data: boardB }),
-          getAutoOutline: () => Promise.resolve({ ok: true, data: [] })
+          getOutlinePresetData: () =>
+            Promise.resolve({ ok: true, data: { sourceDir: "大纲", tree: [], summariesByRelPath: {} } })
         }
       }
     };
@@ -56,14 +59,14 @@ describe("useBoardStore cross-book isolation (H6)", () => {
     // Switch to Book B before A resolves
     await useBoardStore.getState().loadBoard("B", "/vault/B");
     expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
-    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("乙书事件");
+    expect(useBoardStore.getState().board?.pages[0]?.nodes[0]?.title).toBe("乙书事件");
 
     // Now Book A's stale response arrives -> must be discarded!
     resolveReadA({ ok: true, data: boardA });
     await loadAPromise;
     expect(useBoardStore.getState().bookRoot).toBe("/vault/B");
     expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
-    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("乙书事件");
+    expect(useBoardStore.getState().board?.pages[0]?.nodes[0]?.title).toBe("乙书事件");
 
     // If bookRoot mismatches loadedBookRoot (mid-load), writeBoard/patchBoard must refuse to write
     useBoardStore.setState({ bookRoot: "/vault/C" });
@@ -74,14 +77,16 @@ describe("useBoardStore cross-book isolation (H6)", () => {
 
   it("does not clear board or loadedBookRoot when reloading the same already-loaded bookRoot (F8)", async () => {
     const boardB1 = createEmptyBoard("2026-12-01T00:00:00.000Z");
-    boardB1.storylineBoard.cards.push({
+    boardB1.pages[0].nodes.push({
       id: "card-1",
+      kind: "card",
       title: "初版事件",
       position: { x: 0, y: 0 }
     });
     const boardB2 = createEmptyBoard("2026-12-01T00:00:05.000Z");
-    boardB2.storylineBoard.cards.push({
+    boardB2.pages[0].nodes.push({
       id: "card-1",
+      kind: "card",
       title: "更新后事件",
       position: { x: 20, y: 20 }
     });
@@ -102,24 +107,25 @@ describe("useBoardStore cross-book isolation (H6)", () => {
           },
           write: () => Promise.resolve({ ok: true, data: boardB2 }),
           patch: () => Promise.resolve({ ok: true, data: boardB2 }),
-          getAutoOutline: () => Promise.resolve({ ok: true, data: [] })
+          getOutlinePresetData: () =>
+            Promise.resolve({ ok: true, data: { sourceDir: "大纲", tree: [], summariesByRelPath: {} } })
         }
       }
     };
 
     await useBoardStore.getState().loadBoard("B", "/vault/B");
     expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
-    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("初版事件");
+    expect(useBoardStore.getState().board?.pages[0]?.nodes[0]?.title).toBe("初版事件");
 
     // Trigger reload for the exact same bookRoot (e.g. after file save / snapshot refresh)
     const reloadPromise = useBoardStore.getState().loadBoard("B", "/vault/B");
-    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("初版事件");
+    expect(useBoardStore.getState().board?.pages[0]?.nodes[0]?.title).toBe("初版事件");
     expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
     expect(useBoardStore.getState().loading).toBe(false);
 
     resolveSecond({ ok: true, data: boardB2 });
     await reloadPromise;
-    expect(useBoardStore.getState().board?.storylineBoard.cards[0]?.title).toBe("更新后事件");
+    expect(useBoardStore.getState().board?.pages[0]?.nodes[0]?.title).toBe("更新后事件");
     expect(useBoardStore.getState().loadedBookRoot).toBe("/vault/B");
   });
 });

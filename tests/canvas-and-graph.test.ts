@@ -313,7 +313,7 @@ describe("Milestone 4: JSON Canvas 1.0, Entity Graph, Auto Outline, and Board MC
       expect(writeRes.ok).toBe(true);
       expect(Array.isArray(writeRes.warnings)).toBe(true);
       expect((writeRes.warnings as string[]).some((w) => w.includes("正文/不存在.md"))).toBe(true);
-      expect(adapter.readBoard().storylineBoard.cards).toHaveLength(2);
+      expect(adapter.readBoard().pages[0].nodes).toHaveLength(2);
 
       const patchRes = await callTool("board_patch", {
         summary: "新增情绪节点",
@@ -326,12 +326,12 @@ describe("Milestone 4: JSON Canvas 1.0, Entity Graph, Auto Outline, and Board MC
         ]
       });
       expect(patchRes.ok).toBe(true);
-      expect(adapter.readBoard().curveChart.series[0].points).toHaveLength(2);
+      expect(adapter.readBoard().pages[1].nodes).toHaveLength(2);
 
       const firstChangeId = String(writeRes.changeId);
       const undoRes = store.undoCheckpoint(firstChangeId, true, adapter);
       expect(undoRes.relPath).toBe(".novel-studio/board.json");
-      expect(adapter.readBoard().storylineBoard.cards).toHaveLength(0);
+      expect(adapter.readBoard().pages[0].nodes).toHaveLength(0);
       expect(() => readFileSync(join(bookDir, ".novel-studio", "board.json"), "utf8")).toThrow();
     } finally {
       await server.close();

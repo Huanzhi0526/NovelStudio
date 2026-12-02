@@ -120,7 +120,8 @@ export const BOOK_MCP_TOOLS: readonly McpToolSpec[] = [
   },
   {
     name: "board_patch",
-    description: "按增量操作列表修改底部图形化看板（卡片、连线、折线节点、树状卷纲节点）。",
+    description:
+      "按增量操作列表修改底部图形化故事看板 v2（支持画布页 upsertPage/deletePage/setActivePage、节点与嵌套分组 upsertNode/deleteNode、连线 upsertEdge/deleteEdge、暂存便签 upsertScratchCard/deleteScratchCard 与整页替换 replacePageContent）。",
     readOnlyHint: false,
     inputSchema: {
       type: "object",

@@ -3,28 +3,16 @@ import {
   BarChart3,
   ChevronDown,
   ExternalLink,
-  GitBranch,
   Maximize2,
   Minimize2,
-  Network,
-  Pin,
-  TrendingUp
+  Pin
 } from "lucide-react";
 import { formatShortcut } from "../../shared/shortcut-label";
 import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
+import { BoardPageTabs } from "../board/BoardPageTabs";
 import { useBoardStore } from "../stores/board-store";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
-import {
-  getActiveFileNetWords,
-  useWorkspaceStore,
-  type BottomBoardTab
-} from "../stores/workspace-store";
-
-const BOARD_TABS: ReadonlyArray<{ id: BottomBoardTab; label: string; icon: typeof Network }> = [
-  { id: "storyline", label: "故事线卡片墙", icon: Network },
-  { id: "curve", label: "节奏折线图", icon: TrendingUp },
-  { id: "outline", label: "树状卷纲", icon: GitBranch }
-];
+import { getActiveFileNetWords, useWorkspaceStore } from "../stores/workspace-store";
 
 export function BottomBoardDrawer() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
@@ -35,15 +23,14 @@ export function BottomBoardDrawer() {
   const bottomDrawerOpen = useWorkspaceStore((s) => s.bottomDrawerOpen);
   const bottomDrawerHeight = useWorkspaceStore((s) => s.bottomDrawerHeight);
   const bottomDrawerMaximized = useWorkspaceStore((s) => s.bottomDrawerMaximized);
-  const bottomBoardTab = useWorkspaceStore((s) => s.bottomBoardTab);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
 
   const toggleBottomDrawer = useWorkspaceStore((s) => s.toggleBottomDrawer);
   const setBottomDrawerHeight = useWorkspaceStore((s) => s.setBottomDrawerHeight);
   const toggleBottomDrawerMaximized = useWorkspaceStore((s) => s.toggleBottomDrawerMaximized);
-  const setBottomBoardTab = useWorkspaceStore((s) => s.setBottomBoardTab);
 
+  const board = useBoardStore((s) => s.board);
   const saveStatus = useBoardStore((s) => s.saveStatus);
 
   const dragStartRef = useRef<{ y: number; height: number } | null>(null);
@@ -91,7 +78,7 @@ export function BottomBoardDrawer() {
     const res = await api.window.openBoardPopout({
       bookId: activeBook?.id,
       bookRoot: activeBook?.bookRoot,
-      tab: bottomBoardTab,
+      tab: board?.activePageId,
       title: activeBook?.title
     });
     if (!res.ok) {
@@ -116,25 +103,7 @@ export function BottomBoardDrawer() {
           )}
 
           <div className="ns-drawer-header">
-            <div className="ns-drawer-tabs" role="tablist">
-              {BOARD_TABS.map((tab) => {
-                const Icon = tab.icon;
-                const active = bottomBoardTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`ns-drawer-tab ${active ? "is-active" : ""}`}
-                    onClick={() => setBottomBoardTab(tab.id)}
-                  >
-                    <Icon size={13} />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <BoardPageTabs />
 
             <div className="ns-drawer-actions">
               {saveStatus !== "idle" && (
@@ -176,7 +145,6 @@ export function BottomBoardDrawer() {
 
           <div className="ns-drawer-body ns-drawer-body-flush">
             <BoardDrawerPanel
-              activeTab={bottomBoardTab}
               snapshot={snapshot}
               activeBook={activeBook}
               activeRelPath={activeRelPath}

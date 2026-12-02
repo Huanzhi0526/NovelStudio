@@ -203,9 +203,10 @@ describe("MCP HTTP Server, Sandbox Enforcement, and Rolling Checkpoints", () => 
     // 3. Verify board_patch checkpoint rollback
     const b1 = adapter.patchBoard([
       {
-        op: "upsertCard",
-        card: {
+        op: "upsertNode",
+        node: {
           id: "card-1",
+          kind: "card",
           title: "卷一开篇",
           linkedRelPath: "正文/第01章.md",
           position: { x: 10, y: 20 }
@@ -213,23 +214,24 @@ describe("MCP HTTP Server, Sandbox Enforcement, and Rolling Checkpoints", () => 
       }
     ]);
     const bc1 = store.recordCheckpoint(b1, "新增看板卡片");
-    expect(adapter.readBoard().storylineBoard.cards).toHaveLength(1);
+    expect(adapter.readBoard().pages[0].nodes).toHaveLength(1);
 
     const b2 = adapter.patchBoard([
       {
-        op: "upsertCard",
-        card: {
+        op: "upsertNode",
+        node: {
           id: "card-2",
+          kind: "card",
           title: "破庙遇袭",
           position: { x: 200, y: 20 }
         }
       }
     ]);
     const bc2 = store.recordCheckpoint(b2, "新增第二张卡片");
-    expect(adapter.readBoard().storylineBoard.cards).toHaveLength(2);
+    expect(adapter.readBoard().pages[0].nodes).toHaveLength(2);
 
     store.undoCheckpoint(bc1.fileChange.changeId, true, adapter);
-    expect(adapter.readBoard().storylineBoard.cards).toHaveLength(0);
+    expect(adapter.readBoard().pages[0].nodes).toHaveLength(0);
     expect(store.getCheckpoints().find((c) => c.changeId === bc2.fileChange.changeId)?.undone).toBe(true);
   });
 

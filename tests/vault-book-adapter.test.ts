@@ -200,7 +200,7 @@ describe("VaultBookAdapter", () => {
     const adapter = new VaultBookAdapter({ bookRoot: bookDir });
 
     // Initial defaults when files do not exist yet
-    expect(adapter.readBoard().version).toBe(1);
+    expect(adapter.readBoard().version).toBe(2);
     expect(adapter.readOrder().orderByDir).toEqual({});
     expect(adapter.readBookPrefs().dailyWordGoal).toBe(4000);
 
@@ -211,35 +211,33 @@ describe("VaultBookAdapter", () => {
     expect(snap1.existedBefore).toBe(false);
 
     const patchRes = adapter.patchBoard([
-      { op: "upsertLane", lane: { id: "main", name: "主线", color: "#8b5c2e" } },
       {
-        op: "upsertCard",
-        card: {
+        op: "upsertNode",
+        node: {
           id: "c1",
+          kind: "card",
           title: "卷一开篇",
-          laneId: "main",
+          color: "2",
           linkedRelPath: "大纲/总纲.md",
           position: { x: 100, y: 120 }
         }
       },
       {
-        op: "upsertSeries",
-        series: {
-          id: "s1",
-          name: "主线张力",
-          color: "#c43b3b",
-          visible: true,
-          points: [{ id: "p1", order: 1, label: "雨夜破庙", value: 7, linkedRelPath: "正文/第一卷/第01章.md" }]
+        op: "upsertScratchCard",
+        card: {
+          id: "sc1",
+          title: "雨夜破庙",
+          linkedRelPath: "正文/第一卷/第01章.md"
         }
       }
     ]);
     expect(patchRes.existedBefore).toBe(true);
-    expect(adapter.readBoard().storylineBoard.cards).toHaveLength(1);
-    expect(adapter.readBoard().curveChart.series[0].points[0].linkedRelPath).toBe("正文/第一卷/第01章.md");
+    expect(adapter.readBoard().pages[0].nodes).toHaveLength(1);
+    expect(adapter.readBoard().scratchpad[0].linkedRelPath).toBe("正文/第一卷/第01章.md");
 
     // Restore board snapshot back to initialBoard
     adapter.restoreSnapshot(patchRes);
-    expect(adapter.readBoard().storylineBoard.cards).toHaveLength(0);
+    expect(adapter.readBoard().pages[0].nodes).toHaveLength(0);
 
     // Restore snap1 (which had existedBefore: false) removes board.json
     adapter.restoreSnapshot(snap1);
@@ -249,9 +247,10 @@ describe("VaultBookAdapter", () => {
     expect(() =>
       adapter.patchBoard([
         {
-          op: "upsertCard",
-          card: {
+          op: "upsertNode",
+          node: {
             id: "bad",
+            kind: "card",
             title: "越界卡片",
             linkedRelPath: "../outside/secret.md",
             position: { x: 0, y: 0 }
@@ -263,20 +262,18 @@ describe("VaultBookAdapter", () => {
     expect(() =>
       adapter.writeBoard({
         ...createEmptyBoard(),
-        curveChart: { yMin: 10, yMax: 5, series: [] }
+        pages: []
       })
     ).toThrow();
 
     expect(() =>
       adapter.patchBoard([
         {
-          op: "upsertOutlineNode",
-          node: {
+          op: "upsertScratchCard",
+          card: {
             id: "n1",
-            parentId: null,
             title: "非法隐藏路径",
-            linkedRelPath: ".git/HEAD.md",
-            order: 0
+            linkedRelPath: ".git/HEAD.md"
           }
         }
       ])

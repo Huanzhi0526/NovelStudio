@@ -62,7 +62,6 @@ export interface CreateDocModalState {
 }
 
 export type SidebarTab = "files" | "search" | "kb" | "foreshadow";
-export type BottomBoardTab = "storyline" | "curve" | "outline";
 
 export interface KbReaderTarget {
   docId: string;
@@ -119,7 +118,6 @@ export interface WorkspaceState {
   bottomDrawerOpen: boolean;
   bottomDrawerHeight: number;
   bottomDrawerMaximized: boolean;
-  bottomBoardTab: BottomBoardTab;
   focusMode: boolean;
   commandPaletteOpen: boolean;
   exportModalOpen: boolean;
@@ -186,7 +184,6 @@ export interface WorkspaceState {
   setBottomDrawerOpen(open: boolean): void;
   setBottomDrawerHeight(height: number): void;
   toggleBottomDrawerMaximized(): void;
-  setBottomBoardTab(tab: BottomBoardTab): void;
   toggleFocusMode(): void;
   setCommandPaletteOpen(open: boolean): void;
   setExportModalOpen(open: boolean): void;

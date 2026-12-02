@@ -1,5 +1,6 @@
 import type {
   BookContextInfo,
+  BookVisualBoard,
   FileTreeNode,
   WorkspaceMode,
   WorkspaceSnapshot
@@ -14,16 +15,31 @@ export interface BookMdChoice {
   label: string;
 }
 
-export const BOARD_PALETTE_COLORS: ReadonlyArray<{ name: string; color: string }> = [
-  { name: "琥珀棕", color: "#8b5c2e" },
-  { name: "深海蓝", color: "#2563eb" },
-  { name: "松石绿", color: "#1f7a4c" },
-  { name: "绯红", color: "#c43b3b" },
-  { name: "暮紫", color: "#7c3aed" },
-  { name: "鎏金", color: "#d97706" }
+const BOARD_COLOR_VARS: Record<string, string> = {
+  "1": "var(--canvas-color-1)",
+  "2": "var(--canvas-color-2)",
+  "3": "var(--canvas-color-3)",
+  "4": "var(--canvas-color-4)",
+  "5": "var(--canvas-color-5)",
+  "6": "var(--canvas-color-6)"
+};
+
+export const BOARD_PALETTE_COLORS: ReadonlyArray<{ id: string; name: string; cssVar: string }> = [
+  { id: "1", name: "绯红", cssVar: "var(--canvas-color-1)" },
+  { id: "2", name: "琥珀", cssVar: "var(--canvas-color-2)" },
+  { id: "3", name: "鎏金", cssVar: "var(--canvas-color-3)" },
+  { id: "4", name: "松石绿", cssVar: "var(--canvas-color-4)" },
+  { id: "5", name: "矢车菊蓝", cssVar: "var(--canvas-color-5)" },
+  { id: "6", name: "暮紫", cssVar: "var(--canvas-color-6)" }
 ];
 
+export function resolveBoardColor(color?: string): string | undefined {
+  if (!color) return undefined;
+  return BOARD_COLOR_VARS[color] ?? color;
+}
+
 export const FILE_DND_MIME = "application/x-novel-studio-file";
+export const SCRATCH_DND_MIME = "application/x-novel-studio-scratch";
 
 export interface DraggedBookFilePayload {
   relPath: string;
@@ -31,11 +47,29 @@ export interface DraggedBookFilePayload {
   name: string;
 }
 
+export interface DraggedScratchCardPayload {
+  scratchId: string;
+}
+
 export function createBoardItemId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
   }
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function collectBoardLinkedRelPaths(board: BookVisualBoard | null): string[] {
+  if (!board) return [];
+  const set = new Set<string>();
+  for (const page of board.pages) {
+    for (const node of page.nodes) {
+      if (node.linkedRelPath) set.add(node.linkedRelPath);
+    }
+  }
+  for (const card of board.scratchpad) {
+    if (card.linkedRelPath) set.add(card.linkedRelPath);
+  }
+  return Array.from(set);
 }
 
 export function collectBookMdChoices(

@@ -2,25 +2,21 @@ import { useMemo } from "react";
 import { PopoutBoardWindow } from "./layout/PopoutBoardWindow";
 import { PopoutWindow } from "./layout/PopoutWindow";
 import { WorkbenchShell } from "./layout/WorkbenchShell";
-import type { BottomBoardTab } from "./stores/workspace-store";
 
 type PopoutRoute =
   | { kind: "main" }
   | { kind: "file"; relPath: string }
-  | { kind: "board"; bookId?: string; bookRoot?: string; tab?: BottomBoardTab };
+  | { kind: "board"; bookId?: string; bookRoot?: string; pageId?: string };
 
 function parsePopoutRoute(hash: string): PopoutRoute {
   if (hash.startsWith("#popout-board")) {
     const queryIdx = hash.indexOf("?");
     const params = queryIdx >= 0 ? new URLSearchParams(hash.slice(queryIdx + 1)) : null;
-    const rawTab = params?.get("tab");
-    const tab: BottomBoardTab | undefined =
-      rawTab === "storyline" || rawTab === "curve" || rawTab === "outline" ? rawTab : undefined;
     return {
       kind: "board",
       bookId: params?.get("bookId")?.trim() || undefined,
       bookRoot: params?.get("bookRoot")?.trim() || undefined,
-      tab
+      pageId: params?.get("tab")?.trim() || params?.get("pageId")?.trim() || undefined
     };
   }
 
@@ -46,7 +42,7 @@ export function App() {
       <PopoutBoardWindow
         initialBookId={route.bookId}
         initialBookRoot={route.bookRoot}
-        initialTab={route.tab}
+        initialPageId={route.pageId}
       />
     );
   }

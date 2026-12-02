@@ -1,13 +1,11 @@
 import { AlertCircle } from "lucide-react";
 import type { BookContextInfo, WorkspaceSnapshot } from "../../shared/types";
 import { useBoardStore } from "../stores/board-store";
-import type { BottomBoardTab } from "../stores/workspace-store";
-import { CurveChartTab } from "./CurveChartTab";
-import { OutlineTreeTab } from "./OutlineTreeTab";
-import { StorylineFlowTab } from "./StorylineFlowTab";
+import { ScratchpadTray } from "./ScratchpadTray";
+import { StorylineCanvas } from "./StorylineCanvas";
 
 export interface BoardDrawerPanelProps {
-  activeTab: BottomBoardTab;
+  activePageId?: string;
   snapshot: WorkspaceSnapshot | null;
   activeBook: BookContextInfo | null;
   activeRelPath: string | null;
@@ -16,7 +14,7 @@ export interface BoardDrawerPanelProps {
 }
 
 export function BoardDrawerPanel({
-  activeTab,
+  activePageId,
   snapshot,
   activeBook,
   activeRelPath,
@@ -25,9 +23,7 @@ export function BoardDrawerPanel({
 }: BoardDrawerPanelProps) {
   const board = useBoardStore((s) => s.board);
   const loadedBookRoot = useBoardStore((s) => s.loadedBookRoot);
-  const autoOutline = useBoardStore((s) => s.autoOutline);
   const loading = useBoardStore((s) => s.loading);
-  const outlineLoading = useBoardStore((s) => s.outlineLoading);
   const error = useBoardStore((s) => s.error);
 
   if (!snapshot || !activeBook) {
@@ -56,6 +52,15 @@ export function BoardDrawerPanel({
     );
   }
 
+  const page =
+    (activePageId ? board.pages.find((p) => p.id === activePageId) : undefined) ??
+    board.pages.find((p) => p.id === board.activePageId) ??
+    board.pages[0];
+
+  if (!page) {
+    return <div className="ns-board-empty">当前作品暂无故事线画布页</div>;
+  }
+
   return (
     <div className="ns-board-panel-root">
       {error && (
@@ -65,38 +70,25 @@ export function BoardDrawerPanel({
         </div>
       )}
 
-      {activeTab === "storyline" && (
-        <StorylineFlowTab
+      <div className="ns-board-workspace-split">
+        <StorylineCanvas
           board={board}
+          page={page}
           snapshot={snapshot}
           activeBook={activeBook}
           activeRelPath={activeRelPath}
           isPopout={isPopout}
           isMaximized={isMaximized}
         />
-      )}
 
-      {activeTab === "curve" && (
-        <CurveChartTab
+        <ScratchpadTray
           board={board}
+          page={page}
           snapshot={snapshot}
           activeBook={activeBook}
-          activeRelPath={activeRelPath}
           isPopout={isPopout}
         />
-      )}
-
-      {activeTab === "outline" && (
-        <OutlineTreeTab
-          board={board}
-          autoOutline={autoOutline}
-          outlineLoading={outlineLoading}
-          snapshot={snapshot}
-          activeBook={activeBook}
-          activeRelPath={activeRelPath}
-          isPopout={isPopout}
-        />
-      )}
+      </div>
     </div>
   );
 }

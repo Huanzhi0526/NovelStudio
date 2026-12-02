@@ -52,6 +52,7 @@ import type {
   KbSyncProgressEvent,
   KbTreeResult,
   NormalizeChaptersResult,
+  OutlinePresetData,
   ProviderPresetId,
   ProviderProfileState,
   ProviderSavePayload,
@@ -183,6 +184,12 @@ export interface NovelBridgeApi {
       ops: BoardPatchOp[];
     }): Promise<IpcResult<BookVisualBoard>>;
     getAutoOutline(payload?: { bookId?: string; bookRoot?: string }): Promise<IpcResult<AutoOutlineItem[]>>;
+    getOutlinePresetData(payload?: {
+      bookId?: string;
+      bookRoot?: string;
+      sourceDir?: string;
+      relPaths?: string[];
+    }): Promise<IpcResult<OutlinePresetData>>;
   };
   foreshadow: {
     list(payload?: { bookId?: string; bookRoot?: string }): Promise<IpcResult<BookForeshadowStore>>;
@@ -527,7 +534,8 @@ const novelApi: NovelBridgeApi = {
     read: (payload) => ipcRenderer.invoke("board:read", payload),
     write: (payload) => ipcRenderer.invoke("board:write", payload),
     patch: (payload) => ipcRenderer.invoke("board:patch", payload),
-    getAutoOutline: (payload) => ipcRenderer.invoke("board:getAutoOutline", payload)
+    getAutoOutline: (payload) => ipcRenderer.invoke("board:getAutoOutline", payload),
+    getOutlinePresetData: (payload) => ipcRenderer.invoke("board:getOutlinePresetData", payload)
   },
   foreshadow: {
     list: (payload) => ipcRenderer.invoke("foreshadow:list", payload),

@@ -58,7 +58,7 @@ export function WorkbenchShell() {
   const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
   const initAssistantSubscription = useAssistantStore((s) => s.initSubscription);
   const loadBoard = useBoardStore((s) => s.loadBoard);
-  const loadAutoOutline = useBoardStore((s) => s.loadAutoOutline);
+  const loadOutlinePresetData = useBoardStore((s) => s.loadOutlinePresetData);
   const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
   const clearBoard = useBoardStore((s) => s.clearBoard);
   const loadForeshadows = useForeshadowStore((s) => s.loadForeshadows);
@@ -123,14 +123,12 @@ export function WorkbenchShell() {
     }
     void loadBookContextData(activeBookIdResolved, activeBookRoot);
     void loadBoard(activeBookIdResolved, activeBookRoot);
-    void loadAutoOutline(activeBookIdResolved, activeBookRoot);
     void loadForeshadows(activeBookIdResolved, activeBookRoot);
   }, [
     activeBookIdResolved,
     activeBookRoot,
     loadBookContextData,
     loadBoard,
-    loadAutoOutline,
     clearBoard,
     loadForeshadows,
     clearForeshadows
@@ -164,7 +162,7 @@ export function WorkbenchShell() {
       const curSnap = wsState.snapshot;
       const curBook = curSnap?.books.find((b) => b.id === wsState.activeBookId) ?? curSnap?.books[0];
       if (curBook) {
-        void loadAutoOutline(curBook.id, curBook.bookRoot);
+        void loadOutlinePresetData(curBook.id, curBook.bookRoot);
       }
     });
     const unsubTheme = api.onThemeChanged((nextTheme) => {
@@ -233,7 +231,7 @@ export function WorkbenchShell() {
     initUpdaterSubscription,
     handleWorkspaceChanged,
     applyThemeLocal,
-    loadAutoOutline,
+    loadOutlinePresetData,
     setUnsavedModal,
     setQuittingLocked
   ]);

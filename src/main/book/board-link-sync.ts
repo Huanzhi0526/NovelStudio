@@ -33,8 +33,8 @@ function matchAndRewrite(
 }
 
 /**
- * Remaps all `linkedRelPath` references inside a `BookVisualBoard` across storyline cards,
- * curve chart points, and custom outline tree nodes.
+ * Remaps all `linkedRelPath` references inside a `BookVisualBoard` (v2) across all canvas pages'
+ * nodes and the scratchpad tray.
  * Uses two-phase sentinel staging so simultaneous swap renames (e.g. A <-> B) never collide.
  */
 export function remapBoardLinkedPaths(
@@ -89,31 +89,22 @@ export function remapBoardLinkedPaths(
   let changed = false;
   const next: BookVisualBoard = structuredClone(board);
 
-  for (const card of next.storylineBoard.cards) {
-    if (!card.linkedRelPath) continue;
-    const updated = rewritePath(card.linkedRelPath);
-    if (updated && updated !== card.linkedRelPath) {
-      card.linkedRelPath = updated;
-      changed = true;
-    }
-  }
-
-  for (const series of next.curveChart.series) {
-    for (const pt of series.points) {
-      if (!pt.linkedRelPath) continue;
-      const updated = rewritePath(pt.linkedRelPath);
-      if (updated && updated !== pt.linkedRelPath) {
-        pt.linkedRelPath = updated;
+  for (const page of next.pages) {
+    for (const node of page.nodes) {
+      if (!node.linkedRelPath) continue;
+      const updated = rewritePath(node.linkedRelPath);
+      if (updated && updated !== node.linkedRelPath) {
+        node.linkedRelPath = updated;
         changed = true;
       }
     }
   }
 
-  for (const node of next.outlineTree.nodes) {
-    if (!node.linkedRelPath) continue;
-    const updated = rewritePath(node.linkedRelPath);
-    if (updated && updated !== node.linkedRelPath) {
-      node.linkedRelPath = updated;
+  for (const card of next.scratchpad) {
+    if (!card.linkedRelPath) continue;
+    const updated = rewritePath(card.linkedRelPath);
+    if (updated && updated !== card.linkedRelPath) {
+      card.linkedRelPath = updated;
       changed = true;
     }
   }

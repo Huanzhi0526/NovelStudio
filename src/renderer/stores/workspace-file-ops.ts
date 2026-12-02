@@ -306,7 +306,7 @@ export function createFileStoreActions(set: SetState, get: GetState) {
           const editorPrefs = useEditorPrefsStore.getState();
           void editorPrefs.refreshBookIndex(book.id, book.bookRoot);
           void editorPrefs.refreshWritingStats(book.id, book.bookRoot);
-          void useBoardStore.getState().loadAutoOutline(book.id, book.bookRoot);
+          void useBoardStore.getState().loadOutlinePresetData(book.id, book.bookRoot);
         }
         return true;
       };

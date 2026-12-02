@@ -1,25 +1,20 @@
 import { useEffect, useState } from "react";
-import { BookOpen, ExternalLink, GitBranch, Network, TrendingUp } from "lucide-react";
+import { BookOpen, ExternalLink } from "lucide-react";
 import type { ThemeMode } from "../../shared/types";
 import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
+import { BoardPageTabs } from "../board/BoardPageTabs";
 import { useBoardStore } from "../stores/board-store";
-import { useWorkspaceStore, type BottomBoardTab } from "../stores/workspace-store";
+import { useWorkspaceStore } from "../stores/workspace-store";
 
 export interface PopoutBoardWindowProps {
   initialBookId?: string;
   initialBookRoot?: string;
-  initialTab?: BottomBoardTab;
+  initialPageId?: string;
 }
-
-const BOARD_TABS: ReadonlyArray<{ id: BottomBoardTab; label: string; icon: typeof Network }> = [
-  { id: "storyline", label: "故事线卡片墙", icon: Network },
-  { id: "curve", label: "节奏折线图", icon: TrendingUp },
-  { id: "outline", label: "树状卷纲", icon: GitBranch }
-];
 
 export function PopoutBoardWindow({
   initialBookId,
-  initialTab = "storyline"
+  initialPageId
 }: PopoutBoardWindowProps) {
   const theme = useWorkspaceStore((s) => s.theme);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
@@ -30,11 +25,10 @@ export function PopoutBoardWindow({
   const refreshWorkspace = useWorkspaceStore((s) => s.refreshWorkspace);
 
   const loadBoard = useBoardStore((s) => s.loadBoard);
-  const loadAutoOutline = useBoardStore((s) => s.loadAutoOutline);
   const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
   const saveStatus = useBoardStore((s) => s.saveStatus);
 
-  const [tab, setTab] = useState<BottomBoardTab>(initialTab);
+  const [popoutPageId, setPopoutPageId] = useState<string | undefined>(initialPageId);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -81,8 +75,7 @@ export function PopoutBoardWindow({
   useEffect(() => {
     if (!activeBook) return;
     void loadBoard(activeBook.id, activeBook.bookRoot);
-    void loadAutoOutline(activeBook.id, activeBook.bookRoot);
-  }, [activeBook?.id, activeBook?.bookRoot, loadBoard, loadAutoOutline]);
+  }, [activeBook?.id, activeBook?.bookRoot, loadBoard]);
 
   return (
     <div className="ns-popout-shell">
@@ -106,25 +99,7 @@ export function PopoutBoardWindow({
           )}
         </div>
 
-        <div className="ns-drawer-tabs" role="tablist">
-          {BOARD_TABS.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`ns-drawer-tab ${active ? "is-active" : ""}`}
-                onClick={() => setTab(item.id)}
-              >
-                <Icon size={13} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <BoardPageTabs activePageId={popoutPageId} onSelectPage={setPopoutPageId} />
 
         <div className="ns-popout-actions">
           <span className="ns-status-muted" style={{ fontSize: 11 }}>
@@ -132,7 +107,7 @@ export function PopoutBoardWindow({
               ? "保存中…"
               : saveStatus === "saved"
                 ? "已保存 ✓"
-                : "点击节点可在主窗口打开文档"}
+                : "双击卡片在主窗口打开文档"}
           </span>
           <span className="ns-mode-pill">
             <ExternalLink size={10} style={{ marginRight: 4 }} />
@@ -143,7 +118,7 @@ export function PopoutBoardWindow({
 
       <main className="ns-popout-main ns-popout-board-main">
         <BoardDrawerPanel
-          activeTab={tab}
+          activePageId={popoutPageId}
           snapshot={snapshot}
           activeBook={activeBook}
           activeRelPath={null}

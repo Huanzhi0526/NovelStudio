@@ -93,16 +93,13 @@ export interface ToolExecutionContext {
 
 function collectBoardLinkedWarnings(adapter: VaultBookAdapter, board: BookVisualBoard): string[] {
   const relPaths = new Set<string>();
-  for (const card of board.storylineBoard.cards) {
-    if (card.linkedRelPath) relPaths.add(card.linkedRelPath);
-  }
-  for (const series of board.curveChart.series) {
-    for (const pt of series.points) {
-      if (pt.linkedRelPath) relPaths.add(pt.linkedRelPath);
+  for (const page of board.pages) {
+    for (const node of page.nodes) {
+      if (node.linkedRelPath) relPaths.add(node.linkedRelPath);
     }
   }
-  for (const node of board.outlineTree.nodes) {
-    if (node.linkedRelPath) relPaths.add(node.linkedRelPath);
+  for (const card of board.scratchpad) {
+    if (card.linkedRelPath) relPaths.add(card.linkedRelPath);
   }
 
   const warnings: string[] = [];

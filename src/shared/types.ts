@@ -36,90 +36,28 @@ export interface ResolvedMaterial {
   selected: boolean;
 }
 
-export interface StorylineLane {
-  id: string;
-  name: string;
-  color: string;
-}
-
-export interface StorylineCard {
-  id: string;
-  title: string;
-  summary?: string;
-  laneId?: string;
-  linkedRelPath?: string;
-  position: { x: number; y: number };
-  width?: number;
-}
-
-export interface StorylineEdge {
-  id: string;
-  source: string;
-  target: string;
-  label?: string;
-  dashed?: boolean;
-}
-
-export interface CurvePoint {
-  id: string;
-  order: number;
-  label: string;
-  value: number;
-  note?: string;
-  linkedRelPath?: string;
-}
-
-export interface CurveSeries {
-  id: string;
-  name: string;
-  color: string;
-  visible: boolean;
-  points: CurvePoint[];
-}
-
-export interface OutlineTreeNode {
-  id: string;
-  parentId: string | null;
-  title: string;
-  synopsis?: string;
-  linkedRelPath?: string;
-  order: number;
-}
-
-export interface BookVisualBoard {
-  version: 1;
-  updatedAt: string;
-  storylineBoard: {
-    lanes: StorylineLane[];
-    cards: StorylineCard[];
-    edges: StorylineEdge[];
-  };
-  curveChart: {
-    yMin: number;
-    yMax: number;
-    series: CurveSeries[];
-  };
-  outlineTree: {
-    mode: "auto_from_files" | "custom";
-    nodes: OutlineTreeNode[];
-  };
-}
-
-export type BoardPatchOp =
-  | { op: "upsertLane"; lane: StorylineLane }
-  | { op: "deleteLane"; id: string }
-  | { op: "upsertCard"; card: StorylineCard }
-  | { op: "deleteCard"; id: string }
-  | { op: "upsertEdge"; edge: StorylineEdge }
-  | { op: "deleteEdge"; id: string }
-  | { op: "setCurveRange"; yMin: number; yMax: number }
-  | { op: "upsertSeries"; series: CurveSeries }
-  | { op: "deleteSeries"; id: string }
-  | { op: "upsertPoint"; seriesId: string; point: CurvePoint }
-  | { op: "deletePoint"; seriesId: string; pointId: string }
-  | { op: "setOutlineMode"; mode: "auto_from_files" | "custom" }
-  | { op: "upsertOutlineNode"; node: OutlineTreeNode }
-  | { op: "deleteOutlineNode"; id: string };
+export type {
+  BoardPatchOp,
+  BookVisualBoard,
+  BookVisualBoardV1,
+  CurvePoint,
+  CurveSeries,
+  OutlinePresetData,
+  OutlinePresetDirItem,
+  OutlinePresetFileItem,
+  OutlinePresetTreeItem,
+  OutlineTreeNode,
+  StoryBoardEdge,
+  StoryBoardNode,
+  StoryCanvasPage,
+  StoryEdgeStyle,
+  StoryNodeKind,
+  StoryScratchCard,
+  StorylineCard,
+  StorylineEdge,
+  StorylineLane
+} from "./board-types";
+export { MAX_STORY_GROUP_DEPTH } from "./board-types";
 
 export interface BookOrderConfig {
   version: 1;

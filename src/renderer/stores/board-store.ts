@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
 import type {
-  AutoOutlineItem,
   BoardChangedEvent,
   BoardPatchOp,
   BookContextInfo,
   BookVisualBoard,
+  OutlinePresetData,
   WorkspaceMode
 } from "../../shared/types";
 
@@ -14,15 +14,21 @@ export interface BoardStoreState {
   bookRoot: string | null;
   loadedBookRoot: string | null;
   board: BookVisualBoard | null;
-  autoOutline: AutoOutlineItem[];
+  outlinePreset: OutlinePresetData | null;
+  summariesByRelPath: Record<string, string>;
   loading: boolean;
-  outlineLoading: boolean;
+  presetLoading: boolean;
   saving: boolean;
   saveStatus: "idle" | "saving" | "saved" | "error";
   error: string | null;
+  scratchpadOpen: boolean;
 
   loadBoard(bookId: string, bookRoot: string): Promise<void>;
-  loadAutoOutline(bookId: string, bookRoot: string): Promise<void>;
+  loadOutlinePresetData(
+    bookId: string,
+    bookRoot: string,
+    options?: { sourceDir?: string; relPaths?: string[] }
+  ): Promise<void>;
   writeBoard(nextBoard: BookVisualBoard): Promise<boolean>;
   patchBoard(
     ops: BoardPatchOp[],
@@ -30,11 +36,27 @@ export interface BoardStoreState {
   ): Promise<boolean>;
   applyRemoteBoardChanged(event: BoardChangedEvent): void;
   initBoardSubscription(): () => void;
+  toggleScratchpad(): void;
+  setScratchpadOpen(open: boolean): void;
   clearBoard(): void;
 }
 
 function normalizePathCompare(pathStr: string | null | undefined): string {
   return String(pathStr ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function collectBoardPaths(board: BookVisualBoard | null): string[] {
+  if (!board) return [];
+  const set = new Set<string>();
+  for (const page of board.pages) {
+    for (const node of page.nodes) {
+      if (node.linkedRelPath) set.add(node.linkedRelPath);
+    }
+  }
+  for (const card of board.scratchpad) {
+    if (card.linkedRelPath) set.add(card.linkedRelPath);
+  }
+  return Array.from(set);
 }
 
 export function toWorkspaceRelPath(
@@ -67,7 +89,7 @@ export function toBookRelPath(
 
 let savedTimer: ReturnType<typeof setTimeout> | null = null;
 let boardReqSeq = 0;
-let outlineReqSeq = 0;
+let presetReqSeq = 0;
 
 function markSavedTransient(set: (partial: Partial<BoardStoreState>) => void) {
   set({ saving: false, saveStatus: "saved", error: null });
@@ -89,12 +111,14 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   bookRoot: null,
   loadedBookRoot: null,
   board: null,
-  autoOutline: [],
+  outlinePreset: null,
+  summariesByRelPath: {},
   loading: false,
-  outlineLoading: false,
+  presetLoading: false,
   saving: false,
   saveStatus: "idle",
   error: null,
+  scratchpadOpen: true,
 
   loadBoard: async (bookId, bookRoot) => {
     const api = getApi();
@@ -111,7 +135,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         bookRoot,
         loadedBookRoot: null,
         board: null,
-        autoOutline: [],
+        outlinePreset: null,
+        summariesByRelPath: {},
         loading: true,
         saving: false,
         saveStatus: "idle",
@@ -134,25 +159,46 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return;
     }
     set({ board: res.data, loadedBookRoot: bookRoot, loading: false, error: null });
+    const activePage =
+      res.data.pages.find((p) => p.id === res.data.activePageId) ?? res.data.pages[0];
+    void get().loadOutlinePresetData(bookId, bookRoot, {
+      sourceDir: activePage?.presetSourceDir,
+      relPaths: collectBoardPaths(res.data)
+    });
   },
 
-  loadAutoOutline: async (bookId, bookRoot) => {
+  loadOutlinePresetData: async (bookId, bookRoot, options) => {
     const api = getApi();
-    if (!api) return;
-    const seq = ++outlineReqSeq;
-    set({ outlineLoading: true });
-    const res = await api.board.getAutoOutline({ bookId, bookRoot });
+    if (!api?.board?.getOutlinePresetData) return;
+    const seq = ++presetReqSeq;
+    set({ presetLoading: true });
+    const mergedRelPaths = Array.from(
+      new Set([...collectBoardPaths(get().board), ...(options?.relPaths ?? [])])
+    );
+    const res = await api.board.getOutlinePresetData({
+      bookId,
+      bookRoot,
+      sourceDir: options?.sourceDir,
+      relPaths: mergedRelPaths
+    });
     if (
-      seq !== outlineReqSeq ||
+      seq !== presetReqSeq ||
       normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)
     ) {
       return;
     }
     if (!res.ok) {
-      set({ outlineLoading: false, error: res.error });
+      set({ presetLoading: false });
       return;
     }
-    set({ autoOutline: res.data, outlineLoading: false });
+    set((state) => ({
+      outlinePreset: res.data,
+      summariesByRelPath: {
+        ...state.summariesByRelPath,
+        ...res.data.summariesByRelPath
+      },
+      presetLoading: false
+    }));
   },
 
   writeBoard: async (nextBoard) => {
@@ -170,7 +216,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
     const optimistic: BookVisualBoard = {
       ...nextBoard,
-      version: 1,
+      version: 2,
       updatedAt: new Date().toISOString()
     };
     set({ board: optimistic, saving: true, saveStatus: "saving", error: null });
@@ -210,7 +256,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (optimisticUpdater) {
       const next = optimisticUpdater(prevBoard);
       set({
-        board: { ...next, updatedAt: new Date().toISOString() },
+        board: { ...next, version: 2, updatedAt: new Date().toISOString() },
         saving: true,
         saveStatus: "saving",
         error: null
@@ -252,17 +298,21 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     });
   },
 
+  toggleScratchpad: () => set((s) => ({ scratchpadOpen: !s.scratchpadOpen })),
+  setScratchpadOpen: (scratchpadOpen) => set({ scratchpadOpen }),
+
   clearBoard: () => {
     boardReqSeq++;
-    outlineReqSeq++;
+    presetReqSeq++;
     set({
       bookId: null,
       bookRoot: null,
       loadedBookRoot: null,
       board: null,
-      autoOutline: [],
+      outlinePreset: null,
+      summariesByRelPath: {},
       loading: false,
-      outlineLoading: false,
+      presetLoading: false,
       saving: false,
       saveStatus: "idle",
       error: null

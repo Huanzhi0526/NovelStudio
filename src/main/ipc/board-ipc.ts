@@ -7,11 +7,12 @@ import type {
   BoardPatchOp,
   BookVisualBoard,
   EntityGraphData,
-  IpcResult
+  IpcResult,
+  OutlinePresetData
 } from "../../shared/types";
 import { assertSafePathInput, isSameOrInside, isStrictlyInside, SandboxError } from "../book/book-sandbox-fs";
 import { buildBookEntityGraph } from "../book/entity-graph";
-import { scanBookAutoOutline } from "../book/outline-scanner";
+import { scanBookAutoOutline, scanOutlinePresetData } from "../book/outline-scanner";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
 import { resolveExistingDir } from "../book/workspace-scope";
 import { resolveScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
@@ -187,6 +188,22 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
         assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
         return scanBookAutoOutline(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
+      })
+  );
+
+  ipcMain.handle(
+    "board:getOutlinePresetData",
+    (
+      event,
+      payload?: BookScopePayload & { sourceDir?: string; relPaths?: string[] }
+    ): Promise<IpcResult<OutlinePresetData>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event);
+        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        return scanOutlinePresetData(scoped.workspaceRoot, scoped.bookRoot, {
+          sourceDir: payload?.sourceDir,
+          relPaths: payload?.relPaths
+        });
       })
   );
 
