@@ -13,6 +13,7 @@ import type {
   KbSyncProgressEvent
 } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { KbConnectorSection } from "./KbConnectorSection";
 import { LegacyReferenceSection } from "./LegacyReferenceSection";
 
 export function ReferenceShelfTab() {
@@ -156,6 +157,8 @@ export function ReferenceShelfTab() {
 
   return (
     <div className="ns-settings-pane">
+      <KbConnectorSection bookKey={bookKey} activeBookTitle={activeBook?.title ?? null} />
+
       <div className="ns-settings-toolbar">
         <div>
           <h4>本地知识库管理</h4>

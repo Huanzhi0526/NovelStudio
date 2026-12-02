@@ -19,6 +19,7 @@ import {
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
+import { buildKbConnectorProfilesPrompt } from "../reference/kb-agent-onboarding";
 import {
   buildKbDirectoryMapPrompt,
   retrieveKbPriorityContext
@@ -222,9 +223,13 @@ export class AssistantService {
         ? info.target.providerId ?? settings.activeProviderId
         : settings.activeProviderId;
 
-    const activeKbCount = this.opts.kbStore
+    const activeMountCount = this.opts.kbStore
       ? this.opts.kbStore.listMounts(entry.bookKey).filter((m) => m.effectiveEnabled).length
       : 0;
+    const activeConnectorCount = this.opts.kbConnectorStore
+      ? this.opts.kbConnectorStore.listConnectors(entry.bookKey).filter((c) => c.effectiveEnabled).length
+      : 0;
+    const activeKbCount = activeMountCount + activeConnectorCount;
 
     return {
       bookKey: entry.bookKey,
@@ -467,6 +472,7 @@ export class AssistantService {
       adapter: entry.adapter,
       referenceProvider: this.opts.referenceProvider,
       kbProvider: this.opts.kbStore ?? null,
+      kbConnectorStore: this.opts.kbConnectorStore ?? null,
       kbBookKey: entry.bookKey,
       onKbCitation: (citation) => this.recordKbCitation(entry, citation),
       isWebSearchEnabled: () => this.opts.settingsStore.load().webSearchEnabled,
@@ -678,14 +684,16 @@ export class AssistantService {
         payload.kbPriorityEnabled ?? (currentSettings.kbPriorityEnabled !== false);
       let kbDirectoryMap = "";
       let kbContextBlock = "";
-      let activeKbStamp = "off";
+      let kbConnectorProfiles = "";
+      let activeConnectorCount = 0;
+      const stampParts: string[] = [];
 
       if (kbPriorityEnabled && this.opts.kbStore) {
         const activeMounts = this.opts.kbStore
           .listMounts(entry.bookKey)
           .filter((m) => m.effectiveEnabled);
         if (activeMounts.length > 0) {
-          activeKbStamp = activeMounts.map((m) => `${m.id}:${m.lastSyncedAt ?? ""}`).join("|");
+          stampParts.push(activeMounts.map((m) => `${m.id}:${m.lastSyncedAt ?? ""}`).join("|"));
           kbDirectoryMap = buildKbDirectoryMapPrompt(this.opts.kbStore, entry.bookKey);
           const retrieval = retrieveKbPriorityContext(this.opts.kbStore, cleanText, {
             bookKey: entry.bookKey
@@ -697,8 +705,28 @@ export class AssistantService {
         }
       }
 
+      if (kbPriorityEnabled && this.opts.kbConnectorStore) {
+        const activeConnectors = this.opts.kbConnectorStore
+          .listConnectors(entry.bookKey)
+          .filter((c) => c.effectiveEnabled);
+        activeConnectorCount = activeConnectors.length;
+        if (activeConnectors.length > 0) {
+          stampParts.push(
+            activeConnectors
+              .map((c) => `${c.id}:${c.updatedAt}:${c.profileUpdatedAt ?? ""}`)
+              .join("|")
+          );
+          kbConnectorProfiles = buildKbConnectorProfilesPrompt(
+            this.opts.kbConnectorStore,
+            entry.bookKey
+          );
+        }
+      }
+
+      const activeKbStamp = stampParts.length > 0 ? stampParts.join("||") : "off";
+
       const kbPolicyHash = createHash("sha256")
-        .update(JSON.stringify({ kbPriorityEnabled, kbDirectoryMap }))
+        .update(JSON.stringify({ kbPriorityEnabled, kbDirectoryMap, kbConnectorProfiles }))
         .digest("hex")
         .slice(0, 16);
 
@@ -707,6 +735,7 @@ export class AssistantService {
         adapter: entry.adapter,
         enabledSkills,
         hasActiveKb: Boolean(kbDirectoryMap),
+        hasActiveConnectors: activeConnectorCount > 0,
         kbPriorityEnabled
       });
       const userPrompt = buildUserTurnPrompt(
@@ -714,7 +743,8 @@ export class AssistantService {
         payload,
         kbContextBlock,
         kbDirectoryMap,
-        handoff.triggered ? handoff.handoffXml : undefined
+        handoff.triggered ? handoff.handoffXml : undefined,
+        kbConnectorProfiles
       );
 
       const historyMsgs = handoff.triggered

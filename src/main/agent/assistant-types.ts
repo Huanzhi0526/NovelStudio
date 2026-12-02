@@ -15,6 +15,7 @@ import type {
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
 import type { ApiConnectionManager } from "../llm/api-connection-manager";
 import type { ProviderManager } from "../llm/provider-presets";
+import type { KbConnectorStore } from "../reference/kb-connector-store";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import type { AcpClient, AcpPermissionOutcome } from "./acp-client";
@@ -69,6 +70,7 @@ export interface AssistantServiceOptions {
   skillsManager: SkillsManager;
   referenceProvider?: ReferenceProvider | null;
   kbStore?: KnowledgeBaseStore | null;
+  kbConnectorStore?: KbConnectorStore | null;
   resolveAuthorizedBookScope?: (
     scope?: AssistantBookScopePayload
   ) => AssistantBookScopePayload | undefined;

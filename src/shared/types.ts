@@ -312,3 +312,5 @@ export type {
   KbSyncProgressEvent,
   KbTreeResult
 } from "./kb-types";
+
+export * from "./kb-connector-types";

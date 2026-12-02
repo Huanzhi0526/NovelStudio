@@ -42,8 +42,14 @@ import type {
   ForeshadowUpsertInput,
   HarnessId,
   IpcResult,
+  KbConnectorAddPayload,
+  KbConnectorOverview,
+  KbConnectorPickLocalResult,
+  KbConnectorStatus,
+  KbConnectorUpdatePayload,
   KbDocKind,
   KbMountStatus,
+  KbOnboardingResult,
   KbOverview,
   KbPickMountResult,
   KbReadDocResult,
@@ -407,6 +413,36 @@ export interface NovelBridgeApi {
       afterCount?: number;
     }): Promise<IpcResult<KbReadRangeResult>>;
   };
+  kbConnector: {
+    getOverview(bookKey?: string | null): Promise<IpcResult<KbConnectorOverview>>;
+    pickLocalPath(payload?: {
+      mode?: "directory" | "sqlite-file";
+    }): Promise<IpcResult<KbConnectorPickLocalResult>>;
+    add(
+      payload: KbConnectorAddPayload
+    ): Promise<IpcResult<{ connector: KbConnectorStatus; overview: KbConnectorOverview }>>;
+    update(
+      payload: KbConnectorUpdatePayload
+    ): Promise<IpcResult<{ connector: KbConnectorStatus; overview: KbConnectorOverview }>>;
+    remove(payload: { id: string; bookKey?: string | null }): Promise<IpcResult<KbConnectorOverview>>;
+    updateScope(payload: {
+      id: string;
+      enabledByDefault?: boolean;
+      bookKey?: string | null;
+      bookEnabled?: boolean | null;
+      name?: string;
+    }): Promise<IpcResult<KbConnectorOverview>>;
+    onboard(payload: {
+      id: string;
+      bookKey?: string | null;
+    }): Promise<IpcResult<KbOnboardingResult & { overview: KbConnectorOverview }>>;
+    readProfile(payload: { id: string }): Promise<IpcResult<{ id: string; content: string }>>;
+    saveProfile(payload: {
+      id: string;
+      content: string;
+      bookKey?: string | null;
+    }): Promise<IpcResult<{ id: string; content: string; overview: KbConnectorOverview }>>;
+  };
   timeMachine: {
     record(payload: {
       bookRoot?: string;
@@ -622,6 +658,17 @@ const novelApi: NovelBridgeApi = {
     search: (payload) => ipcRenderer.invoke("kb:search", payload),
     readDoc: (docId, bookKey) => ipcRenderer.invoke("kb:readDoc", { docId, bookKey }),
     readRange: (payload) => ipcRenderer.invoke("kb:readRange", payload)
+  },
+  kbConnector: {
+    getOverview: (bookKey) => ipcRenderer.invoke("kbConnector:getOverview", bookKey),
+    pickLocalPath: (payload) => ipcRenderer.invoke("kbConnector:pickLocalPath", payload),
+    add: (payload) => ipcRenderer.invoke("kbConnector:add", payload),
+    update: (payload) => ipcRenderer.invoke("kbConnector:update", payload),
+    remove: (payload) => ipcRenderer.invoke("kbConnector:remove", payload),
+    updateScope: (payload) => ipcRenderer.invoke("kbConnector:updateScope", payload),
+    onboard: (payload) => ipcRenderer.invoke("kbConnector:onboard", payload),
+    readProfile: (payload) => ipcRenderer.invoke("kbConnector:readProfile", payload),
+    saveProfile: (payload) => ipcRenderer.invoke("kbConnector:saveProfile", payload)
   },
   timeMachine: {
     record: (payload) => ipcRenderer.invoke("timeMachine:record", payload),

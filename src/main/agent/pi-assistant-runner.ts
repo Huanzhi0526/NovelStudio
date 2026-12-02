@@ -37,6 +37,7 @@ export interface PiAssistantTurnOptions {
   onToolStep: (step: AssistantToolStep) => void;
   maxToolRounds?: number;
   disableTools?: boolean;
+  allowedToolNames?: readonly string[];
   streamFn?: StreamFn;
 }
 
@@ -81,9 +82,12 @@ function formatPiRunnerError(rawMessage: string, presetName: string): Error {
  * Wraps the 16 sandboxed book/reference/web tools directly as in-memory Pi `AgentTool` instances.
  */
 export function buildSandboxedBookAgentTools(
-  toolContext: ToolExecutionContext
+  toolContext: ToolExecutionContext,
+  allowedToolNames?: readonly string[]
 ): AgentTool<Record<string, unknown>, unknown>[] {
-  return BOOK_MCP_TOOLS.map((spec) => ({
+  const allowSet = allowedToolNames ? new Set(allowedToolNames) : null;
+  const specs = allowSet ? BOOK_MCP_TOOLS.filter((spec) => allowSet.has(spec.name)) : BOOK_MCP_TOOLS;
+  return specs.map((spec) => ({
     name: spec.name,
     label: getToolDisplayMeta(spec.name).label,
     description: spec.description,
@@ -127,7 +131,9 @@ export async function runPiAssistantTurn(opts: PiAssistantTurnOptions): Promise<
 
   const resolved = createPiModelFromConnection(connection, reasoningEffort);
   const maxToolRounds = Math.max(1, opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS);
-  const tools = opts.disableTools ? [] : buildSandboxedBookAgentTools(toolContext);
+  const tools = opts.disableTools
+    ? []
+    : buildSandboxedBookAgentTools(toolContext, opts.allowedToolNames);
   const baseTime = Date.now() - (historyMessages.length + 1) * 1000;
 
   const initialHistory: AgentMessage[] = historyMessages.map((msg, idx) =>

@@ -26,6 +26,7 @@ import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerEditorIpcHandlers, resolveScopedBook } from "./ipc/editor-ipc";
 import { registerForeshadowIpcHandlers } from "./ipc/foreshadow-ipc";
 import { assertTrustedIpcSender } from "./ipc/ipc-guard";
+import { registerKbConnectorIpcHandlers } from "./ipc/kb-connector-ipc";
 import { registerKbIpcHandlers } from "./ipc/kb-ipc";
 import { registerM5IpcHandlers } from "./ipc/m5-ipc";
 import { registerSessionIpcHandlers } from "./ipc/session-ipc";
@@ -36,6 +37,7 @@ import { registerExpansionEngine } from "./llm/expansion-contract";
 import { ApiConnectionManager } from "./llm/api-connection-manager";
 import { ProviderManager } from "./llm/provider-presets";
 import { StatelessExpansionRunner } from "./llm/stateless-expansion-runner";
+import { KbConnectorStore } from "./reference/kb-connector-store";
 import { KnowledgeBaseStore } from "./reference/kb-mount-manager";
 import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
@@ -58,6 +60,7 @@ let runtimeController: WorkspaceRuntimeController | null = null;
 let assistantService: AssistantService | null = null;
 let shelfStore: ReferenceShelfStore | null = null;
 let kbStore: KnowledgeBaseStore | null = null;
+let kbConnectorStore: KbConnectorStore | null = null;
 let timeMachineService: BookTimeMachineService | null = null;
 let updaterService: AppUpdaterService | null = null;
 let draftStore: DraftRecoveryStore | null = null;
@@ -542,6 +545,13 @@ app.whenReady().then(() => {
       void assistantService?.notifyConfigChanged();
     }
   });
+  kbConnectorStore = new KbConnectorStore({
+    userDataDir,
+    secretVault,
+    onChanged: () => {
+      void assistantService?.notifyConfigChanged();
+    }
+  });
   timeMachineService = new BookTimeMachineService({
     storageDir: join(userDataDir, "time-machine")
   });
@@ -562,6 +572,7 @@ app.whenReady().then(() => {
     skillsManager,
     referenceProvider: shelfStore,
     kbStore,
+    kbConnectorStore,
     resolveAuthorizedBookScope: (scope) => {
       if (!scope) return undefined;
       const rawRoot = scope.bookRoot?.trim();
@@ -864,6 +875,16 @@ app.whenReady().then(() => {
 
   registerKbIpcHandlers({
     kbStore,
+    getMainWindow: () => mainWindow,
+    getWorkspaceRootForSender,
+    onKbChanged: () => assistantService?.notifyConfigChanged()
+  });
+
+  registerKbConnectorIpcHandlers({
+    connectorStore: kbConnectorStore,
+    settingsStore,
+    apiConnectionManager,
+    providerManager,
     getMainWindow: () => mainWindow,
     getWorkspaceRootForSender,
     onKbChanged: () => assistantService?.notifyConfigChanged()
