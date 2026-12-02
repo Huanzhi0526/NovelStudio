@@ -124,6 +124,13 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
           void loadFile(currentRelPathRef.current, true);
           break;
         }
+        if (ev.relPath.replace(/\\/g, "/").endsWith(".novel-studio/cards.json")) {
+          const curBookRoot = useCardStore.getState().bookRoot;
+          const curBookId = useCardStore.getState().bookId;
+          if (curBookId && curBookRoot) {
+            void useCardStore.getState().loadCards(curBookId, curBookRoot);
+          }
+        }
       }
     });
     const unsubRenamed = api.onEntriesRenamed((ev) => {

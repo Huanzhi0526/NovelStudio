@@ -28,6 +28,7 @@ export interface BoardStoreState {
   saveStatus: "idle" | "saving" | "saved" | "error";
   error: string | null;
   pendingFocusTarget: PendingBoardFocusTarget | null;
+  revision: number;
 
   loadBoard(bookId: string, bookRoot: string): Promise<void>;
   loadOutlinePresetData(
@@ -117,6 +118,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   saveStatus: "idle",
   error: null,
   pendingFocusTarget: null,
+  revision: 0,
 
   loadBoard: async (bookId, bookRoot) => {
     const api = getApi();
@@ -213,7 +215,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
   writeBoard: async (nextBoard) => {
     const api = getApi();
-    const { bookId, bookRoot, loadedBookRoot, board: prevBoard } = get();
+    const { bookId, bookRoot, loadedBookRoot, board: prevBoard, revision: startRev } = get();
     if (
       !api ||
       !bookId ||
@@ -224,34 +226,40 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return false;
     }
 
+    const myRev = startRev + 1;
     const optimistic: BookVisualBoard = {
       ...nextBoard,
       version: 3,
       updatedAt: new Date().toISOString()
     };
-    set({ board: optimistic, saving: true, saveStatus: "saving", error: null });
+    set({ board: optimistic, revision: myRev, saving: true, saveStatus: "saving", error: null });
 
     const res = await api.board.write({ bookId, bookRoot, board: optimistic });
     if (normalizePathCompare(get().bookRoot) !== normalizePathCompare(bookRoot)) {
       return false;
     }
     if (!res.ok) {
-      set({
-        board: prevBoard,
+      // Only roll back if no newer remote or local revision superseded this request
+      set((cur) => ({
+        ...(cur.revision === myRev ? { board: prevBoard } : {}),
         saving: false,
         saveStatus: "error",
         error: res.error
-      });
+      }));
       return false;
     }
-    set({ board: res.data, loadedBookRoot: bookRoot });
+    set((cur) =>
+      cur.revision > myRev
+        ? { loadedBookRoot: bookRoot }
+        : { board: res.data, revision: myRev, loadedBookRoot: bookRoot }
+    );
     markSavedTransient(set);
     return true;
   },
 
   patchBoard: async (ops, optimisticUpdater) => {
     const api = getApi();
-    const { bookId, bookRoot, loadedBookRoot, board: prevBoard } = get();
+    const { bookId, bookRoot, loadedBookRoot, board: prevBoard, revision: startRev } = get();
     if (
       !api ||
       !bookId ||
@@ -263,16 +271,18 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return false;
     }
 
+    const myRev = startRev + 1;
     if (optimisticUpdater) {
       const next = optimisticUpdater(prevBoard);
       set({
         board: { ...next, version: 3, updatedAt: new Date().toISOString() },
+        revision: myRev,
         saving: true,
         saveStatus: "saving",
         error: null
       });
     } else {
-      set({ saving: true, saveStatus: "saving", error: null });
+      set({ revision: myRev, saving: true, saveStatus: "saving", error: null });
     }
 
     const res = await api.board.patch({ bookId, bookRoot, ops });
@@ -280,15 +290,19 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return false;
     }
     if (!res.ok) {
-      set({
-        board: prevBoard,
+      set((cur) => ({
+        ...(cur.revision === myRev ? { board: prevBoard } : {}),
         saving: false,
         saveStatus: "error",
         error: res.error
-      });
+      }));
       return false;
     }
-    set({ board: res.data, loadedBookRoot: bookRoot });
+    set((cur) =>
+      cur.revision > myRev
+        ? { loadedBookRoot: bookRoot }
+        : { board: res.data, revision: myRev, loadedBookRoot: bookRoot }
+    );
     markSavedTransient(set);
     return true;
   },
@@ -297,7 +311,12 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     const currentRoot = normalizePathCompare(get().bookRoot);
     const eventRoot = normalizePathCompare(event.bookRoot);
     if (!currentRoot || currentRoot !== eventRoot) return;
-    set({ board: event.board, loadedBookRoot: event.bookRoot, error: null });
+    set((cur) => ({
+      board: event.board,
+      revision: cur.revision + 1,
+      loadedBookRoot: event.bookRoot,
+      error: null
+    }));
   },
 
   initBoardSubscription: () => {
@@ -350,7 +369,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       saving: false,
       saveStatus: "idle",
       error: null,
-      pendingFocusTarget: null
+      pendingFocusTarget: null,
+      revision: 0
     });
   }
 }));

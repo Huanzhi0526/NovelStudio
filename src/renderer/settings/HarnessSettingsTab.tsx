@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   AlertTriangle,
-  Globe,
   Loader2,
   Pencil,
   Plus,
@@ -17,6 +16,7 @@ import {
   type CustomCliConfig
 } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
+import { SwitchToggle } from "../components/ui";
 import { useSettingsStore } from "../stores/settings-store";
 import { CustomCliEditor } from "./CustomCliEditor";
 
@@ -256,21 +256,12 @@ export function HarnessSettingsTab() {
       </div>
 
       <div className="ns-settings-form-card" style={{ marginTop: 12 }}>
-        <label className="ns-toggle-row">
-          <div className="ns-toggle-text">
-            <span className="ns-toggle-title">
-              <Globe size={13} /> 允许助手联网搜索资料
-            </span>
-            <span className="ns-toggle-sub">
-              开启后，助手可检索公开百科与现实资料，仅发送关键词，不会上传书稿原文。
-            </span>
-          </div>
-          <input
-            type="checkbox"
-            checked={webSearchEnabled}
-            onChange={(e) => void setWebSearchEnabled(e.target.checked)}
-          />
-        </label>
+        <SwitchToggle
+          checked={webSearchEnabled}
+          onChange={(checked) => void setWebSearchEnabled(checked)}
+          label="允许助手联网搜索资料"
+          description="开启后，助手可检索公开百科与现实资料，仅发送关键词，不会上传书稿原文。"
+        />
       </div>
     </div>
   );

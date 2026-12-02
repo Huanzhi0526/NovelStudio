@@ -192,10 +192,12 @@ export function applyEditorTypographyCssVars(params: {
   const size = clampEditorFontSize(params.fontSize);
   const lh = clampEditorLineHeight(params.lineHeight);
   const widthPx = clampEditorLineWidthPx(params.lineWidthPx);
+  // Round stride to exact whole CSS pixels so background ruled tiles never drift over long chapters
+  const stridePx = Math.max(20, Math.round(size * lh));
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty("--editor-font-size", `${size}px`);
   rootStyle.setProperty("--editor-line-height", String(lh));
-  rootStyle.setProperty("--editor-line-stride", `${(size * lh).toFixed(2)}px`);
+  rootStyle.setProperty("--editor-line-stride", `${stridePx}px`);
   rootStyle.setProperty("--editor-font-weight", params.boldText ? "600" : "400");
   rootStyle.setProperty("--editor-paragraph-gap", params.paragraphGap ? "0.65em" : "0px");
   rootStyle.setProperty(
@@ -203,6 +205,7 @@ export function applyEditorTypographyCssVars(params: {
     widthPx === 0 ? "100%" : `min(88%, ${widthPx}px)`
   );
   document.documentElement.dataset.editorGrid = params.gridLines;
+  document.documentElement.dataset.editorParaGap = params.paragraphGap ? "1" : "0";
 }
 
 export const DEFAULT_SELECTION_QUICK_ACTIONS: SelectionQuickAction[] = [

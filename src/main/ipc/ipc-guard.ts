@@ -19,7 +19,9 @@ export function assertTrustedIpcSender(
   if (!win || win.isDestroyed()) {
     throw new SandboxError("UNTRUSTED_IPC_WINDOW", "IPC 调用来源不属于已注册的应用窗口");
   }
-  if (options?.requireMainWindow && options.mainWindow && win !== options.mainWindow) {
-    throw new SandboxError("FORBIDDEN_WINDOW", "此操作仅允许从主窗口发起");
+  if (options?.requireMainWindow) {
+    if (!options.mainWindow || options.mainWindow.isDestroyed() || win !== options.mainWindow) {
+      throw new SandboxError("FORBIDDEN_WINDOW", "此操作仅允许从主窗口发起");
+    }
   }
 }

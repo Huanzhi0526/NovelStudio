@@ -52,6 +52,7 @@ function getBookMarkdownNodes(
 
 export function SplitComparePane({ activeBook, snapshot }: SplitComparePaneProps) {
   const compareRelPath = useWorkspaceStore((s) => s.compareRelPath);
+  const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const setCompareRelPath = useWorkspaceStore((s) => s.setCompareRelPath);
   const openFiles = useWorkspaceStore((s) => s.openFiles);
   const openFile = useWorkspaceStore((s) => s.openFile);
@@ -60,8 +61,9 @@ export function SplitComparePane({ activeBook, snapshot }: SplitComparePaneProps
   const [filterQuery, setFilterQuery] = useState("");
 
   const mdFiles = useMemo(
-    () => getBookMarkdownNodes(snapshot, activeBook),
-    [snapshot, activeBook]
+    () =>
+      getBookMarkdownNodes(snapshot, activeBook).filter((n) => n.relPath !== activeRelPath),
+    [snapshot, activeBook, activeRelPath]
   );
 
   const { groups, validPathSet } = useMemo(() => {
@@ -141,15 +143,26 @@ export function SplitComparePane({ activeBook, snapshot }: SplitComparePaneProps
             <MagnifyingGlass size={14} />
           </button>
           {resolvedCompareRelPath && (
-            <button
-              type="button"
-              className="ns-icon-btn"
-              title="在中央主编辑区打开此文档"
-              aria-label="在中央主编辑区打开此文档"
-              onClick={() => void openWorkspaceTab(resolvedCompareRelPath)}
-            >
-              <ArrowSquareOut size={14} />
-            </button>
+            <>
+              <button
+                type="button"
+                className="ns-icon-btn"
+                title="在中央主编辑区打开此文档"
+                aria-label="在中央主编辑区打开此文档"
+                onClick={() => void openWorkspaceTab(resolvedCompareRelPath)}
+              >
+                <ArrowSquareOut size={14} />
+              </button>
+              <button
+                type="button"
+                className="ns-icon-btn"
+                title="关闭当前对照文档"
+                aria-label="关闭当前对照文档"
+                onClick={() => setCompareRelPath(null)}
+              >
+                <X size={14} />
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -218,7 +231,7 @@ export function SplitComparePane({ activeBook, snapshot }: SplitComparePaneProps
 
       {resolvedCompareRelPath ? (
         <div className="ns-right-dock-editor-host">
-          <NovelEditorPane relPath={resolvedCompareRelPath} />
+          <NovelEditorPane relPath={resolvedCompareRelPath} isSecondary />
         </div>
       ) : (
         <div className="ns-ui-empty-plain">

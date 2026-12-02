@@ -371,6 +371,8 @@ export interface AssistantRuntimeState {
   activeModel: string;
   activeTarget?: AiChannelTarget;
   activeChannelLabel?: string;
+  currentTargetSignature?: string;
+  currentTargetLabel?: string;
   activeCliProtocol?: CliProtocol;
   activeKbCount?: number;
   lastError: { code?: string; message: string } | null;

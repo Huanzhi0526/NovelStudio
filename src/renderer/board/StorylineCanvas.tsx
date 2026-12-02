@@ -169,7 +169,8 @@ function StorylineCanvasInner({
           activeRelPath,
           cardsById,
           summariesByRelPath,
-          mdChoices
+          mdChoices,
+          isPopout
         },
         {
           onOpenFile: handleOpenFile,
@@ -191,6 +192,7 @@ function StorylineCanvasInner({
       cardsById,
       summariesByRelPath,
       mdChoices,
+      isPopout,
       handleOpenFile,
       handleFocusBoardTarget,
       handleEditPlacement,
@@ -210,7 +212,22 @@ function StorylineCanvasInner({
     setSelectedPlacementIds([]);
   }, [page.id]);
 
-  useEffect(() => setNodes(graphNodes), [graphNodes, setNodes]);
+  useEffect(() => {
+    setNodes((prev) => {
+      if (prev.length === 0) return graphNodes;
+      const prevById = new Map(prev.map((n) => [n.id, n]));
+      return graphNodes.map((next) => {
+        const existing = prevById.get(next.id);
+        if (!existing) return next;
+        return {
+          ...next,
+          selected: existing.selected,
+          dragging: existing.dragging,
+          ...(existing.dragging ? { position: existing.position } : {})
+        };
+      });
+    });
+  }, [graphNodes, setNodes]);
   useEffect(() => setEdges(graphEdges), [graphEdges, setEdges]);
 
   useEffect(() => {
@@ -310,6 +327,7 @@ function StorylineCanvasInner({
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}
+          elevateNodesOnSelect={false}
           connectionMode={ConnectionMode.Loose}
           panOnDrag={toolMode === "pan" ? true : [1, 2]}
           selectionOnDrag={toolMode === "select"}

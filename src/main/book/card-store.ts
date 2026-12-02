@@ -20,6 +20,7 @@ import {
 } from "../../shared/types";
 import { BookConfigValidationError, validateLinkedRelPath } from "./book-config-schema";
 import {
+  assertNoSymlinkInChain,
   assertSafePathInput,
   isStrictlyInside,
   parseJsonConfigFile,
@@ -30,9 +31,9 @@ import {
 import type { VaultBookAdapter } from "./vault-book-adapter";
 
 export const CARDS_REL_PATH = `${BOOK_CONFIG_DIR}/${CARDS_CONFIG_FILENAME}`;
-const MAX_CARDS = 2_000;
-const MAX_CARD_TITLE_CHARS = 160;
-const MAX_CARD_CONTENT_CHARS = 40_000;
+export const MAX_CARDS = 10_000;
+export const MAX_CARD_TITLE_CHARS = 160;
+export const MAX_CARD_CONTENT_CHARS = 100_000;
 const MAX_ANCHOR_SNIPPET_CHARS = 500;
 const MAX_CARD_TAGS = 20;
 const MAX_TAG_CHARS = 40;
@@ -70,9 +71,16 @@ function normalizeBookRel(raw: string): string {
     .join("/");
 }
 
-function matchAndRewrite(current: string, fromNorm: string, toNorm: string): string | null {
-  if (current === fromNorm) return toNorm;
-  if (current.startsWith(`${fromNorm}/`)) {
+function matchAndRewrite(
+  current: string,
+  fromNorm: string,
+  toNorm: string,
+  caseInsensitive = false
+): string | null {
+  const curCmp = caseInsensitive ? current.toLowerCase() : current;
+  const fromCmp = caseInsensitive ? fromNorm.toLowerCase() : fromNorm;
+  if (curCmp === fromCmp) return toNorm;
+  if (curCmp.startsWith(`${fromCmp}/`)) {
     return `${toNorm}${current.slice(fromNorm.length)}`;
   }
   return null;
@@ -390,8 +398,10 @@ export function deleteBookCard(
 
 export function remapCardOriginPaths(
   collection: BookCardCollection,
-  pairs: readonly WorkspaceRenamedPair[]
+  pairs: readonly WorkspaceRenamedPair[],
+  options?: { caseInsensitive?: boolean }
 ): { collection: BookCardCollection; changed: boolean } {
+  const caseInsensitive = options?.caseInsensitive ?? process.platform === "win32";
   const normalizedPairs = pairs
     .map((p) => ({
       from: normalizeBookRel(p.from),
@@ -413,7 +423,7 @@ export function remapCardOriginPaths(
     let matched = false;
     for (let i = 0; i < sortedPairs.length; i++) {
       const p = sortedPairs[i];
-      const hit = matchAndRewrite(norm, p.from, `${sentinelPrefix}${i}`);
+      const hit = matchAndRewrite(norm, p.from, `${sentinelPrefix}${i}`, caseInsensitive);
       if (hit !== null) {
         staged = hit;
         phase2Map.set(`${sentinelPrefix}${i}`, p.to);
@@ -424,7 +434,7 @@ export function remapCardOriginPaths(
     if (!matched) return rawPath;
 
     for (const [sentinel, finalTarget] of phase2Map.entries()) {
-      const resolved = matchAndRewrite(staged, sentinel, finalTarget);
+      const resolved = matchAndRewrite(staged, sentinel, finalTarget, false);
       if (resolved !== null) {
         return resolved;
       }
@@ -549,6 +559,7 @@ export function exportBookCardToMarkdown(
 
   const baseName = sanitizeCardExportBaseName(card.title);
   const targetDirAbs = resolve(adapter.bookRoot, ...cleanTargetDir.split("/"));
+  assertNoSymlinkInChain(adapter.bookRoot, targetDirAbs);
   let attempt = 1;
   let fileName = `${baseName}.md`;
   while (existsSync(join(targetDirAbs, fileName))) {

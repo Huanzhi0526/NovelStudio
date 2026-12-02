@@ -99,12 +99,116 @@ function listRelativeFiles(dir: string, prefix = ""): string[] {
   return out.sort();
 }
 
+const WINDOWS_RESERVED_SKILL_ID_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
 function sanitizeSkillId(rawName: string): string {
   const clean = rawName
     .trim()
     .replace(/[<>:"/\\|?*\x00-\x1f\s]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return clean || `skill-${Date.now()}`;
+    .replace(/^[.-]+|[.-]+$/g, "");
+  if (!clean || clean === "." || clean === ".." || /^\.+$/.test(clean) || WINDOWS_RESERVED_SKILL_ID_RE.test(clean)) {
+    throw new Error(`技能包标识不合法: ${rawName}`);
+  }
+  return clean;
+}
+
+function assertValidSafeSkillId(skillId: string): string {
+  const clean = typeof skillId === "string" ? skillId.trim() : "";
+  if (
+    !clean ||
+    clean === "." ||
+    clean === ".." ||
+    clean.startsWith(".") ||
+    clean.includes("/") ||
+    clean.includes("\\") ||
+    clean.includes("..") ||
+    clean.includes("\0") ||
+    WINDOWS_RESERVED_SKILL_ID_RE.test(clean)
+  ) {
+    throw new Error(`技能包标识不合法: ${skillId}`);
+  }
+  return clean;
+}
+
+function resolveStrictSkillDestDir(skillsDir: string, skillId: string): {
+  realSkillsDir: string;
+  destDir: string;
+} {
+  const cleanId = assertValidSafeSkillId(skillId);
+  const rootLst = lstatSync(skillsDir);
+  if (rootLst.isSymbolicLink() || !rootLst.isDirectory()) {
+    throw new Error("技能目录路径异常（禁止符号链接）");
+  }
+  const realSkillsDir = realpathSync(skillsDir);
+  const destDir = resolve(realSkillsDir, cleanId);
+  if (dirname(destDir) !== realSkillsDir || destDir === realSkillsDir) {
+    throw new Error(`检测到越界技能目标目录: ${skillId}`);
+  }
+  if (existsSync(destDir)) {
+    const dstLst = lstatSync(destDir);
+    if (dstLst.isSymbolicLink() || !dstLst.isDirectory()) {
+      throw new Error(`目标技能路径存在符号链接或非目录条目，已中止覆盖: ${cleanId}`);
+    }
+    const realDest = realpathSync(destDir);
+    if (!isInsideCanonicalRoot(realSkillsDir, realDest) || realDest === realSkillsDir) {
+      throw new Error(`目标技能路径越界: ${cleanId}`);
+    }
+  }
+  return { realSkillsDir, destDir };
+}
+
+function copyFolderStrictToStaging(srcDir: string, stagingDir: string): void {
+  const copyDir = (curSrc: string, curDst: string) => {
+    mkdirSync(curDst, { recursive: true });
+    for (const entryName of readdirSync(curSrc)) {
+      if (entryName.startsWith(".")) continue;
+      const srcPath = join(curSrc, entryName);
+      const dstPath = join(curDst, entryName);
+      const st = lstatSync(srcPath);
+      if (st.isSymbolicLink()) {
+        throw new Error(`技能文件夹禁止包含符号链接: ${srcPath}`);
+      }
+      if (st.isDirectory()) {
+        copyDir(srcPath, dstPath);
+      } else if (st.isFile()) {
+        copyFileSync(srcPath, dstPath);
+      }
+    }
+  };
+  copyDir(srcDir, stagingDir);
+}
+
+function swapStagedSkillDir(realSkillsDir: string, stagingDir: string, destDir: string, id: string): void {
+  const backupDir = join(realSkillsDir, `.backup-${id}-${randomUUID()}`);
+  let movedExisting = false;
+  try {
+    if (existsSync(destDir)) {
+      const dstLst = lstatSync(destDir);
+      if (dstLst.isSymbolicLink() || !dstLst.isDirectory()) {
+        throw new Error(`目标技能路径异常（符号链接或非目录）: ${id}`);
+      }
+      renameSync(destDir, backupDir);
+      movedExisting = true;
+    }
+    renameSync(stagingDir, destDir);
+  } catch (err) {
+    if (movedExisting && !existsSync(destDir) && existsSync(backupDir)) {
+      try {
+        renameSync(backupDir, destDir);
+      } catch {
+        // best-effort rollback
+      }
+    }
+    throw err;
+  } finally {
+    if (movedExisting && existsSync(backupDir)) {
+      try {
+        rmSync(backupDir, { recursive: true, force: true });
+      } catch {
+        // ignore backup cleanup failure
+      }
+    }
+  }
 }
 
 function preflightSkillFolder(rootDir: string): void {
@@ -256,9 +360,18 @@ export class SkillsManager {
     }
 
     const id = sanitizeSkillId(basename(resolvedSrc));
-    const destDir = join(this.skillsDir, id);
     this.ensureDir();
-    syncDirectoryFast(resolvedSrc, destDir);
+    const { realSkillsDir, destDir } = resolveStrictSkillDestDir(this.skillsDir, id);
+    const stagingDir = join(realSkillsDir, `.staging-${id}-${randomUUID()}`);
+    try {
+      copyFolderStrictToStaging(resolvedSrc, stagingDir);
+      if (!existsSync(join(stagingDir, "SKILL.md"))) {
+        throw new Error("所选文件夹根目录下未找到 SKILL.md");
+      }
+      swapStagedSkillDir(realSkillsDir, stagingDir, destDir, id);
+    } finally {
+      rmSync(stagingDir, { recursive: true, force: true });
+    }
 
     const skill = this.listSkills().skills.find((s) => s.id === id);
     if (!skill) {
@@ -286,12 +399,28 @@ export class SkillsManager {
       throw new Error(`技能压缩包内条目数超过 ${MAX_SKILL_ZIP_ENTRIES} 上限`);
     }
     const fileEntries = Object.entries(zip.files).filter(([, f]) => !f.dir);
+    for (const [entryKey, file] of Object.entries(zip.files)) {
+      const unsafeRaw = (file as unknown as { unsafeOriginalName?: string }).unsafeOriginalName;
+      const candidate = (unsafeRaw ?? entryKey).replace(/\\/g, "/");
+      const segs = candidate.split("/").filter(Boolean);
+      if (
+        candidate.startsWith("/") ||
+        /^[a-zA-Z]:/.test(candidate) ||
+        segs.some((s) => s === "..")
+      ) {
+        throw new Error(`检测到不安全的压缩包路径: ${candidate}`);
+      }
+    }
     const skillMdEntries = fileEntries
       .map(([p]) => p.replace(/\\/g, "/"))
-      .filter((p) => /(?:^|\/)SKILL\.md$/i.test(p));
+      .filter((p) => /(?:^|\/)SKILL\.md$/i.test(p))
+      .filter((p) => {
+        const segs = p.split("/").filter(Boolean);
+        return !segs.some((s) => s === "." || s === ".." || s.startsWith("."));
+      });
 
     if (skillMdEntries.length === 0) {
-      throw new Error("压缩包中未找到 SKILL.md");
+      throw new Error("压缩包中未找到合法路径下的 SKILL.md");
     }
 
     skillMdEntries.sort((a, b) => a.split("/").length - b.split("/").length);
@@ -306,8 +435,8 @@ export class SkillsManager {
     const id = sanitizeSkillId(rawId);
 
     this.ensureDir();
-    const destDir = join(this.skillsDir, id);
-    const stagingDir = join(this.skillsDir, `.staging-${id}-${randomUUID()}`);
+    const { realSkillsDir, destDir } = resolveStrictSkillDestDir(this.skillsDir, id);
+    const stagingDir = join(realSkillsDir, `.staging-${id}-${randomUUID()}`);
     mkdirSync(stagingDir, { recursive: true });
 
     let totalExtractedBytes = 0;
@@ -318,7 +447,7 @@ export class SkillsManager {
         const relPath = rootPrefix ? entryPath.slice(rootPrefix.length) : entryPath;
         if (!relPath || relPath.includes("\0")) continue;
         const segments = relPath.split("/").filter(Boolean);
-        if (segments.length === 0 || segments.some((s) => s === ".." || s.startsWith("."))) {
+        if (segments.length === 0 || segments.some((s) => s === "." || s === ".." || s.startsWith("."))) {
           continue;
         }
         const targetAbs = resolve(stagingDir, ...segments);
@@ -340,8 +469,7 @@ export class SkillsManager {
         throw new Error("压缩包根目录或顶层文件夹中缺少 SKILL.md");
       }
 
-      rmSync(destDir, { recursive: true, force: true });
-      renameSync(stagingDir, destDir);
+      swapStagedSkillDir(realSkillsDir, stagingDir, destDir, id);
     } finally {
       rmSync(stagingDir, { recursive: true, force: true });
     }
@@ -381,13 +509,16 @@ export class SkillsManager {
   }
 
   deleteSkill(skillId: string): boolean {
-    const cleanId = skillId.trim();
-    if (!cleanId || cleanId.includes("..") || cleanId.includes("/") || cleanId.includes("\\")) {
+    let cleanId: string;
+    try {
+      cleanId = assertValidSafeSkillId(skillId);
+    } catch {
       return false;
     }
-    const targetDir = join(this.skillsDir, cleanId);
-    if (!existsSync(targetDir)) return false;
-    rmSync(targetDir, { recursive: true, force: true });
+    if (!existsSync(this.skillsDir)) return false;
+    const { destDir } = resolveStrictSkillDestDir(this.skillsDir, cleanId);
+    if (!existsSync(destDir)) return false;
+    rmSync(destDir, { recursive: true, force: true });
 
     const cfg = this.loadConfig();
     cfg.disabledGlobal = cfg.disabledGlobal.filter((id) => id !== cleanId);

@@ -145,7 +145,8 @@ export function SelectionFloatingBar({
     const scroller = view.scrollDOM;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (document.querySelector("dialog[open]")) return;
+        const openDialog = document.querySelector("dialog[open]");
+        if (openDialog && !openDialog.contains(view.dom)) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();

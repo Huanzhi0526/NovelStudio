@@ -445,12 +445,16 @@
   border-left: 1px solid var(--border-subtle);
 }
 
+.ns-workbench-main.is-hidden-for-home {
+  display: none !important;
+}
+
 .ns-right-sidebar.is-overlay {
   position: absolute;
   top: 0;
   right: 44px;
   bottom: 0;
-  z-index: 30;
+  z-index: 45;
   box-shadow: var(--shadow-lg);
 }
 

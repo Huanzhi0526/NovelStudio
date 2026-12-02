@@ -298,15 +298,15 @@ export function createSessionStoreActions(
       if (!api?.session || state.restoringSession || !state.snapshot?.workspaceRoot) return;
 
       const dv = getDockviewApi();
-      const openKeys = Object.keys(state.openFiles);
-      const openSet = new Set(openKeys);
-      let orderedOpen = openKeys;
+      const nonBackgroundKeys = Object.entries(state.openFiles)
+        .filter(([, buf]) => !buf.backgroundOnly)
+        .map(([rel]) => rel);
+      const openSet = new Set(Object.keys(state.openFiles));
+      let orderedOpen = nonBackgroundKeys;
       if (dv) {
-        const fromDv = dv.panels
+        orderedOpen = dv.panels
           .map((p) => (p.params as { relPath?: string } | undefined)?.relPath ?? p.id)
           .filter((rel) => openSet.has(rel));
-        const dvSet = new Set(fromDv);
-        orderedOpen = [...fromDv, ...openKeys.filter((k) => !dvSet.has(k))];
       }
 
       await api.session.save({

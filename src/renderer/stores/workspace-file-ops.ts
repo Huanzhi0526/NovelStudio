@@ -80,7 +80,15 @@ export function createFileStoreActions(set: SetState, get: GetState) {
       const existing = get().openFiles[relPath];
       if (existing && !forceReload && !existing.error) {
         if (activate) {
-          set({ activeRelPath: relPath });
+          set((state) => ({
+            activeRelPath: relPath,
+            openFiles: existing.backgroundOnly
+              ? {
+                  ...state.openFiles,
+                  [relPath]: { ...existing, backgroundOnly: false }
+                }
+              : state.openFiles
+          }));
           get().syncActiveBookFromFile(relPath);
         }
         return true;
@@ -100,7 +108,12 @@ export function createFileStoreActions(set: SetState, get: GetState) {
         openFiles: {
           ...state.openFiles,
           [relPath]: existing
-            ? { ...existing, loading: true, error: undefined }
+            ? {
+                ...existing,
+                loading: true,
+                error: undefined,
+                ...(activate ? { backgroundOnly: false } : {})
+              }
             : {
                 relPath,
                 name,
@@ -109,7 +122,8 @@ export function createFileStoreActions(set: SetState, get: GetState) {
                 savedContent: "",
                 dirty: false,
                 loading: true,
-                saving: false
+                saving: false,
+                ...(activate ? {} : { backgroundOnly: true })
               }
         }
       }));

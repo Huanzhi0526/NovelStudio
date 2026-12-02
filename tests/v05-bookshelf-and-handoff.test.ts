@@ -186,7 +186,9 @@ describe("v0.5.0 Bookshelf Catalog, Cover Validation, API Efforts, >=1-Turn Hand
       "off"
     );
     expect(flashOff.thinkingLevel).toBe("off");
-    expect(flashOff.model.reasoning).toBe(false);
+    // Pi SDK requires model.reasoning === true to emit explicit disable parameters
+    // (thinking: { type: "disabled" } / enable_thinking: false) when thinkingLevel === "off".
+    expect(flashOff.model.reasoning).toBe(true);
 
     expect(
       buildDirectExpansionReasoningParams({

@@ -177,6 +177,12 @@ export function WorkbenchShell() {
       const curBook = curSnap?.books.find((b) => b.id === wsState.activeBookId) ?? curSnap?.books[0];
       if (curBook) {
         void loadOutlinePresetData(curBook.id, curBook.bookRoot);
+        const cardsTouched = events.some((ev) =>
+          ev.relPath.replace(/\\/g, "/").endsWith(".novel-studio/cards.json")
+        );
+        if (cardsTouched) {
+          void useCardStore.getState().loadCards(curBook.id, curBook.bookRoot);
+        }
       }
     });
     const unsubTheme = api.onThemeChanged((nextTheme) => {
@@ -377,12 +383,18 @@ export function WorkbenchShell() {
         </div>
       )}
 
-      {isHomeView ? (
+      {isHomeView && (
         <div className="ns-home-stage">
           <BookshelfHomeView />
         </div>
-      ) : (
-        <div ref={mainAreaRef} className="ns-workbench-main">
+      )}
+
+      {snapshot && (
+        <div
+          ref={mainAreaRef}
+          className={`ns-workbench-main ${isHomeView ? "is-hidden-for-home" : ""}`}
+          aria-hidden={isHomeView || undefined}
+        >
           {!focusMode && (
             <aside
               className={`ns-left-sidebar ${!showLeftSidebar ? "is-collapsed" : ""} ${isLeftResizing ? "is-resizing" : ""}`}
@@ -428,7 +440,7 @@ export function WorkbenchShell() {
           <div className="ns-center-column">
             <div className="ns-center-editor-area">
               <DockviewWorkspace />
-              {!focusMode && <FloatingStickyCards />}
+              {!focusMode && !isHomeView && <FloatingStickyCards />}
             </div>
             {!focusMode && <BottomBoardDrawer />}
           </div>

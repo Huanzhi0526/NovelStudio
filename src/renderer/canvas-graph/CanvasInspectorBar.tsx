@@ -9,6 +9,7 @@ import type {
 } from "../../shared/canvas-graph-types";
 import { createBoardItemId, type BookMdChoice } from "../board/board-utils";
 import { CommitInput } from "../board/CommitInput";
+import { FlatSelect } from "../components/ui";
 
 export function toCanvasSide(side?: string | null): JsonCanvasSide | undefined {
   if (side === "top" || side === "right" || side === "bottom" || side === "left") {
@@ -181,22 +182,18 @@ export function CanvasNodeInspector({
             />
           </div>
           {mdChoices.length > 0 && (
-            <select
-              className="ns-select-compact"
+            <FlatSelect
+              compact
+              ariaLabel="选择本书文档"
+              placeholder="选择本书文档…"
               value=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  onUpdateNode(node.id, { file: e.target.value });
+              options={mdChoices.map((ch) => ({ value: ch.bookRelPath, label: ch.label }))}
+              onChange={(val) => {
+                if (val) {
+                  onUpdateNode(node.id, { file: val });
                 }
               }}
-            >
-              <option value="">选择本书文档…</option>
-              {mdChoices.map((ch) => (
-                <option key={ch.bookRelPath} value={ch.bookRelPath}>
-                  {ch.label}
-                </option>
-              ))}
-            </select>
+            />
           )}
         </>
       )}

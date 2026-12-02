@@ -42,7 +42,38 @@ function isManuscriptRelPath(relPath: string): boolean {
   return parts[0] === MANUSCRIPT_DIR_NAME || parts[1] === MANUSCRIPT_DIR_NAME;
 }
 
-export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPaneProps) {
+function computeMinimalStringDiff(
+  prev: string,
+  next: string
+): { from: number; to: number; insert: string } | null {
+  if (prev === next) return null;
+  let start = 0;
+  const minLen = Math.min(prev.length, next.length);
+  while (start < minLen && prev.charCodeAt(start) === next.charCodeAt(start)) {
+    start += 1;
+  }
+  let prevEnd = prev.length;
+  let nextEnd = next.length;
+  while (
+    prevEnd > start &&
+    nextEnd > start &&
+    prev.charCodeAt(prevEnd - 1) === next.charCodeAt(nextEnd - 1)
+  ) {
+    prevEnd -= 1;
+    nextEnd -= 1;
+  }
+  return {
+    from: start,
+    to: prevEnd,
+    insert: next.slice(start, nextEnd)
+  };
+}
+
+export function NovelEditorPane({
+  relPath,
+  standaloneBuffer,
+  isSecondary = false
+}: NovelEditorPaneProps) {
   const storeBuffer = useWorkspaceStore((s) => s.openFiles[relPath]);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const settings = useWorkspaceStore((s) => s.settings);
@@ -332,10 +363,11 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
     if (!view || !buffer || buffer.loading) return;
     if (buffer.content === lastSyncedContentRef.current) return;
     const docText = view.state.doc.toString();
-    if (buffer.content !== docText) {
+    const diff = computeMinimalStringDiff(docText, buffer.content);
+    if (diff) {
       lastSyncedContentRef.current = buffer.content;
       view.dispatch({
-        changes: { from: 0, to: docText.length, insert: buffer.content },
+        changes: diff,
         annotations: [externalSyncAnnotation.of(true), Transaction.addToHistory.of(false)]
       });
     }
@@ -364,10 +396,10 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
 
   useEditorDraftAndAutoSave({
     standaloneBuffer,
-    storeBuffer,
+    storeBuffer: isSecondary ? undefined : storeBuffer,
     workspaceRoot: snapshot?.workspaceRoot,
     relPath,
-    autoSaveEnabled,
+    autoSaveEnabled: !isSecondary && autoSaveEnabled,
     hasExpSession: expansionFeature.hasActiveSession,
     onSaveRef
   });
@@ -442,21 +474,25 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
       const createdAtLine = viewRef.current
         ? viewRef.current.state.doc.lineAt(Math.max(0, Math.min(fromOffset, viewRef.current.state.doc.length))).number
         : undefined;
-      const cardStore = useCardStore.getState();
-      if (cardStore.bookRoot !== ownerBook.bookRoot) {
-        await cardStore.loadCards(ownerBook.id, ownerBook.bookRoot);
-      }
-      await useCardStore.getState().upsertCard({
-        title,
-        content: cleanSelected.trim(),
-        origin: {
-          kind: "doc-excerpt",
-          relPath: foreshadowFeature.bookRelPath,
-          anchorSnippet: cleanSelected.trim().slice(0, 64),
-          ...(createdAtLine !== undefined ? { createdAtLine } : {})
+      const result = await useCardStore.getState().upsertCardForBook(
+        ownerBook.id,
+        ownerBook.bookRoot,
+        {
+          title,
+          content: cleanSelected.trim(),
+          origin: {
+            kind: "doc-excerpt",
+            relPath: foreshadowFeature.bookRelPath,
+            anchorSnippet: cleanSelected.trim().slice(0, 64),
+            ...(createdAtLine !== undefined ? { createdAtLine } : {})
+          }
         }
-      });
-      notify(`已创建卡片「${title}」`);
+      );
+      if (!result.ok) {
+        notify(`创建卡片失败：${result.error}`);
+        return;
+      }
+      notify(`已创建卡片「${result.card.title}」`);
     },
     [ownerBook, foreshadowFeature.bookRelPath, notify]
   );
@@ -492,7 +528,6 @@ export function NovelEditorPane({ relPath, standaloneBuffer }: NovelEditorPanePr
         const ok = await ws.createFile(targetRelPath, template);
         if (!ok) return;
       }
-      await ws.openFile(targetRelPath);
       ws.openEntityDocModal(targetRelPath);
       notify(exists ? `已打开${kind === "character" ? "人物" : "设定"}「${cleanedName}」` : `已新建${kind === "character" ? "人物" : "设定"}「${cleanedName}」`);
     },

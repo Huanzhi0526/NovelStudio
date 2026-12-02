@@ -40,15 +40,18 @@ export function DropZoneBox({
   const [dragOver, setDragOver] = useState(false);
   const dragDepthRef = useRef(0);
 
+  const hasFileDrag = (e: DragEvent<HTMLDivElement>): boolean =>
+    Boolean(e.dataTransfer && Array.from(e.dataTransfer.types ?? []).includes("Files"));
+
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || !hasFileDrag(e)) return;
     e.preventDefault();
     dragDepthRef.current += 1;
     setDragOver(true);
   };
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || !hasFileDrag(e)) return;
     e.preventDefault();
     if (e.dataTransfer) {
       e.dataTransfer.dropEffect = "copy";
@@ -57,7 +60,7 @@ export function DropZoneBox({
   };
 
   const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || !hasFileDrag(e)) return;
     e.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
     if (dragDepthRef.current === 0) {
@@ -66,7 +69,7 @@ export function DropZoneBox({
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || !hasFileDrag(e)) return;
     e.preventDefault();
     dragDepthRef.current = 0;
     setDragOver(false);

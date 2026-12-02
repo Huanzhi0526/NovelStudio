@@ -72,8 +72,17 @@ export function PopoutBoardWindow({
     const unsubTheme = api.onThemeChanged((nextTheme: ThemeMode) => {
       applyThemeLocal(nextTheme);
     });
-    const unsubWs = api.onWorkspaceChanged(() => {
+    const unsubWs = api.onWorkspaceChanged((events) => {
       void refreshWorkspace();
+      if (events.some((ev) => ev.relPath.replace(/\\/g, "/").endsWith(".novel-studio/cards.json"))) {
+        const wsState = useWorkspaceStore.getState();
+        const curBook =
+          wsState.snapshot?.books.find((b) => b.id === wsState.activeBookId) ??
+          wsState.snapshot?.books[0];
+        if (curBook) {
+          void useCardStore.getState().loadCards(curBook.id, curBook.bookRoot);
+        }
+      }
     });
     const unsubRenamed = api.onEntriesRenamed((ev) => {
       const curBookId = useWorkspaceStore.getState().activeBookId;

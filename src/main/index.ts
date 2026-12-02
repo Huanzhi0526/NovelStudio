@@ -18,6 +18,7 @@ import { CliRegistry } from "./agent/cli-drivers/cli-registry";
 import { HarnessRegistry } from "./agent/harness-registry";
 import { SkillsManager } from "./agent/skills-manager";
 import { syncBookBoardLinks } from "./book/board-link-sync";
+import { isSameOrInside } from "./book/book-sandbox-fs";
 import { syncBookCardLinks } from "./book/card-store";
 import { syncBookForeshadowLinks } from "./book/foreshadow-store";
 import { BookTimeMachineService } from "./book/time-machine";
@@ -171,6 +172,19 @@ function broadcastToWorkspaceWindows(workspaceRoot: string, channel: string, pay
     const senderCanonical = canonicalizePath(senderRoot);
     const senderNorm = process.platform === "win32" ? senderCanonical.toLowerCase() : senderCanonical;
     if (senderNorm === targetNorm) {
+      win.webContents.send(channel, payload);
+    }
+  }
+}
+
+function broadcastToBookWindows(bookRoot: string, channel: string, payload: unknown): void {
+  const canonicalBook = canonicalizePath(bookRoot);
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    const senderRoot = getWorkspaceRootForSender(win.webContents.id);
+    if (!senderRoot) continue;
+    const senderCanonical = canonicalizePath(senderRoot);
+    if (isSameOrInside(senderCanonical, canonicalBook)) {
       win.webContents.send(channel, payload);
     }
   }
@@ -600,9 +614,13 @@ app.whenReady().then(() => {
         bookTitle: scope.bookTitle
       };
     },
-    onEvent: (event) => broadcastToWindows("assistant:event", event),
-    onBoardChanged: (event) => broadcastToWindows("board:changed", event),
-    onCardsChanged: (event) => broadcastToWindows("cards:changed", event)
+    onEvent: (event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("assistant:event", event);
+      }
+    },
+    onBoardChanged: (event) => broadcastToBookWindows(event.bookRoot, "board:changed", event),
+    onCardsChanged: (event) => broadcastToBookWindows(event.bookRoot, "cards:changed", event)
   });
 
   const expansionRunner = new StatelessExpansionRunner({
@@ -633,7 +651,11 @@ app.whenReady().then(() => {
 
         if (mode === "single-book") {
           try {
-            const synced = syncBookBoardLinks(workspaceRoot, [{ from: oldRelPath, to: newRelPath }]);
+            const synced = syncBookBoardLinks(
+              workspaceRoot,
+              [{ from: oldRelPath, to: newRelPath }],
+              { syncCards: false }
+            );
             if (synced.changed && synced.board) {
               broadcastToWorkspaceWindows(workspaceRoot, "board:changed", {
                 bookId: ".",
@@ -703,7 +725,11 @@ app.whenReady().then(() => {
             const bookFrom = oldParts.slice(1).join("/");
             const bookTo = newParts.slice(1).join("/");
             try {
-              const synced = syncBookBoardLinks(bookRoot, [{ from: bookFrom, to: bookTo }]);
+              const synced = syncBookBoardLinks(
+                bookRoot,
+                [{ from: bookFrom, to: bookTo }],
+                { syncCards: false }
+              );
               if (synced.changed && synced.board) {
                 broadcastToWorkspaceWindows(workspaceRoot, "board:changed", {
                   bookId: oldParts[0],
@@ -808,7 +834,7 @@ app.whenReady().then(() => {
       const bookId = mode === "single-book" ? "." : basename(canonicalBook);
 
       try {
-        const synced = syncBookBoardLinks(bookRoot, boardPairs);
+        const synced = syncBookBoardLinks(bookRoot, boardPairs, { syncCards: false });
         if (synced.changed && synced.board) {
           broadcastToWorkspaceWindows(workspaceRoot, "board:changed", {
             bookId,
@@ -884,7 +910,7 @@ app.whenReady().then(() => {
   registerBoardIpcHandlers({
     getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
     getWorkspaceRootForSender,
-    broadcastBoardChanged: (event) => broadcastToWindows("board:changed", event),
+    broadcastBoardChanged: (event) => broadcastToBookWindows(event.bookRoot, "board:changed", event),
     openBoardPopoutWindow,
     focusMainAndOpenFile: (relPath) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -919,7 +945,10 @@ app.whenReady().then(() => {
     onThemeChanged: (nextTheme) => updateMainWindowTitleBarOverlay(mainWindow, nextTheme)
   });
 
-  registerAssistantIpcHandlers(assistantService);
+  registerAssistantIpcHandlers(assistantService, {
+    getMainWindow: () => mainWindow,
+    getWorkspaceRootForSender
+  });
 
   registerM5IpcHandlers({
     shelfStore,

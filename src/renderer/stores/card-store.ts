@@ -10,8 +10,20 @@ import type {
 export const CARD_DND_MIME = "application/x-novel-studio-card";
 
 const MAX_FLOATING_CARDS = 3;
-const FLOATING_CARD_WIDTH = 264;
+export const FLOATING_CARD_WIDTH = 264;
 const FLOATING_CARD_HEIGHT = 200;
+export const FLOATING_CARD_MIN_Y = 48;
+
+export function clampFloatingPosition(pos: { x: number; y: number }): { x: number; y: number } {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const maxX = Math.max(12, vw - FLOATING_CARD_WIDTH - 12);
+  const maxY = Math.max(FLOATING_CARD_MIN_Y, vh - 72);
+  return {
+    x: Math.round(Math.max(12, Math.min(maxX, pos.x))),
+    y: Math.round(Math.max(FLOATING_CARD_MIN_Y, Math.min(maxY, pos.y)))
+  };
+}
 
 export interface CardStoreState {
   bookId: string | null;
@@ -24,13 +36,18 @@ export interface CardStoreState {
 
   loadCards(bookId: string, bookRoot: string): Promise<void>;
   upsertCard(input: BookCardUpsertInput): Promise<BookCard | null>;
+  upsertCardForBook(
+    bookId: string,
+    bookRoot: string,
+    input: BookCardUpsertInput
+  ): Promise<{ ok: true; card: BookCard } | { ok: false; error: string }>;
   deleteCard(id: string): Promise<boolean>;
   exportCardToMd(cardId: string, targetDir?: string): Promise<ExportCardToMdResult | null>;
   applyRemoteCardsChanged(event: BookCardChangedEvent): void;
   initCardsSubscription(): () => void;
-  pinFloatingCard(id: string): void;
+  pinFloatingCard(id: string): "pinned" | "already" | "limit";
   unpinFloatingCard(id: string): void;
-  toggleFloatingCard(id: string): void;
+  toggleFloatingCard(id: string): "pinned" | "unpinned" | "limit";
   setFloatingPosition(id: string, pos: { x: number; y: number }): void;
   clearCards(): void;
 }
@@ -166,6 +183,27 @@ export const useCardStore = create<CardStoreState>((set, get) => ({
     return res.data.card;
   },
 
+  upsertCardForBook: async (bookId, bookRoot, input) => {
+    const api = getApi();
+    if (!api?.cards || !bookId || !bookRoot) {
+      return { ok: false, error: "卡片服务暂不可用" };
+    }
+    const res = await api.cards.upsert({ bookId, bookRoot, input });
+    if (!res.ok) {
+      if (normalizePathCompare(get().bookRoot) === normalizePathCompare(bookRoot)) {
+        set({ error: res.error });
+      }
+      return { ok: false, error: res.error };
+    }
+    if (normalizePathCompare(get().bookRoot) === normalizePathCompare(bookRoot)) {
+      set({
+        cards: res.data.collection.cards,
+        error: null
+      });
+    }
+    return { ok: true, card: res.data.card };
+  },
+
   deleteCard: async (id) => {
     const api = getApi();
     const { bookId, bookRoot } = get();
@@ -236,20 +274,24 @@ export const useCardStore = create<CardStoreState>((set, get) => ({
   },
 
   pinFloatingCard: (id) => {
+    const cur = get();
+    if (cur.floatingCardIds.includes(id)) return "already";
+    if (cur.floatingCardIds.length >= MAX_FLOATING_CARDS) return "limit";
     set((state) => {
       if (state.floatingCardIds.includes(id)) return state;
       if (state.floatingCardIds.length >= MAX_FLOATING_CARDS) return state;
       const existingPos = state.floatingPositions[id];
-      const nextPos =
+      const rawPos =
         existingPos ?? allocateFloatingPosition(state.floatingCardIds, state.floatingPositions);
       return {
         floatingCardIds: [...state.floatingCardIds, id],
         floatingPositions: {
           ...state.floatingPositions,
-          [id]: nextPos
+          [id]: clampFloatingPosition(rawPos)
         }
       };
     });
+    return "pinned";
   },
 
   unpinFloatingCard: (id) => {
@@ -262,16 +304,18 @@ export const useCardStore = create<CardStoreState>((set, get) => ({
     const { floatingCardIds, pinFloatingCard, unpinFloatingCard } = get();
     if (floatingCardIds.includes(id)) {
       unpinFloatingCard(id);
-    } else {
-      pinFloatingCard(id);
+      return "unpinned";
     }
+    const outcome = pinFloatingCard(id);
+    return outcome === "limit" ? "limit" : "pinned";
   },
 
   setFloatingPosition: (id, pos) => {
+    const clamped = clampFloatingPosition(pos);
     set((state) => ({
       floatingPositions: {
         ...state.floatingPositions,
-        [id]: pos
+        [id]: clamped
       }
     }));
   },

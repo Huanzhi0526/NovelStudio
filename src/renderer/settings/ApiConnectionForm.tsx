@@ -15,6 +15,7 @@ import type {
   ApiConnectionTestResult,
   ApiProtocolKind
 } from "../../shared/types";
+import { FlatSelect, MinimalCheck } from "../components/ui";
 
 const PROTOCOL_OPTIONS: ReadonlyArray<{
   value: ApiProtocolKind;
@@ -217,20 +218,15 @@ export function ApiConnectionForm({
           />
         </label>
 
-        <label className="ns-field">
+        <div className="ns-field">
           <span className="ns-field-label">协议</span>
-          <select
-            className="ns-input"
+          <FlatSelect
+            ariaLabel="接口协议"
             value={protocol}
-            onChange={(e) => handleProtocolChange(e.target.value as ApiProtocolKind)}
-          >
-            {PROTOCOL_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={PROTOCOL_OPTIONS}
+            onChange={(val) => handleProtocolChange(val as ApiProtocolKind)}
+          />
+        </div>
       </div>
 
       <label className="ns-field">
@@ -328,16 +324,13 @@ export function ApiConnectionForm({
               const isDefault = defaultModel === m;
               return (
                 <div key={m} className="ns-api-model-row">
-                  <label className="ns-api-model-check">
-                    <input
-                      type="checkbox"
+                  <div className="ns-api-model-check">
+                    <MinimalCheck
                       checked={checked}
                       onChange={() => toggleModelEnabled(m)}
+                      label={m}
                     />
-                    <span className="ns-ellipsis" title={m}>
-                      {m}
-                    </span>
-                  </label>
+                  </div>
                   {checked && (
                     <button
                       type="button"

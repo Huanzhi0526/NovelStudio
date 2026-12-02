@@ -3,21 +3,21 @@
 > 本文档供人类贡献者与 AI Agent 阅读，沉淀项目长期有效的目录职责、架构约束、安全红线与验证命令。
 
 ## 1. 项目简介
-**矢车菊（Centaurea）**（原名 Novel Studio）是一款基于 **MIT 协议** 开源的跨平台本地优先小说创作桌面工作台（Electron 35 + React 19 + TypeScript 5.8 + CodeMirror 6 + Dockview + react-arborist + `@xyflow/react` + `force-graph` + 原生 `node:sqlite` + 主进程内置 Pi Harness + 动态探测多协议外部 CLI 驱动 + Agent 自适应只读外部知识库连接器 + 同画布递归故事线白板）。
+**矢车菊（Centaurea）**（原名 Novel Studio）是一款基于 **MIT 协议** 开源的跨平台本地优先小说创作桌面工作台（Electron 35 + React 19 + TypeScript 5.8 + CodeMirror 6 + Dockview + react-arborist + `@xyflow/react` + `force-graph` + 原生 `node:sqlite` + 主进程内置 Pi Harness + 动态探测多协议外部 CLI 驱动 + Agent 自适应只读外部知识库连接器 + 独立书架主页 + 一等公民卡片盒与故事线白板 v3）。
 
 - 数据底座为磁盘上的纯文本 `.md`（以及标准 JSON Canvas 1.0 `.canvas`）文件夹，兼容 Obsidian 小说库。
-- 支持多书总书库模式（`vault`）与单书专享模式（`single-book`）自动识别。
+- 支持独立书架主页聚合多书主书库（`vault`）与本地单书专享目录（`single-book`），顶栏单活动作品标签随时往返书架与写作区。
 
 ## 2. 不可违背的工程红线
-1. **正文只读沙盒（`正文/`）**：AI Agent 及一切自动化写入工具严禁写入、patch 或覆盖 `正文/**`（必须由 `VaultBookAdapter` 拦截并抛出 `FORBIDDEN_MANUSCRIPT_WRITE`）。正文仅可由作者本人编辑或通过原位扩写审阅后显式采纳。
-2. **单书 `realpath` 边界**：文件读写必须通过 `realpathSync` 锁死在 `bookRoot` 内，拦截 `..` 路径穿越、空字节、符号链接逃逸与 `.git`/`.obsidian`/`.trash` 等隐藏目录；随书配置仅开放受控校验的 `.novel-studio/{board,order,book,foreshadows}.json`。
+1. **正文只读沙盒（`正文/`）**：AI Agent 及一切自动化写入工具严禁写入、patch 或覆盖 `正文/**`（必须由 `VaultBookAdapter` 拦截并抛出 `FORBIDDEN_MANUSCRIPT_WRITE`）；卡片导出 `.md` 与新建作品目录同样拦截 `正文/` 路径与名称。正文仅可由作者本人编辑或通过原位扩写审阅后显式采纳。
+2. **单书 `realpath` 边界**：文件读写必须通过 `realpathSync` 锁死在 `bookRoot` 内，拦截 `..` 路径穿越、空字节、符号链接逃逸与 `.git`/`.obsidian`/`.trash` 等隐藏目录；随书配置仅开放受控校验的 `.novel-studio/{board,board.legacy-backup,order,book,foreshadows,cards}.json`。
 3. **大众泛化与零私料**：严禁在公开仓库或安装包中夹带任何私人写作流派教材或私有拆书数据库；技能系统保持中立开放容器（用户自行导入标准 `SKILL.md`）。`tests/repo-hygiene.test.ts` 对 `src/`、`scripts/` 与根目录配置文件执行自动化门禁校验。
 4. **MIT 协议纯净门禁**：严禁引入任何 `GPL`、`AGPL`、`LGPL`（静态/强传染）、`FCL`、`SSPL`、`BUSL` 或 `UNLICENSED`/`UNKNOWN` 依赖；每次新增依赖后必须通过 `npm run check-licenses`。
 5. **全跨平台零硬编码**：严禁出现仅限 Windows 的硬编码（如 `powershell.exe`、`reg.exe`、硬编码 `.exe` 后缀或反斜杠路径假设）；默认在 Linux 原生开发、测试与打包，同时兼顾 Windows 与 macOS。
 6. **零原生 C++ 编译依赖（`node:sqlite`）**：外部本地知识库 FTS5、传统参考书架与正文本地时光机统一使用 Node 22 / Electron 35 原生内置的 `node:sqlite`（`DatabaseSync`），严禁引入需 `node-gyp` / Python 编译的 `better-sqlite3` 等原生模块，保障三端纯 JS 打包稳定性。
 7. **轻量化纯 JS 打包与产物隔离**：主进程内置纯 TS **Pi Harness**（`@earendil-works/pi-agent-core` + `@earendil-works/pi-ai`），不再捆绑大体积外部 CLI 二进制（`electron-builder.yml` 保持零 `resources/bin` 依赖并排除已打包入 `out/main` 的冗余大型 SDK）；`release/` 与临时打包产物严禁进入 Git 跟踪。
 8. **品牌解耦、升级兼容与防屎山约束**：应用名称（`矢车菊` / `Centaurea`）、ID、更新源与稳定 `userData` 目录名（`APP_USER_DATA_DIR_NAME = "Novel Studio"`，保障跨版升级零数据丢失）统一定义在 `src/shared/brand.ts`；编辑器核心（`src/renderer/editor/`）与可插拔特性（`src/renderer/features/{expansion,foreshadow,entity-links}/`）严守单向插件解耦边界（由 `tests/repo-hygiene.test.ts` 静态门禁守护）；职责单一、类型严格（`strict: true`），单源码文件原则上控制在 `200 ~ 450` 行以内，杜绝巨石组件与上帝类。
-9. **视觉 Token 与公共组件约定**：除 `src/renderer/styles/tokens.css` 外严禁在其他样式或 TSX 中硬编码主题色值；全局按钮、徽标、输入框、原生 `<dialog>` 弹窗外壳（`src/renderer/layout/ModalShell.tsx`）与平台快捷键格式化（`src/shared/shortcut-label.ts`）统一复用公共实现，禁止在业务模块重复定义同名样式或 window 级全局 `Esc` 监听；布局预算由 `useLayoutBudget.ts` 保障写作区保底宽度 ≥ 560px。
+9. **视觉 Token、公共控件与 IPC 鉴权约定**：除 `src/renderer/styles/tokens.css` 外严禁在其他样式或 TSX 中硬编码主题色值；表单下拉/开关/勾选/拖拽导入区统一复用 `src/renderer/components/ui/`（`FlatSelect`/`SwitchToggle`/`MinimalCheck`/`DropZoneBox`，全局零原生 `<select>`），弹窗外壳统一复用 `ModalShell.tsx`，平台快捷键格式化复用 `shortcut-label.ts`；所有 `ipcMain.handle` 强制通过 `assertTrustedIpcSender`，书架/技能导入/外部连接器变更等高权限操作额外强制 `requireMainWindow: true`（缺失或非主窗时 fail-closed），跨窗口 `board:changed`/`cards:changed` 严格按 `bookRoot` 隔离广播。
 
 ## 3. 目录与模块职责
 ```text
@@ -35,31 +35,33 @@ novel-studio-app/
 │   ├── generate-icon.mjs    # 纯 Node + node:zlib 零依赖生成 512×512 抗锯齿矢车菊 PNG 图标
 │   └── verify-update-manifest.mjs # Release 更新清单版本、体积、SHA-512 与 NSIS blockmap 校验脚本
 ├── src/
-│   ├── shared/              # 零 Node/DOM 依赖的三端共享契约、品牌常量、窗口顶栏配色（window-chrome-config.ts）、看板 v2（board-types.ts）、外部知识库连接器契约（kb-connector-types.ts）与纯算法
+│   ├── shared/              # 零 Node/DOM 依赖的三端共享契约、品牌常量、窗口顶栏配色（window-chrome-config.ts）、书架契约（bookshelf-types.ts）、独立卡片契约（card-types.ts）、看板 v3（board-types.ts）、外部知识库连接器契约（kb-connector-types.ts）与纯算法
 │   ├── main/
-│   │   ├── agent/           # 主进程内置 PiAssistantRunner、动态探测外部/自定义 CLI 驱动（cli-drivers/ + acp-client + 8 档思考强度归一化）、切模型自动交接（assistant-handoff.ts）、26 工具 HTTP MCP Server、Checkpoint、SkillsManager
-│   │   ├── book/            # 沙盒 FS、单书索引、码字统计、伏笔旁路存储、看板 v1→v2 无损迁移（board-migration.ts）、大纲预设扫描（outline-scanner.ts）、关系图谱、时光机、顺序感知导出器与流式 ZIP 预算守卫
-│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/foreshadow/board/settings/assistant/m5/kb/kb-connector/session/updater，全量 assertTrustedIpcSender）
-│   │   ├── llm/             # 通用 API 连接池与实时 `/v1/models` 拉取（api-connection-manager.ts / api-connection-http.ts）、Pi 模型工厂、无状态 StatelessExpansionRunner 与 SSE 解析
+│   │   ├── agent/           # 主进程内置 PiAssistantRunner、动态探测外部/自定义 CLI 驱动（cli-drivers/ + acp-client + 8 档思考强度归一化）、>=1 轮切模型即时交接（assistant-handoff.ts）、31 工具 HTTP MCP Server（含 5 项 card_* 工具）、Checkpoint、SkillsManager（安全暂存替换 + unsafeOriginalName 校验）
+│   │   ├── book/            # 沙盒 FS、单书索引、码字统计、伏笔旁路存储、独立卡片存储（card-store.ts）、看板 v1/v2→v3 无损迁移与旧版备份（board-migration.ts）、大纲预设扫描（outline-scanner.ts）、关系图谱、时光机、顺序感知导出器与流式 ZIP 预算守卫
+│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/foreshadow/cards/board/settings/assistant/m5/kb/kb-connector/session/updater，全量 assertTrustedIpcSender + 高权限 requireMainWindow）
+│   │   ├── llm/             # 通用 API 连接池与实时 `/v1/models` 拉取（api-connection-manager.ts / api-connection-http.ts）、Pi 模型工厂（支持显式 off 关停/xhigh/max/Claude 自适应思考）、无状态 StatelessExpansionRunner 与 SSE 解析
 │   │   ├── reference/       # Agent 自适应外部知识库连接器（kb-connector-store.ts / kb-readonly-primitives.ts / kb-external-mcp.ts / kb-agent-onboarding.ts）+ 轻量内置参考书架（kb-* + FTS5）
 │   │   ├── updater/         # 基于 electron-updater 与 GitHub Releases 的应用内自动更新服务（静默覆盖重启安装）
 │   │   ├── window/          # 三端无原生菜单栏与一体化自定义顶栏 overlay 协调（window-chrome.ts）
-│   │   ├── workspace/       # 双模式书库管理、跨文件搜索、chokidar 监听、崩溃草稿恢复、会话恢复与默认自动保存全局设置持久化
+│   │   ├── workspace/       # 书架聚合与封面安全校验（bookshelf-catalog.ts）、双模式书库管理、跨文件搜索、chokidar 监听、崩溃草稿恢复、会话恢复与默认自动保存全局设置持久化
 │   │   ├── secret-vault.ts  # safeStorage / AES-256-GCM 跨平台加密密钥库
-│   │   └── index.ts         # Electron 主进程入口（锁定 userData 为 Novel Studio）、窗口关闭三态协调、统一退出清理与外链拦截
+│   │   └── index.ts         # Electron 主进程入口（锁定 userData 为 Novel Studio）、按 bookRoot 隔离事件广播、窗口关闭三态协调、统一退出清理与外链拦截
 │   ├── preload/             # contextIsolation + sandbox: true 的安全 IPC 桥（window.novelApi + webUtils + clipboard）
 │   └── renderer/
-│       ├── assistant/       # 右侧创作助手（气泡消息流、/、@、Alt+L 胶囊、当前打开文档感知、本书记忆入口、知识库优先开关与来源胶囊、charDiff 审阅）
-│       ├── board/           # Alt+B 同画布递归故事线白板 v2（可折展分组+微缩折线、分组打包/拖入脱出、节奏辅助线、目录自动串联预设与右侧轻量暂存便签槽）
+│       ├── assistant/       # 右侧创作助手（气泡消息流、/、@、Alt+L 胶囊、当前打开文档感知、本书记忆入口、知识库优先开关与来源胶囊、charDiff 审阅、权威切模型交接提示条）
+│       ├── board/           # Alt+B 故事线白板 v3（便签式卡片直编、左键框选/拖动切换与 Ctrl+滚轮缩放、自由缩放嵌套画框与联动拖拽、折线段/整图导出为新卡片）
 │       ├── canvas-graph/    # JSON Canvas 1.0 .canvas 白板与 force-graph 人物设定关系图谱
-│       ├── components/      # 公共表单与「渠道 / 模型 / 思考强度」三段独立选择器（ChannelTargetControls.tsx）
-│       ├── editor/          # 无源码感 CM6 核心编辑器（永久隐藏 #/YAML、四档字号与按字号折叠、6 色标记、右键浮标菜单、自动跟随高亮与 EditorFeaturePlugin 插槽协议）
+│       ├── cards/           # 一等公民卡片盒面板（CardBoxPanel）、编辑区置顶悬浮便签层（FloatingStickyCards，最多 3 张跨切章常驻）与溯源卡片项
+│       ├── components/      # 去「默认风」公共控件库（ui/FlatSelect/SwitchToggle/MinimalCheck/DropZoneBox/PathToken）与「渠道 / 模型 / 思考强度」三段独立选择器
+│       ├── editor/          # 无源码感 CM6 核心编辑器（永久隐藏 #/YAML、四档字号与按字号折叠、6 色标记、字体/排版与背景/实虚网格线浮层、紧凑纵向右键菜单、EditorFeaturePlugin 插槽协议）
 │       ├── features/        # 可插拔独立特性模块（expansion 原位扩写 / foreshadow 伏笔标记与列表 / entity-links 双链与词条悬停卡片）
-│       ├── layout/          # 单层一体化顶栏与 Dockview 四区外壳、书架手风琴目录树/搜索/知识库/伏笔侧栏标签、可拖拽调高底部看板抽屉、三态退出确认弹窗与命令面板
-│       ├── settings/        # 设置中心（通用 API 连接管理、AI 渠道/模型/思考配置、Skills、外部知识库连接器 + 轻量参考书架、关于与更新）与导出预览弹窗
-│       ├── stores/          # Zustand 状态仓库（workspace/board/assistant/settings/editor-prefs/foreshadow/draft/updater）
-│       └── styles/          # 捆绑 OFL 1.1 中文字体（fonts.css）、6 套精选一体式 Design Tokens 与模块样式
-└── tests/                   # 37 套 Vitest 自动化测试（os.tmpdir() 隔离 + 仓库卫生/解耦架构/IPC 鉴权/外部知识库安全回归门禁）
+│       ├── home/            # 启动「书架主页（BookshelfHomeView）」与新建/封面裁剪/导入本地单书弹窗
+│       ├── layout/          # 单层一体化顶栏（[书架]|[当前作品] 标签，返架保活编辑器）、Dockview 四区外壳、最右侧多功能垂直窄轨（助手/卡片盒/双栏对照/知识库/伏笔/弹窗收到侧栏）、可拖拽调高底部看板抽屉与命令面板
+│       ├── settings/        # 设置中心（通用 API 连接管理、AI 渠道/模型/思考配置、Skills 拖拽导入、精简外部知识库连接器、关于与更新）与导出预览弹窗
+│       ├── stores/          # Zustand 状态仓库（workspace/card/board/assistant/settings/editor-prefs/foreshadow/draft/updater）
+│       └── styles/          # 捆绑 OFL 1.1 中文字体（思源黑体/思源宋体/霞鹜文楷/Inter）、6 套精选一体式 Design Tokens 与模块样式
+└── tests/                   # 40 套 Vitest 自动化测试（191 用例，os.tmpdir() 隔离 + 仓库卫生/解耦架构/IPC 鉴权/跨模型审阅安全回归门禁）
 ```
 
 ## 4. 文档存放与版本迭代流转规范

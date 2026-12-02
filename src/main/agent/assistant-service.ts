@@ -235,6 +235,7 @@ export class AssistantService {
 
   buildRuntimeState(entry: BookEntry): AssistantRuntimeState {
     const info = this.resolveAssistantTarget();
+    const targetIdentity = this.buildTargetIdentity(info);
     const settings = this.opts.settingsStore.load();
     const activeProviderId =
       info.target.kind === "builtin-pi"
@@ -274,6 +275,8 @@ export class AssistantService {
       activeModel: info.modelLabel,
       activeTarget: info.target,
       activeChannelLabel: info.channelLabel,
+      currentTargetSignature: targetIdentity.signature,
+      currentTargetLabel: targetIdentity.label,
       ...(info.cliProtocol ? { activeCliProtocol: info.cliProtocol } : {}),
       activeKbCount,
       lastError: entry.lastError,
@@ -363,6 +366,11 @@ export class AssistantService {
         this.opts.onBoardChanged?.({
           bookRoot: entry.adapter.bookRoot,
           board: entry.adapter.readBoard()
+        });
+        this.opts.onCardsChanged?.({
+          bookId: entry.bookId,
+          bookRoot: entry.adapter.bookRoot,
+          collection: entry.adapter.readCards()
         });
       } catch {
         // ignore transient read failure after undo
@@ -650,68 +658,51 @@ export class AssistantService {
     }
 
     const thread = entry.store.getActiveThread();
-    const priorMessages = [...thread.messages];
-    const previousTargetSignature = thread.lastTargetSignature;
-    const previousTargetLabel = thread.lastTargetLabel;
-    const resolvedTarget = this.resolveAssistantTarget();
-    const targetIdentity = this.buildTargetIdentity(resolvedTarget);
-
-    if (previousTargetSignature && previousTargetSignature !== targetIdentity.signature) {
-      await this.closeEntryAcp(entry);
-      thread.acpSessionId = null;
-    }
-
-    const handoff = buildHandoffContext({
-      previousTargetSignature,
-      previousTargetLabel,
-      nextTargetSignature: targetIdentity.signature,
-      nextTargetLabel: targetIdentity.label,
-      messages: priorMessages,
-      compactedSummary: thread.compactedSummary
-    });
-
-    if (handoff.triggered) {
-      thread.messages.push({
-        id: randomUUID(),
-        kind: "handoff",
-        role: "system",
-        text: `已切换至 ${targetIdentity.label} · 已自动交接前序上下文`,
-        createdAt: new Date().toISOString(),
-        handoffMeta: {
-          fromLabel: handoff.fromLabel,
-          toLabel: handoff.toLabel,
-          omittedCount: handoff.omittedCount,
-          handoffSummary: handoff.summaryText
-        }
-      });
-    }
-
-    const userMsg: AssistantMessage = {
-      id: randomUUID(),
-      kind: "chat",
-      role: "user",
-      text: cleanText,
-      createdAt: new Date().toISOString(),
-      ...(payload.mentions?.length ? { mentions: [...new Set(payload.mentions)] } : {}),
-      ...(payload.attachments?.length
-        ? {
-            attachments: payload.attachments.map((a) => ({
-              filePath: a.relPath,
-              startLine: a.startLine,
-              endLine: a.endLine,
-              preview: a.text.slice(0, 160)
-            }))
-          }
-        : {})
-    };
-    thread.messages.push(userMsg);
-    if (thread.title === "新对话") thread.title = deriveThreadTitle([userMsg]);
-    thread.lastTargetSignature = targetIdentity.signature;
-    thread.lastTargetLabel = targetIdentity.label;
-    entry.store.saveThread(thread);
-    this.emit({ bookKey: entry.bookKey, type: "snapshot", state: this.buildRuntimeState(entry) });
-
+    let userMsg: AssistantMessage | null = null;
     try {
+      const priorMessages = [...thread.messages];
+      const previousTargetSignature = thread.lastTargetSignature;
+      const previousTargetLabel = thread.lastTargetLabel;
+      const resolvedTarget = this.resolveAssistantTarget();
+      const targetIdentity = this.buildTargetIdentity(resolvedTarget);
+
+      if (previousTargetSignature && previousTargetSignature !== targetIdentity.signature) {
+        await this.closeEntryAcp(entry);
+        thread.acpSessionId = null;
+      }
+
+      const handoff = buildHandoffContext({
+        previousTargetSignature,
+        previousTargetLabel,
+        nextTargetSignature: targetIdentity.signature,
+        nextTargetLabel: targetIdentity.label,
+        messages: priorMessages,
+        compactedSummary: thread.compactedSummary
+      });
+
+      userMsg = {
+        id: randomUUID(),
+        kind: "chat",
+        role: "user",
+        text: cleanText,
+        createdAt: new Date().toISOString(),
+        ...(payload.mentions?.length ? { mentions: [...new Set(payload.mentions)] } : {}),
+        ...(payload.attachments?.length
+          ? {
+              attachments: payload.attachments.map((a) => ({
+                filePath: a.relPath,
+                startLine: a.startLine,
+                endLine: a.endLine,
+                preview: a.text.slice(0, 160)
+              }))
+            }
+          : {})
+      };
+      thread.messages.push(userMsg);
+      if (thread.title === "新对话") thread.title = deriveThreadTitle([userMsg]);
+      entry.store.saveThread(thread);
+      this.emit({ bookKey: entry.bookKey, type: "snapshot", state: this.buildRuntimeState(entry) });
+
       const enabledIds = this.opts.skillsManager.getEnabledSkillIds(entry.bookKey);
       this.opts.skillsManager.syncWorkspaceSkills(entry.store.sessionDir, enabledIds);
       const enabledSkills = this.opts.skillsManager
@@ -959,6 +950,28 @@ export class AssistantService {
           text: driverRes.text || entry.partial,
           thought: driverRes.thought || entry.partialThought
         };
+      }
+
+      if (handoff.triggered) {
+        const handoffMsg: AssistantMessage = {
+          id: randomUUID(),
+          kind: "handoff",
+          role: "system",
+          text: `已切换至 ${targetIdentity.label} · 已自动交接前序上下文`,
+          createdAt: new Date().toISOString(),
+          handoffMeta: {
+            fromLabel: handoff.fromLabel,
+            toLabel: handoff.toLabel,
+            omittedCount: handoff.omittedCount,
+            handoffSummary: handoff.summaryText
+          }
+        };
+        const userIdx = userMsg ? thread.messages.indexOf(userMsg) : -1;
+        if (userIdx >= 0) {
+          thread.messages.splice(userIdx, 0, handoffMsg);
+        } else {
+          thread.messages.push(handoffMsg);
+        }
       }
 
       thread.messages.push({

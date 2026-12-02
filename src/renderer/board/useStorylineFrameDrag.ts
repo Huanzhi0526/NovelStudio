@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import type { OnNodeDrag } from "@xyflow/react";
 import type {
-  BookVisualBoard,
+  BoardPatchOp,
   StoryCanvasCardPlacement,
   StoryCanvasFrame,
   StoryCanvasPage
@@ -14,6 +14,7 @@ interface FrameDragSnapshot {
   frameId: string;
   startFramePos: { x: number; y: number };
   enclosedPlacements: Array<{ id: string; startPos: { x: number; y: number } }>;
+  enclosedFrames: Array<{ id: string; startPos: { x: number; y: number } }>;
 }
 
 export interface UseStorylineFrameDragParams {
@@ -22,55 +23,97 @@ export interface UseStorylineFrameDragParams {
   updatePageContent: (updater: (p: StoryCanvasPage) => StoryCanvasPage) => void;
 }
 
+function findFramesInsideFrame(
+  frames: readonly StoryCanvasFrame[],
+  container: StoryCanvasFrame,
+  excludedIds: ReadonlySet<string>
+): StoryCanvasFrame[] {
+  const minX = container.position.x;
+  const minY = container.position.y;
+  const maxX = minX + container.size.width;
+  const maxY = minY + container.size.height;
+  return frames.filter((f) => {
+    if (f.id === container.id || excludedIds.has(f.id)) return false;
+    const cx = f.position.x + f.size.width / 2;
+    const cy = f.position.y + f.size.height / 2;
+    return cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
+  });
+}
+
 /**
- * Coordinates free-resize frame drags with intuitive geometric containment:
- * cards whose centers lie inside the frame move synchronously during drag
- * and persist atomically with the frame in a single `writeBoard` call.
+ * Coordinates free-resize frame and multi-selection drags with geometric containment:
+ * cards and nested frames whose centers lie inside a dragged frame move synchronously
+ * during drag, and all moved frames + placements persist atomically via narrow patch ops.
  */
 export function useStorylineFrameDrag({
   page,
-  setNodes,
-  updatePageContent
+  setNodes
 }: UseStorylineFrameDragParams) {
   const patchBoard = useBoardStore((s) => s.patchBoard);
-  const writeBoard = useBoardStore((s) => s.writeBoard);
-  const frameDragRef = useRef<FrameDragSnapshot | null>(null);
+  const frameDragsRef = useRef<Map<string, FrameDragSnapshot>>(new Map());
 
   const handleNodeDragStart: OnNodeDrag<StoryFlowNode> = useCallback(
-    (_event, node) => {
-      frameDragRef.current = null;
-      if (node.type !== "storyFrame") return;
-      const frame = page.frames.find((f) => f.id === node.id);
-      if (!frame) return;
-      const activeFrameRect: StoryCanvasFrame = {
-        ...frame,
-        position: { x: node.position.x, y: node.position.y }
-      };
-      const enclosed = findPlacementsInsideFrame(page.placements, activeFrameRect);
-      frameDragRef.current = {
-        frameId: frame.id,
-        startFramePos: { x: node.position.x, y: node.position.y },
-        enclosedPlacements: enclosed.map((pl) => ({
-          id: pl.id,
-          startPos: { ...pl.position }
-        }))
-      };
+    (_event, node, draggedNodes) => {
+      const nextMap = new Map<string, FrameDragSnapshot>();
+      const activeDragged = draggedNodes && draggedNodes.length > 0 ? draggedNodes : [node];
+      const draggedIds = new Set(activeDragged.map((n) => n.id));
+      const claimedEnclosedIds = new Set<string>(draggedIds);
+
+      for (const item of activeDragged) {
+        if (item.type !== "storyFrame") continue;
+        const frame = page.frames.find((f) => f.id === item.id);
+        if (!frame) continue;
+        const activeFrameRect: StoryCanvasFrame = {
+          ...frame,
+          position: { x: item.position.x, y: item.position.y }
+        };
+        const enclosedPlacements = findPlacementsInsideFrame(page.placements, activeFrameRect)
+          .filter((pl) => !claimedEnclosedIds.has(pl.id));
+        for (const pl of enclosedPlacements) claimedEnclosedIds.add(pl.id);
+
+        const enclosedFrames = findFramesInsideFrame(page.frames, activeFrameRect, claimedEnclosedIds);
+        for (const nested of enclosedFrames) claimedEnclosedIds.add(nested.id);
+
+        nextMap.set(frame.id, {
+          frameId: frame.id,
+          startFramePos: { x: item.position.x, y: item.position.y },
+          enclosedPlacements: enclosedPlacements.map((pl) => ({
+            id: pl.id,
+            startPos: { ...pl.position }
+          })),
+          enclosedFrames: enclosedFrames.map((f) => ({
+            id: f.id,
+            startPos: { ...f.position }
+          }))
+        });
+      }
+
+      frameDragsRef.current = nextMap;
     },
     [page.frames, page.placements]
   );
 
   const handleNodeDrag: OnNodeDrag<StoryFlowNode> = useCallback(
-    (_event, node) => {
-      const snap = frameDragRef.current;
-      if (!snap || node.id !== snap.frameId || snap.enclosedPlacements.length === 0) return;
-      const dx = node.position.x - snap.startFramePos.x;
-      const dy = node.position.y - snap.startFramePos.y;
-      const nextPosMap = new Map(
-        snap.enclosedPlacements.map((item) => [
-          item.id,
-          { x: item.startPos.x + dx, y: item.startPos.y + dy }
-        ])
-      );
+    (_event, node, draggedNodes) => {
+      const snaps = frameDragsRef.current;
+      if (snaps.size === 0) return;
+      const activeDragged = draggedNodes && draggedNodes.length > 0 ? draggedNodes : [node];
+      const nextPosMap = new Map<string, { x: number; y: number }>();
+
+      for (const item of activeDragged) {
+        const snap = snaps.get(item.id);
+        if (!snap) continue;
+        const dx = item.position.x - snap.startFramePos.x;
+        const dy = item.position.y - snap.startFramePos.y;
+        for (const pl of snap.enclosedPlacements) {
+          nextPosMap.set(pl.id, { x: pl.startPos.x + dx, y: pl.startPos.y + dy });
+        }
+        for (const nested of snap.enclosedFrames) {
+          nextPosMap.set(nested.id, { x: nested.startPos.x + dx, y: nested.startPos.y + dy });
+        }
+      }
+
+      if (nextPosMap.size === 0) return;
       setNodes((prev) =>
         prev.map((n) => {
           const nextPos = nextPosMap.get(n.id);
@@ -83,90 +126,79 @@ export function useStorylineFrameDrag({
 
   const handleNodeDragStop: OnNodeDrag<StoryFlowNode> = useCallback(
     (_event, movedNode, movedNodes) => {
-      const snap = frameDragRef.current;
-      if (snap && movedNode.id === snap.frameId) {
-        frameDragRef.current = null;
-        const nextFrameX = Math.round(movedNode.position.x);
-        const nextFrameY = Math.round(movedNode.position.y);
-        const dx = nextFrameX - snap.startFramePos.x;
-        const dy = nextFrameY - snap.startFramePos.y;
-        if (dx === 0 && dy === 0) return;
+      const snaps = frameDragsRef.current;
+      frameDragsRef.current = new Map();
 
-        const latestBoard = useBoardStore.getState().board;
-        if (!latestBoard) return;
-        const enclosedPosMap = new Map(
-          snap.enclosedPlacements.map((item) => [
-            item.id,
-            {
-              x: Math.round(item.startPos.x + dx),
-              y: Math.round(item.startPos.y + dy)
+      const allMoved = movedNodes.length > 0 ? movedNodes : [movedNode];
+      const framePosMap = new Map<string, { x: number; y: number }>();
+      const placementPosMap = new Map<string, { x: number; y: number }>();
+
+      for (const item of allMoved) {
+        const roundedPos = { x: Math.round(item.position.x), y: Math.round(item.position.y) };
+        if (item.type === "storyFrame") {
+          framePosMap.set(item.id, roundedPos);
+          const snap = snaps.get(item.id);
+          if (snap) {
+            const dx = roundedPos.x - snap.startFramePos.x;
+            const dy = roundedPos.y - snap.startFramePos.y;
+            if (dx !== 0 || dy !== 0) {
+              for (const pl of snap.enclosedPlacements) {
+                placementPosMap.set(pl.id, {
+                  x: Math.round(pl.startPos.x + dx),
+                  y: Math.round(pl.startPos.y + dy)
+                });
+              }
+              for (const nested of snap.enclosedFrames) {
+                framePosMap.set(nested.id, {
+                  x: Math.round(nested.startPos.x + dx),
+                  y: Math.round(nested.startPos.y + dy)
+                });
+              }
             }
-          ])
-        );
-        const nextBoard: BookVisualBoard = {
-          ...latestBoard,
-          pages: latestBoard.pages.map((p) =>
-            p.id !== page.id
-              ? p
-              : {
-                  ...p,
-                  frames: p.frames.map((f) =>
-                    f.id === snap.frameId
-                      ? { ...f, position: { x: nextFrameX, y: nextFrameY } }
-                      : f
-                  ),
-                  placements: p.placements.map((pl) =>
-                    enclosedPosMap.has(pl.id)
-                      ? { ...pl, position: enclosedPosMap.get(pl.id)! }
-                      : pl
-                  )
-                }
-          )
-        };
-        void writeBoard(nextBoard);
-        return;
+          }
+        } else if (item.type === "stickyCard") {
+          placementPosMap.set(item.id, roundedPos);
+        }
       }
 
-      const draggedNodes = (movedNodes.length > 0 ? movedNodes : [movedNode]).filter(
-        (n) => n.type === "stickyCard"
-      );
-      if (draggedNodes.length === 0) return;
+      const ops: BoardPatchOp[] = [];
+      const updatedFramesById = new Map<string, StoryCanvasFrame>();
+      const updatedPlacementsById = new Map<string, StoryCanvasCardPlacement>();
 
-      if (draggedNodes.length === 1) {
-        const single = draggedNodes[0];
-        const existing = page.placements.find((pl) => pl.id === single.id);
-        if (!existing) return;
-        const nextPos = {
-          x: Math.round(single.position.x),
-          y: Math.round(single.position.y)
-        };
-        if (nextPos.x === existing.position.x && nextPos.y === existing.position.y) return;
+      for (const [frameId, nextPos] of framePosMap.entries()) {
+        const existing = page.frames.find((f) => f.id === frameId);
+        if (!existing) continue;
+        if (nextPos.x === existing.position.x && nextPos.y === existing.position.y) continue;
+        const updated: StoryCanvasFrame = { ...existing, position: nextPos };
+        updatedFramesById.set(frameId, updated);
+        ops.push({ op: "upsertFrame", pageId: page.id, frame: updated });
+      }
+
+      for (const [plId, nextPos] of placementPosMap.entries()) {
+        const existing = page.placements.find((pl) => pl.id === plId);
+        if (!existing) continue;
+        if (nextPos.x === existing.position.x && nextPos.y === existing.position.y) continue;
         const updated: StoryCanvasCardPlacement = { ...existing, position: nextPos };
-        void patchBoard([{ op: "upsertPlacement", pageId: page.id, placement: updated }], (prev) => ({
-          ...prev,
-          pages: prev.pages.map((p) =>
-            p.id === page.id
-              ? {
-                  ...p,
-                  placements: p.placements.map((pl) => (pl.id === updated.id ? updated : pl))
-                }
-              : p
-          )
-        }));
-        return;
+        updatedPlacementsById.set(plId, updated);
+        ops.push({ op: "upsertPlacement", pageId: page.id, placement: updated });
       }
 
-      const posMap = new Map(
-        draggedNodes.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }])
-      );
-      updatePageContent((p) => ({
-        ...p,
-        placements: p.placements.map((pl) =>
-          posMap.has(pl.id) ? { ...pl, position: posMap.get(pl.id)! } : pl
+      if (ops.length === 0) return;
+
+      void patchBoard(ops, (prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id !== page.id
+            ? p
+            : {
+                ...p,
+                frames: p.frames.map((f) => updatedFramesById.get(f.id) ?? f),
+                placements: p.placements.map((pl) => updatedPlacementsById.get(pl.id) ?? pl)
+              }
         )
       }));
     },
-    [page.id, page.placements, patchBoard, updatePageContent, writeBoard]
+    [page.frames, page.id, page.placements, patchBoard]
   );
 
   return {

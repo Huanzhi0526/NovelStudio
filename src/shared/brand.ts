@@ -13,6 +13,7 @@ export const APP_LATEST_RELEASE_API_URL = `https://api.github.com/repos/${APP_RE
 
 export const BOOK_CONFIG_DIR = ".novel-studio";
 export const BOARD_CONFIG_FILENAME = "board.json";
+export const BOARD_LEGACY_BACKUP_FILENAME = "board.legacy-backup.json";
 export const ORDER_CONFIG_FILENAME = "order.json";
 export const BOOK_PREFS_FILENAME = "book.json";
 export const FORESHADOWS_CONFIG_FILENAME = "foreshadows.json";

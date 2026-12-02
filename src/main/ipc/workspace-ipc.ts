@@ -584,7 +584,10 @@ export class WorkspaceRuntimeController {
       "bookshelf:list",
       (event): Promise<IpcResult<BookshelfCatalogState>> =>
         wrapIpc(() => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           return listBookshelfCatalog(this.deps.settingsStore);
         })
     );
@@ -596,7 +599,10 @@ export class WorkspaceRuntimeController {
         folderPath?: string
       ): Promise<IpcResult<{ canceled: boolean; catalog: BookshelfCatalogState }>> =>
         wrapIpc(async () => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           let targetPath = folderPath?.trim();
           if (!targetPath) {
             const parent = this.deps.getMainWindow();
@@ -626,7 +632,10 @@ export class WorkspaceRuntimeController {
         folderPath?: string
       ): Promise<IpcResult<{ canceled: boolean; catalog: BookshelfCatalogState }>> =>
         wrapIpc(async () => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           let targetPath = folderPath?.trim();
           if (!targetPath) {
             const parent = this.deps.getMainWindow();
@@ -663,7 +672,10 @@ export class WorkspaceRuntimeController {
         }>
       > =>
         wrapIpc(() => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           return createBookshelfBook(this.deps.settingsStore, payload);
         })
     );
@@ -672,7 +684,10 @@ export class WorkspaceRuntimeController {
       "bookshelf:pickCoverImage",
       (event): Promise<IpcResult<{ canceled: boolean; path?: string }>> =>
         wrapIpc(async () => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           const parent = this.deps.getMainWindow();
           const picked = parent
             ? await dialog.showOpenDialog(parent, {
@@ -699,7 +714,10 @@ export class WorkspaceRuntimeController {
         payload: { bookRoot: string; imagePath: string }
       ): Promise<IpcResult<BookshelfCatalogState>> =>
         wrapIpc(() => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
           setBookCoverFromFile(realBook, payload.imagePath);
           return listBookshelfCatalog(this.deps.settingsStore);
@@ -710,7 +728,10 @@ export class WorkspaceRuntimeController {
       "bookshelf:clearCover",
       (event, payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>> =>
         wrapIpc(() => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
           clearBookCover(realBook);
           return listBookshelfCatalog(this.deps.settingsStore);
@@ -721,7 +742,10 @@ export class WorkspaceRuntimeController {
       "bookshelf:removeFromShelf",
       (event, payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>> =>
         wrapIpc(() => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           return removeBookFromBookshelf(this.deps.settingsStore, payload.bookRoot);
         })
     );
@@ -730,7 +754,10 @@ export class WorkspaceRuntimeController {
       "bookshelf:revealFolder",
       (event, payload: { bookRoot: string }): Promise<IpcResult<{ revealed: boolean }>> =>
         wrapIpc(() => {
-          assertTrustedIpcSender(event);
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
           const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
           shell.showItemInFolder(realBook);
           return { revealed: true };

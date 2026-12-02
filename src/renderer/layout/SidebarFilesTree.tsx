@@ -191,18 +191,22 @@ export function SidebarFilesTree() {
     const cleanText = cleanMarkdownForPureCopy(readRes.data.content).trim();
     const cardTitle = stripDocExtension(node.name);
     const bookRelPath = toBookRelPath(targetBook, snapshot.mode, node.relPath);
-    const cardStore = useCardStore.getState();
-    if (cardStore.bookRoot !== targetBook.bookRoot) {
-      await cardStore.loadCards(targetBook.id, targetBook.bookRoot);
-    }
-    await useCardStore.getState().upsertCard({
-      title: cardTitle,
-      content: cleanText || readRes.data.content.trim(),
-      origin: {
-        kind: "doc-whole",
-        relPath: bookRelPath
+    const res = await useCardStore.getState().upsertCardForBook(
+      targetBook.id,
+      targetBook.bookRoot,
+      {
+        title: cardTitle,
+        content: cleanText || readRes.data.content.trim(),
+        origin: {
+          kind: "doc-whole",
+          relPath: bookRelPath
+        }
       }
-    });
+    );
+    if (!res.ok) {
+      flashStatus(`生成卡片失败：${res.error}`);
+      return;
+    }
     flashStatus(`已从「${cardTitle}」生成卡片`);
   };
 

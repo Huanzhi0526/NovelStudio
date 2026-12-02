@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync
 } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { BOOK_CONFIG_DIR, MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { countNovelNetWords } from "../../shared/markdown-clean";
 import type {
@@ -80,7 +84,7 @@ export function computeCoverColorIndex(title: string): number {
 
 export function detectCoverImageFormat(buf: Buffer): DetectedImageFormat | null {
   if (
-    buf.length >= 8 &&
+    buf.length >= 24 &&
     buf[0] === 0x89 &&
     buf[1] === 0x50 &&
     buf[2] === 0x4e &&
@@ -88,21 +92,165 @@ export function detectCoverImageFormat(buf: Buffer): DetectedImageFormat | null 
     buf[4] === 0x0d &&
     buf[5] === 0x0a &&
     buf[6] === 0x1a &&
-    buf[7] === 0x0a
+    buf[7] === 0x0a &&
+    buf.subarray(12, 16).toString("ascii") === "IHDR"
   ) {
-    return { ext: "png", mime: "image/png" };
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    if (width > 0 && height > 0 && width <= 16_384 && height <= 16_384) {
+      return { ext: "png", mime: "image/png" };
+    }
+    return null;
   }
-  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-    return { ext: "jpg", mime: "image/jpeg" };
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    // Verify JPEG contains a valid SOF frame marker with positive dimensions
+    let offset = 2;
+    while (offset + 4 < buf.length) {
+      if (buf[offset] !== 0xff) break;
+      while (offset < buf.length && buf[offset] === 0xff) offset += 1;
+      if (offset >= buf.length) break;
+      const marker = buf[offset];
+      offset += 1;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (offset + 2 > buf.length) break;
+      const segLen = buf.readUInt16BE(offset);
+      if (segLen < 2 || offset + segLen > buf.length) break;
+      const isSof =
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf);
+      if (isSof && segLen >= 7 && offset + 7 <= buf.length) {
+        const height = buf.readUInt16BE(offset + 3);
+        const width = buf.readUInt16BE(offset + 5);
+        if (width > 0 && height > 0 && width <= 16_384 && height <= 16_384) {
+          return { ext: "jpg", mime: "image/jpeg" };
+        }
+        return null;
+      }
+      offset += segLen;
+    }
+    return null;
   }
   if (
-    buf.length >= 12 &&
+    buf.length >= 20 &&
     buf.subarray(0, 4).toString("ascii") === "RIFF" &&
     buf.subarray(8, 12).toString("ascii") === "WEBP"
   ) {
-    return { ext: "webp", mime: "image/webp" };
+    const chunk = buf.subarray(12, 16).toString("ascii");
+    if (chunk === "VP8 " && buf.length >= 30) {
+      const width = buf.readUInt16LE(26) & 0x3fff;
+      const height = buf.readUInt16LE(28) & 0x3fff;
+      if (width > 0 && height > 0) return { ext: "webp", mime: "image/webp" };
+      return null;
+    }
+    if (chunk === "VP8L" && buf.length >= 25 && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      if (width > 0 && height > 0) return { ext: "webp", mime: "image/webp" };
+      return null;
+    }
+    if (chunk === "VP8X" && buf.length >= 30) {
+      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      if (width > 0 && height > 0) return { ext: "webp", mime: "image/webp" };
+      return null;
+    }
+    return null;
   }
   return null;
+}
+
+function readBoundedFile(filePath: string, maxBytes: number): Buffer {
+  const fd = openSync(filePath, "r");
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size <= 0) {
+      throw new SandboxError("INVALID_IMAGE", "封面图片文件为空");
+    }
+    if (st.size > maxBytes) {
+      throw new SandboxError("FILE_TOO_LARGE", "封面图片大小不能超过 5MB");
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const chunkBuf = Buffer.allocUnsafe(64 * 1024);
+    while (true) {
+      const bytesRead = readSync(fd, chunkBuf, 0, chunkBuf.length, null);
+      if (bytesRead <= 0) break;
+      total += bytesRead;
+      if (total > maxBytes) {
+        throw new SandboxError("FILE_TOO_LARGE", "封面图片大小不能超过 5MB");
+      }
+      chunks.push(Buffer.from(chunkBuf.subarray(0, bytesRead)));
+    }
+    if (total <= 0) {
+      throw new SandboxError("INVALID_IMAGE", "封面图片文件为空");
+    }
+    return Buffer.concat(chunks, total);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readAndValidateCoverImage(sourceImagePath: string): {
+  buf: Buffer;
+  fmt: DetectedImageFormat;
+} {
+  assertSafePathInput(sourceImagePath, "封面图片");
+  if (!isAbsolute(sourceImagePath)) {
+    throw new SandboxError("INVALID_PATH", "封面图片路径必须是绝对路径");
+  }
+  const resolvedSource = resolve(sourceImagePath);
+  if (!existsSync(resolvedSource)) {
+    throw new SandboxError("FILE_NOT_FOUND", `找不到封面图片: ${sourceImagePath}`);
+  }
+  const srcLst = lstatSync(resolvedSource);
+  if (srcLst.isSymbolicLink() || !srcLst.isFile()) {
+    throw new SandboxError("SYMLINK_FORBIDDEN", "封面图片必须为常规文件（禁止符号链接）");
+  }
+  const realParent = realpathSync(dirname(resolvedSource));
+  const realSource = realpathSync(resolvedSource);
+  if (dirname(realSource) !== realParent) {
+    throw new SandboxError("SYMLINK_FORBIDDEN", "封面图片路径包含非法符号链接");
+  }
+  const buf = readBoundedFile(realSource, MAX_COVER_BYTES);
+  const fmt = detectCoverImageFormat(buf);
+  if (!fmt) {
+    throw new SandboxError(
+      "INVALID_IMAGE",
+      "封面图片格式无效或已损坏，仅支持有效的 PNG / JPEG / WEBP 图片"
+    );
+  }
+  return { buf, fmt };
+}
+
+function assertNotInsideProtectedBookTree(realTargetParent: string): void {
+  let cursor = realTargetParent;
+  for (let depth = 0; depth < 64; depth++) {
+    const seg = basename(cursor);
+    if (
+      seg.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase() ||
+      seg.toLowerCase() === BOOK_CONFIG_DIR.toLowerCase()
+    ) {
+      throw new SandboxError(
+        "FORBIDDEN_BOOK_PARENT",
+        "不能在正文目录或作品内部配置目录中新建作品"
+      );
+    }
+    if (detectWorkspaceMode(cursor) === "single-book") {
+      throw new SandboxError(
+        "SINGLE_BOOK_MODE",
+        "目标目录位于已有作品内部，无法在单部作品内部嵌套新建作品"
+      );
+    }
+    const parent = dirname(cursor);
+    if (!parent || parent === cursor) break;
+    cursor = parent;
+  }
 }
 
 function readBookCoverDataUrl(realBookRoot: string): string | undefined {
@@ -285,41 +433,11 @@ export function listBookshelfCatalog(settingsStore: AppSettingsStore): Bookshelf
   };
 }
 
-export function setBookCoverFromFile(
-  bookRoot: string,
-  sourceImagePath: string
+function writeValidatedCoverToBook(
+  realBookRoot: string,
+  cover: { buf: Buffer; fmt: DetectedImageFormat }
 ): { coverPath: string; coverDataUrl: string } {
-  const realBookRoot = resolveExistingDir(bookRoot, "作品根目录");
-  assertSafePathInput(sourceImagePath, "封面图片");
-  if (!isAbsolute(sourceImagePath)) {
-    throw new SandboxError("INVALID_PATH", "封面图片路径必须是绝对路径");
-  }
-  const resolvedSource = resolve(sourceImagePath);
-  if (!existsSync(resolvedSource)) {
-    throw new SandboxError("FILE_NOT_FOUND", `找不到封面图片: ${sourceImagePath}`);
-  }
-  const srcLst = lstatSync(resolvedSource);
-  if (srcLst.isSymbolicLink() || !srcLst.isFile()) {
-    throw new SandboxError("SYMLINK_FORBIDDEN", "封面图片必须为常规文件（禁止符号链接）");
-  }
-  const realSource = realpathSync(resolvedSource);
-  const st = statSync(realSource);
-  if (!st.isFile() || st.size <= 0) {
-    throw new SandboxError("INVALID_IMAGE", "封面图片文件为空");
-  }
-  if (st.size > MAX_COVER_BYTES) {
-    throw new SandboxError("FILE_TOO_LARGE", "封面图片大小不能超过 5MB");
-  }
-
-  const buf = readFileSync(realSource);
-  const fmt = detectCoverImageFormat(buf);
-  if (!fmt) {
-    throw new SandboxError(
-      "INVALID_IMAGE",
-      "封面图片格式无效，仅支持有效的 PNG / JPEG / WEBP 图片"
-    );
-  }
-
+  const { buf, fmt } = cover;
   const configDir = join(realBookRoot, BOOK_CONFIG_DIR);
   assertNoSymlinkInChain(realBookRoot, configDir);
   mkdirSync(configDir, { recursive: true });
@@ -367,6 +485,15 @@ export function setBookCoverFromFile(
     coverPath: targetAbs,
     coverDataUrl: `data:${fmt.mime};base64,${buf.toString("base64")}`
   };
+}
+
+export function setBookCoverFromFile(
+  bookRoot: string,
+  sourceImagePath: string
+): { coverPath: string; coverDataUrl: string } {
+  const realBookRoot = resolveExistingDir(bookRoot, "作品根目录");
+  const cover = readAndValidateCoverImage(sourceImagePath);
+  return writeValidatedCoverToBook(realBookRoot, cover);
 }
 
 export function clearBookCover(bookRoot: string): { cleared: boolean } {
@@ -428,9 +555,12 @@ export function createBookshelfBook(
   if (!targetParent) {
     throw new SandboxError("NO_PRIMARY_VAULT", "尚未设置主书库目录，请先选择存放目录或绑定主书库");
   }
-  if (detectWorkspaceMode(targetParent) === "single-book") {
-    throw new SandboxError("SINGLE_BOOK_MODE", "当前目录为单部作品，无法在其内部新建作品");
-  }
+  assertNotInsideProtectedBookTree(targetParent);
+
+  // Pre-validate cover image before creating any files on disk
+  const validatedCover = payload.coverImagePath?.trim()
+    ? readAndValidateCoverImage(payload.coverImagePath.trim())
+    : null;
 
   const bookDir = resolve(targetParent, title);
   if (existsSync(bookDir)) {
@@ -438,19 +568,29 @@ export function createBookshelfBook(
   }
 
   mkdirSync(bookDir, { recursive: false });
-  const realBook = realpathSync(bookDir);
-  if (!isStrictlyInside(targetParent, realBook)) {
-    throw new SandboxError("PATH_TRAVERSAL", "新建作品目录越界");
-  }
+  let realBook: string;
+  try {
+    realBook = realpathSync(bookDir);
+    if (!isStrictlyInside(targetParent, realBook)) {
+      throw new SandboxError("PATH_TRAVERSAL", "新建作品目录越界");
+    }
 
-  scaffoldBookFolder(realBook, title);
-  const firstChapterAbs = join(realBook, MANUSCRIPT_DIR_NAME, "第一章.md");
-  if (!existsSync(firstChapterAbs)) {
-    atomicWriteInsideRoot(realBook, firstChapterAbs, "");
-  }
+    scaffoldBookFolder(realBook, title);
+    const firstChapterAbs = join(realBook, MANUSCRIPT_DIR_NAME, "第一章.md");
+    if (!existsSync(firstChapterAbs)) {
+      atomicWriteInsideRoot(realBook, firstChapterAbs, "");
+    }
 
-  if (payload.coverImagePath?.trim()) {
-    setBookCoverFromFile(realBook, payload.coverImagePath.trim());
+    if (validatedCover) {
+      writeValidatedCoverToBook(realBook, validatedCover);
+    }
+  } catch (err) {
+    try {
+      rmSync(bookDir, { recursive: true, force: true });
+    } catch {
+      // ignore rollback cleanup failure
+    }
+    throw err;
   }
 
   const inPrimaryVault = Boolean(primaryVaultPath && sameCanonicalPath(targetParent, primaryVaultPath));
@@ -492,20 +632,23 @@ export function removeBookFromBookshelf(
   const canonicalTarget = tryCanonicalizeAnyPath(bookRoot);
   const current = settingsStore.load();
 
-  const nextStandalone = (current.standaloneBookPaths ?? []).filter((p) => {
-    const canon = tryCanonicalizeAnyPath(p);
-    return !sameCanonicalPath(canon, canonicalTarget) && !sameCanonicalPath(p, bookRoot);
-  });
+  const matchesTarget = (raw: string) => {
+    const canon = tryCanonicalizeAnyPath(raw);
+    return sameCanonicalPath(canon, canonicalTarget) || sameCanonicalPath(raw, bookRoot);
+  };
 
-  const nextRecent = current.recentWorkspaces.filter((r) => {
-    const canon = tryCanonicalizeAnyPath(r.path);
-    return !sameCanonicalPath(canon, canonicalTarget) && !sameCanonicalPath(r.path, bookRoot);
-  });
+  const wasListed =
+    (current.standaloneBookPaths ?? []).some(matchesTarget) ||
+    current.recentWorkspaces.some((r) => matchesTarget(r.path)) ||
+    Boolean(current.lastWorkspacePath && matchesTarget(current.lastWorkspacePath));
+  if (!wasListed) {
+    throw new SandboxError("BOOK_NOT_FOUND", "目标目录未在书架记录中，无法移除");
+  }
 
+  const nextStandalone = (current.standaloneBookPaths ?? []).filter((p) => !matchesTarget(p));
+  const nextRecent = current.recentWorkspaces.filter((r) => !matchesTarget(r.path));
   const nextLast =
-    current.lastWorkspacePath &&
-    (sameCanonicalPath(tryCanonicalizeAnyPath(current.lastWorkspacePath), canonicalTarget) ||
-      sameCanonicalPath(current.lastWorkspacePath, bookRoot))
+    current.lastWorkspacePath && matchesTarget(current.lastWorkspacePath)
       ? null
       : current.lastWorkspacePath;
 

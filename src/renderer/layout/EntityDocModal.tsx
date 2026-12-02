@@ -46,7 +46,7 @@ export function EntityDocModal() {
         ) : null
       }
     >
-      {entityModalRelPath && <NovelEditorPane relPath={entityModalRelPath} />}
+      {entityModalRelPath && <NovelEditorPane relPath={entityModalRelPath} isSecondary />}
     </ModalShell>
   );
 }

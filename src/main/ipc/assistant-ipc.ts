@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { type BrowserWindow, ipcMain } from "electron";
 import type {
   AssistantBookScopePayload,
   AssistantRuntimeState,
@@ -8,7 +8,13 @@ import type {
   SkillsOverviewState
 } from "../../shared/types";
 import type { AssistantService } from "../agent/assistant-service";
+import { resolveScopedBook } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
+
+export interface AssistantIpcDeps {
+  getMainWindow?: () => BrowserWindow | null;
+  getWorkspaceRootForSender?: (senderId: number) => string | null;
+}
 
 function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
   return Promise.resolve()
@@ -23,7 +29,10 @@ function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
     });
 }
 
-export function registerAssistantIpcHandlers(assistantService: AssistantService): void {
+export function registerAssistantIpcHandlers(
+  assistantService: AssistantService,
+  deps?: AssistantIpcDeps
+): void {
   ipcMain.handle(
     "assistant:getState",
     (event, scope?: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>> =>
@@ -173,8 +182,20 @@ export function registerAssistantIpcHandlers(assistantService: AssistantService)
       payload: { path: string; bookKey?: string }
     ): Promise<IpcResult<{ imported: SkillPackageInfo; overview: SkillsOverviewState }>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
-        return assistantService.importSkillFromPath(payload?.path ?? "", payload?.bookKey);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps?.getMainWindow?.() ?? null
+        });
+        let authorizedBookKey: string | undefined;
+        const rawBookKey = typeof payload?.bookKey === "string" ? payload.bookKey.trim() : "";
+        if (rawBookKey && deps?.getWorkspaceRootForSender) {
+          const scoped = resolveScopedBook(
+            () => deps.getWorkspaceRootForSender!(event.sender.id),
+            { bookRoot: rawBookKey }
+          );
+          authorizedBookKey = scoped.bookRoot;
+        }
+        return assistantService.importSkillFromPath(payload?.path ?? "", authorizedBookKey);
       })
   );
 }

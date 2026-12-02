@@ -11,6 +11,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import {
   AGENTS_FILENAME,
   BOARD_CONFIG_FILENAME,
+  BOARD_LEGACY_BACKUP_FILENAME,
   BOOK_CONFIG_DIR,
   BOOK_PREFS_FILENAME,
   CARDS_CONFIG_FILENAME,
@@ -43,9 +44,9 @@ import {
   createDefaultBookPrefs,
   createEmptyBoard,
   createEmptyOrder,
-  validateBoard,
   validateBoardV1,
   validateBoardV2,
+  validateBoardV3,
   validateBookPrefs,
   validateOrderConfig
 } from "./book-config-schema";
@@ -469,7 +470,7 @@ export class VaultBookAdapter {
     assertSafePathInput(input.relPath, "快照路径");
     const normRel = input.relPath.split(/[\\/]+/).filter(Boolean).join("/");
     if (normRel === BOARD_REL_PATH) {
-      return this.restoreConfigJsonSnapshot(input, BOARD_CONFIG_FILENAME, BOARD_REL_PATH, validateBoard);
+      return this.restoreBoardSnapshot(input);
     }
     if (normRel === CARDS_REL_PATH) {
       return this.restoreConfigJsonSnapshot(
@@ -579,6 +580,103 @@ export class VaultBookAdapter {
     return { ...writeResult, entry: { header: `${ts} · ${cleanTitle}`, title: cleanTitle, body: cleanContent, raw: entryText } };
   }
 
+  private migrateAndPersistLegacyBoard(
+    legacyRec: Record<string, unknown>,
+    options?: { saveBackupIfMissing?: boolean; rawLegacyJson?: string }
+  ): { board: BookVisualBoard; snapshot: FileWriteSnapshot } {
+    const v2 =
+      legacyRec.version === 1
+        ? migrateBoardV1ToV2(validateBoardV1(legacyRec))
+        : validateBoardV2(legacyRec);
+    const existingCards = this.readCards();
+    const { board: rawV3, migratedCards } = migrateBoardV2ToV3(v2, existingCards);
+    const validatedV3 = validateBoardV3(rawV3);
+
+    let nextCollection: BookCardCollection | null = null;
+    if (migratedCards.length > 0) {
+      const existingIds = new Set(existingCards.cards.map((c) => c.id));
+      const mergedCards = [...existingCards.cards];
+      for (const card of migratedCards) {
+        if (!existingIds.has(card.id)) {
+          existingIds.add(card.id);
+          mergedCards.push(card);
+        }
+      }
+      // Preflight validate BOTH cards.json and board.json before writing either file
+      nextCollection = validateCardCollection({
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        cards: mergedCards
+      });
+    }
+
+    if (options?.saveBackupIfMissing) {
+      const backupAbs = resolveBookConfigFile(this.bookRoot, BOARD_LEGACY_BACKUP_FILENAME);
+      if (!existsSync(backupAbs)) {
+        const backupText =
+          options.rawLegacyJson ?? `${JSON.stringify(legacyRec, null, 2)}\n`;
+        atomicWriteInsideRoot(this.bookRoot, backupAbs, backupText);
+      }
+    }
+
+    if (nextCollection) {
+      writeBookConfigJson(
+        this.bookRoot,
+        CARDS_CONFIG_FILENAME,
+        CARDS_REL_PATH,
+        nextCollection
+      );
+    }
+    const snapshot = writeBookConfigJson(
+      this.bookRoot,
+      BOARD_CONFIG_FILENAME,
+      BOARD_REL_PATH,
+      validatedV3
+    );
+    return { board: validatedV3, snapshot };
+  }
+
+  private restoreBoardSnapshot(
+    input: RestoreSnapshotInput
+  ): { relPath: string; restored: boolean; existedBefore: boolean } {
+    const targetAbs = resolveBookConfigFile(this.bookRoot, BOARD_CONFIG_FILENAME);
+    resolveCanonicalBookRelPath(this.bookRoot, targetAbs, {
+      allowManuscript: false,
+      allowConfigJson: true
+    });
+    if (!input.existedBefore) {
+      return this.restoreConfigJsonSnapshot(
+        input,
+        BOARD_CONFIG_FILENAME,
+        BOARD_REL_PATH,
+        validateBoardV3
+      );
+    }
+    const beforeContent = input.beforeContent ?? "";
+    if (typeof beforeContent !== "string" || beforeContent.includes("\0")) {
+      throw new SandboxError("INVALID_SNAPSHOT", "board.json 快照内容无效，无法恢复");
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(beforeContent) as unknown;
+    } catch {
+      throw new BookConfigValidationError("INVALID_JSON", "board.json 快照不是合法 JSON");
+    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, unknown>;
+      if (rec.version === 1 || rec.version === 2) {
+        this.migrateAndPersistLegacyBoard(rec, {
+          saveBackupIfMissing: true,
+          rawLegacyJson: beforeContent
+        });
+        return { relPath: BOARD_REL_PATH, restored: true, existedBefore: true };
+      }
+    }
+    const normalizedJson = `${JSON.stringify(validateBoardV3(parsed), null, 2)}\n`;
+    atomicWriteInsideRoot(this.bookRoot, targetAbs, normalizedJson);
+    return { relPath: BOARD_REL_PATH, restored: true, existedBefore: true };
+  }
+
   readBoard(): BookVisualBoard {
     const targetAbs = resolveBookConfigFile(this.bookRoot, BOARD_CONFIG_FILENAME);
     if (!existsSync(targetAbs)) return createEmptyBoard();
@@ -590,42 +688,29 @@ export class VaultBookAdapter {
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const rec = parsed as Record<string, unknown>;
       if (rec.version === 1 || rec.version === 2) {
-        const v2 =
-          rec.version === 1
-            ? migrateBoardV1ToV2(validateBoardV1(rec))
-            : validateBoardV2(rec);
-        const existingCards = this.readCards();
-        const { board: v3, migratedCards } = migrateBoardV2ToV3(v2, existingCards);
-        if (migratedCards.length > 0) {
-          const existingIds = new Set(existingCards.cards.map((c) => c.id));
-          const mergedCards = [...existingCards.cards];
-          for (const card of migratedCards) {
-            if (!existingIds.has(card.id)) {
-              existingIds.add(card.id);
-              mergedCards.push(card);
-            }
-          }
-          const nextCollection: BookCardCollection = validateCardCollection({
-            version: 1,
-            updatedAt: new Date().toISOString(),
-            cards: mergedCards
-          });
-          writeBookConfigJson(
-            this.bookRoot,
-            CARDS_CONFIG_FILENAME,
-            CARDS_REL_PATH,
-            nextCollection
-          );
-        }
-        writeBookConfigJson(this.bookRoot, BOARD_CONFIG_FILENAME, BOARD_REL_PATH, v3);
-        return v3;
+        const rawLegacyJson = readFileSync(realTarget, "utf8");
+        return this.migrateAndPersistLegacyBoard(rec, {
+          saveBackupIfMissing: true,
+          rawLegacyJson
+        }).board;
       }
     }
-    return validateBoard(parsed);
+    return validateBoardV3(parsed);
   }
 
   writeBoard(board: unknown): FileWriteSnapshot {
-    return writeBookConfigJson(this.bookRoot, BOARD_CONFIG_FILENAME, BOARD_REL_PATH, validateBoard(board));
+    if (board && typeof board === "object" && !Array.isArray(board)) {
+      const rec = board as Record<string, unknown>;
+      if (rec.version === 1 || rec.version === 2) {
+        return this.migrateAndPersistLegacyBoard(rec).snapshot;
+      }
+    }
+    return writeBookConfigJson(
+      this.bookRoot,
+      BOARD_CONFIG_FILENAME,
+      BOARD_REL_PATH,
+      validateBoardV3(board)
+    );
   }
 
   patchBoard(ops: ReadonlyArray<BoardPatchOp>): FileWriteSnapshot & { board: BookVisualBoard } {

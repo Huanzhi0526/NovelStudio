@@ -228,23 +228,26 @@ describe("v0.5.0 Independent Cards, Export Guards, Board v3 Migration & Card MCP
         size: { width: 520, height: 340 }
       }
     ]);
-    // node-a absolute position = (100+25, 200+45) = (125, 245)
+    // node-a absolute position = (100+25, 200+45) = (125, 245);
+    // grp-1 had connected edge e-grp -> preserved via companion anchor card grp-1-note
     expect(migratedBoard.pages[0].placements).toEqual([
+      { id: "grp-1-note", cardId: "grp-1-note", position: { x: 116, y: 244 } },
       { id: "node-a", cardId: "node-a", position: { x: 125, y: 245 } },
       { id: "node-b", cardId: "node-b", position: { x: 700, y: 220 } }
     ]);
-    // Group edge dropped; valid card-to-card edge kept
+    // Both card-to-card edge and remapped group edge preserved losslessly
     expect(migratedBoard.pages[0].edges).toEqual([
-      { id: "e-ab", source: "node-a", target: "node-b", label: "因果" }
+      { id: "e-ab", source: "node-a", target: "node-b", label: "因果" },
+      { id: "e-grp", source: "grp-1-note", target: "node-b" }
     ]);
 
     // Persisted board.json on disk is now v3
     const persistedBoard = JSON.parse(readFileSync(boardPath, "utf8")) as { version: number };
     expect(persistedBoard.version).toBe(3);
 
-    // cards.json contains existing card + 2 page cards + 1 scratchpad card = 4
+    // cards.json contains existing card + 1 group anchor card + 2 page cards + 1 scratchpad card = 5
     const cards = adapter.readCards().cards;
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(5);
     expect(cards.find((c) => c.id === "existing-card")?.title).toBe("已有卡片");
     expect(cards.find((c) => c.id === "node-a")).toMatchObject({
       title: "开篇遇雨",
@@ -276,7 +279,7 @@ describe("v0.5.0 Independent Cards, Export Guards, Board v3 Migration & Card MCP
         }
       ]
     });
-    expect(collideRes.board.pages[0].placements[0].cardId).toBe("node-a-2");
+    expect(collideRes.board.pages[0].placements.find((p) => p.id === "node-a")?.cardId).toBe("node-a-2");
     expect(collideRes.migratedCards.some((c) => c.id === "node-a-2")).toBe(true);
 
     // Verify v3 patch operations

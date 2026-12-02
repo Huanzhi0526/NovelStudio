@@ -457,7 +457,8 @@ console.log(JSON.stringify({ type: "agent_message", delta: "CODEX_ARGS=" + args.
     };
     expect(createPiModelFromConnection(baseConn, "default").thinkingLevel).toBe("medium");
     expect(createPiModelFromConnection(baseConn, "off").thinkingLevel).toBe("off");
-    expect(createPiModelFromConnection(baseConn, "off").model.reasoning).toBe(false);
+    // Pi SDK requires model.reasoning === true to emit explicit disable parameters when thinkingLevel === "off".
+    expect(createPiModelFromConnection(baseConn, "off").model.reasoning).toBe(true);
     expect(createPiModelFromConnection(baseConn, "xhigh").thinkingLevel).toBe("xhigh");
 
     const nonReasonConn = { ...baseConn, model: "gpt-4o" };

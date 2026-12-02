@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { CaretDown, CaretUp, DotsSixVertical, X } from "@phosphor-icons/react";
 import { BOOK_CARD_COLORS, type BookCard, type BookCardColor } from "../../shared/types";
-import { useCardStore } from "../stores/card-store";
+import { clampFloatingPosition, useCardStore } from "../stores/card-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
 interface FloatingStickyCardItemProps {
@@ -11,9 +11,6 @@ interface FloatingStickyCardItemProps {
   onUnpin: (id: string) => void;
   onUpsert: (id: string, patch: { title: string; content: string; color: BookCardColor }) => void;
 }
-
-const CARD_WIDTH = 264;
-const CARD_MIN_Y = 48;
 
 function FloatingStickyCardItem({
   card,
@@ -38,12 +35,6 @@ function FloatingStickyCardItem({
     }
   }, [card.id, card.title, card.content, card.updatedAt]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
   const flushSave = (overrideColor?: BookCardColor) => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -59,6 +50,15 @@ function FloatingStickyCardItem({
       color: overrideColor ?? cur.color
     });
   };
+  const flushSaveRef = useRef(flushSave);
+  flushSaveRef.current = flushSave;
+
+  useEffect(() => {
+    return () => {
+      flushSaveRef.current();
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const scheduleSave = () => {
     dirtyRef.current = true;
@@ -68,21 +68,23 @@ function FloatingStickyCardItem({
     }, 450);
   };
 
+  const clampedPos = clampFloatingPosition(position);
+
   const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, input")) return;
     e.preventDefault();
     const startX = e.clientX;
     const startY = e.clientY;
-    const origX = position.x;
-    const origY = position.y;
+    const origX = clampedPos.x;
+    const origY = clampedPos.y;
 
     const onPointerMove = (ev: PointerEvent) => {
-      const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-      const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-      const nextX = Math.max(12, Math.min(vw - CARD_WIDTH - 12, origX + (ev.clientX - startX)));
-      const nextY = Math.max(CARD_MIN_Y, Math.min(vh - 72, origY + (ev.clientY - startY)));
-      onMove(card.id, { x: nextX, y: nextY });
+      const next = clampFloatingPosition({
+        x: origX + (ev.clientX - startX),
+        y: origY + (ev.clientY - startY)
+      });
+      onMove(card.id, next);
     };
 
     const onPointerUp = () => {
@@ -97,7 +99,7 @@ function FloatingStickyCardItem({
   return (
     <section
       className={`ns-floating-sticky-card is-color-${card.color} ${collapsed ? "is-collapsed" : ""}`}
-      style={{ left: `${position.x}px`, top: `${position.y}px` }}
+      style={{ left: `${clampedPos.x}px`, top: `${clampedPos.y}px` }}
       aria-label={`悬浮便签：${card.title}`}
     >
       <div
@@ -188,11 +190,24 @@ export function FloatingStickyCards() {
   const setFloatingPosition = useCardStore((s) => s.setFloatingPosition);
   const unpinFloatingCard = useCardStore((s) => s.unpinFloatingCard);
   const upsertCard = useCardStore((s) => s.upsertCard);
-  const initCardsSubscription = useCardStore((s) => s.initCardsSubscription);
+  const [, setViewportTick] = useState(0);
 
   useEffect(() => {
-    return initCardsSubscription();
-  }, [initCardsSubscription]);
+    const onResize = () => {
+      const curState = useCardStore.getState();
+      for (const fid of curState.floatingCardIds) {
+        const p = curState.floatingPositions[fid];
+        if (!p) continue;
+        const clamped = clampFloatingPosition(p);
+        if (clamped.x !== p.x || clamped.y !== p.y) {
+          curState.setFloatingPosition(fid, clamped);
+        }
+      }
+      setViewportTick((v) => v + 1);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   if (viewMode !== "workbench" || floatingCardIds.length === 0) {
     return null;
@@ -206,7 +221,9 @@ export function FloatingStickyCards() {
       {visibleIds.map((id, idx) => {
         const card = cardMap.get(id);
         if (!card) return null;
-        const pos = floatingPositions[id] ?? { x: 420 + idx * 24, y: 84 + idx * 36 };
+        const pos = clampFloatingPosition(
+          floatingPositions[id] ?? { x: 420 + idx * 24, y: 84 + idx * 36 }
+        );
         return (
           <FloatingStickyCardItem
             key={card.id}

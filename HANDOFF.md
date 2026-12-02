@@ -3,11 +3,32 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **`v0.5.0` 需求归档与架构规划已完成（2026-12-02）**，待进入 Milestone 1 施工：已基于作者图文反馈与作家助手桌面端参考视频归档 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md)，并通过 `/grill-me` 对齐 8 项核心决策落盘 [v0.5.0 开发方案](docs/plans/v0.5.0.md) 与 [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
-- **`v0.4.0` 已于 2026-12-02 正式发布**，Milestone 1–5 已完成。三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
-- 本地许可证扫描、类型检查、37 套件共 174 项测试、生产构建、Linux x64 AppImage 与 deb 打包及更新清单校验均通过。
-- 历史需求与架构决策见 [v0.3.0 反馈](docs/feedback/v0.3.0.md) · [v0.4.0 开发方案](docs/plans/v0.4.0.md) · [外部知识库与故事线画布 ADR](docs/adr/0004-agent-driven-kb-connector-and-unified-storyline-canvas.md)。
+- **`v0.5.0` Milestone 1–5 研发、双模型独立交叉审阅与主控全量收口加固已完成（2026-12-03）**，即将进入 Stage 4 跨平台打包与正式发版（由 GPT Sol 负责执行版本升级、Linux 预打包校验、`main` + `v0.5.0` 标签推送、三端 CI 与四目标 GitHub Release 验收）。
+- 本地全量工程门禁均已通过：`check-licenses`（693 包 0 违规）、`typecheck`（0 errors）、`vitest`（40 套件 191 用例全绿）、`electron-vite build` 全通过、全渲染端零原生 `<select>`、零样式硬编码色值（`tokens.css` 以外）。
+- **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
+- 需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性。
+
+## v0.5.0 里程碑交付记录（2026-12-03）
+
+### v0.5.0 Stage 1（Milestone 1–5 研发落地，`e9e0913` / `e9215dd`）
+- **M1 视觉底座与去默认风控件**：离线捆绑 SIL OFL 1.1 **思源黑体（Noto Sans SC）** 与 Phosphor 图标体系，落地 `FlatSelect` / `SwitchToggle` / `MinimalCheck` / `DropZoneBox` / `PathToken` 公共控件库；精简设置中心参考书架并支持拖拽路径直接导入开放 `SKILL.md` 技能包。
+- **M2 独立书架主页与顶栏导航**：新增 `bookshelf-catalog.ts` 与 `BookshelfHomeView`，统一聚合主书库多部作品与本地单书目录，支持随书封面图、净字数/章节统计与安全移出书架（不删文件）；顶栏改为 `[书架] | [当前作品]` 单活动作品标签切换。
+- **M3 一等公民卡片盒与悬浮便签**：落地 `.novel-studio/cards.json` 随书独立存储（`card-store.ts` / `cards-ipc.ts`）、5 项 AI `card_*` MCP 工具（总计 31 工具并接入 Checkpoint 撤回）、`CardBoxPanel` 与编辑区最多 3 张可拖拽跨章常驻的 `FloatingStickyCards`，支持正文选区/整篇文档快照建卡、溯源跳转与导出 `.md`（严禁覆盖 `正文/`）。
+- **M4 故事线白板 v3**：升级 `BookVisualBoard` 至 `version: 3`（`frames` / `placements` / `edges`），卡片升级为便签纸直编样式，支持左键框选/拖动双模式、`Ctrl+滚轮` 缩放、自由缩放背景画框、框选折线段/整图导出为新卡片，以及 `v1/v2 → v3` 自动迁移。
+- **M5 编辑器浮层、右侧多功能窄轨与 AI 体验升级**：编辑区顶栏新增「字体与排版」「背景与网格」快捷浮层及实线/虚线稿纸网格线；右键菜单升级为紧凑纵向列表；落地最右侧垂直窄轨（助手/卡片盒/双栏对照/知识库/伏笔）及设定浮窗「收到侧栏」；API 模型全面开放思考强度，对话 `≥ 1` 轮切模型自动触发 `<handoff_context>` 即时交接。
+
+### v0.5.0 Stage 2 & Stage 3：双模型独立交叉审阅与主控全量收口加固
+- **GPT 6.2 Sol (`high`) 系统与安全审阅修复**：
+  - **IPC 权限与跨窗隔离**：`requireMainWindow` 缺失主窗时 fail-closed；全部 9 项 `bookshelf:*` 与 `skills:importPath` 强制主窗校验及 `bookKey` 作用域核验；`board:changed` / `cards:changed` 改为按 `bookRoot` 精准隔离广播，消除跨书副窗口数据泄露。
+  - **技能导入与书架文件系统防线**：`SkillsManager` 严校验 `unsafeOriginalName` 拦阻 ZIP `../` 路径穿越、点前缀/保留名与目标符号链接，并改为 `.staging-*` + 可回滚备份交换；`bookshelf-catalog.ts` 拒绝在 `正文/` / `.novel-studio/` / 已有单书树内建书、建书名保留字校验、基于受限 `fd` 的 5MB 封面魔数/尺寸校验（先检封面再建目录、失败回滚）及未登记目录移出报错。
+  - **白板 v3 零丢数迁移与链接同步**：`VaultBookAdapter` 对 `readBoard` / `writeBoard` / `restoreSnapshot` 统一走 `migrateAndPersistLegacyBoard`（预检双文件 + 自动留存 `.novel-studio/board.legacy-backup.json` 一次备份），保留超长标题与旧分组备注/关联路径/跨组连线（通过画框内伴随锚点卡），重试幂等防重复；修复章节互换规范化重复触发卡片重映射问题，Windows 路径重映射不区分大小写；提升卡片上限至 10,000 张 / 100,000 字。
+  - **AI 思考参数与交接状态机**：Pi 模型工厂在显式 `off` 时保留 `model.reasoning = true` 以确保发送关停参数，新增 `resolveThinkingLevelMap` 透传 `xhigh`/`max` 并为 Claude 4.5+/5+ 启用 `forceAdaptiveThinking`；`AssistantService` 将回合前置逻辑纳入 `try/finally` 杜绝 `busy` 卡死、仅在回合成功后提交交接分割线与 `lastTargetSignature`，并在运行态下发权威 `currentTargetSignature` / `currentTargetLabel`。
+- **Claude Opus 5.5 (`high`) 前端架构与 UX 审阅修复**：
+  - 返书架时通过 CSS 隐藏保活 `.ns-workbench-main`（Dockview 标签/编辑器光标/撤销栈零丢失）；双编辑器同步改用最小字符 Diff 并抑制副编辑器重复自动保存定时器；新增 `backgroundOnly` 防止双栏对照/浮窗文档污染会话恢复标签；切换书目自动清理双栏/浮窗状态，书架导出等待切书成功后再开弹窗。
+  - `CardStore` 新增 `upsertCardForBook` 杜绝跨书劫持与静默丢错；悬浮便签层 z-index 降至顶栏与浮层侧栏下方并加入视口缩放实时防裁切与卸载刷盘；卡片删除带画布引用数确认并联动清理各页 placements/edges。
+  - 画框拖拽改为原子增量 `patchBoard` 并支持嵌套画框联动；`board-store.ts` 引入单调修订号防过期失败回滚；`StorylineCanvas` 保留选区态并规整导出卡片缩略折线；补齐全部剩余原生 `<select>` / 复选框替换为公共扁平控件，修复网格线段落间距、纵向菜单视口上限与浮窗内 `Esc` 隔离。
+- **回归测试补齐**：新增 [`tests/v05-review-regressions.test.ts`](tests/v05-review-regressions.test.ts)（6 项专项回归用例），同步完善 `tests/board-store.test.ts` 与卡片迁移断言；全部 40 套件 191 用例通过。
 
 ## v0.4.0 里程碑交付记录（2026-12-02）
 
@@ -233,11 +254,11 @@
 - [x] Milestone 1–4：一体化顶栏与写作体验、CLI 模型探测与自动交接、递归故事线白板、只读外部知识库。
 - [x] Milestone 5：三端 CI、四目标打包、更新清单校验与 10 项发布资产验收。 [版本方案](docs/plans/v0.4.0.md) · [发布记录](docs/releases/v0.4.0.md)
 
-### v0.5.0（规划已完成，详见 [`docs/feedback/v0.4.0.md`](docs/feedback/v0.4.0.md) · [`docs/plans/v0.5.0.md`](docs/plans/v0.5.0.md) · [`ADR 0005`](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)）
+### v0.5.0（Stage 1–3 已完成，待 Stage 4 跨平台发版验收，详见 [`docs/feedback/v0.4.0.md`](docs/feedback/v0.4.0.md) · [`docs/plans/v0.5.0.md`](docs/plans/v0.5.0.md) · [`ADR 0005`](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)）
 
-- [ ] Milestone 1：内嵌 SIL OFL 1.1 思源黑体与 Phosphor 图标底座、去「默认风」公共控件库（`FlatSelect`/`SwitchToggle`/`PathToken`/`DropZoneBox`）、参考书架瘦身与右上角按钮激活态修复
-- [ ] Milestone 2：启动「书架主页（Bookshelf Home）」、随书封面支持与顶栏 `[书架] | [当前作品 ×]` 单活动作品标签导航
-- [ ] Milestone 3：独立一等分类「卡片盒（`.novel-studio/cards.json`）」体系、段落/整文独立快照建卡与溯源跳转、置顶悬浮便签窗及 AI `card_*` MCP 工具
-- [ ] Milestone 4：故事线白板 v3（便签纸卡片样式、左键框选/拖动切换与 `Ctrl+滚轮` 缩放、自由缩放背景画框、框选折线段/整图导出为新卡片、`v2 → v3` 零丢数迁移）
-- [ ] Milestone 5：编辑顶栏即时「字体 / 背景横线」浮层、最右侧多功能垂直窄轨（助手/卡片盒/快捷双栏/知识库/伏笔 + 弹窗「收到侧栏」）、纵向右键菜单、API 思考强度开放与 `≥ 1` 轮切模型即时交接气泡 + 双维度交叉审阅收口
+- [x] Milestone 1：内嵌 SIL OFL 1.1 思源黑体与 Phosphor 图标底座、去「默认风」公共控件库（`FlatSelect`/`SwitchToggle`/`PathToken`/`DropZoneBox`）、参考书架瘦身与右上角按钮激活态修复
+- [x] Milestone 2：启动「书架主页（Bookshelf Home）」、随书封面支持与顶栏 `[书架] | [当前作品 ×]` 单活动作品标签导航
+- [x] Milestone 3：独立一等分类「卡片盒（`.novel-studio/cards.json`）」体系、段落/整文独立快照建卡与溯源跳转、置顶悬浮便签窗及 AI `card_*` MCP 工具
+- [x] Milestone 4：故事线白板 v3（便签纸卡片样式、左键框选/拖动切换与 `Ctrl+滚轮` 缩放、自由缩放背景画框、框选折线段/整图导出为新卡片、`v2 → v3` 零丢数迁移）
+- [x] Milestone 5：编辑顶栏即时「字体 / 背景横线」浮层、最右侧多功能垂直窄轨（助手/卡片盒/快捷双栏/知识库/伏笔 + 弹窗「收到侧栏」）、纵向右键菜单、API 思考强度开放与 `≥ 1` 轮切模型即时交接气泡 + 双维度交叉审阅收口
 - [ ] Milestone 6：全平台构建验证、更新清单校验与 `v0.5.0` 正式发版验收

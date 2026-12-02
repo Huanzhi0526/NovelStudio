@@ -303,9 +303,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           entry.workspaceMode === "single-book"
             ? (state.snapshot.books[0]?.id ?? ".")
             : entry.id;
-        set({ activeBookId: targetBookId, viewMode: "workbench" });
+        const switchedBook = state.activeBookId !== targetBookId;
+        set((prev) => ({
+          activeBookId: targetBookId,
+          viewMode: "workbench",
+          ...(switchedBook
+            ? {
+                dockedDocRelPath: null,
+                entityModalRelPath: null,
+                compareRelPath: null,
+                rightRailTab: prev.rightRailTab === "docked-doc" ? "assistant" : prev.rightRailTab
+              }
+            : {})
+        }));
         await ensureBookHasOpenTab(state.snapshot, targetBookId);
-        return;
+        return true;
       }
 
       const dirtyFiles = buildUnsavedFilesList(state);
@@ -314,9 +326,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           { kind: "open-bookshelf-book", entry },
           dirtyFiles
         );
-        return;
+        return false;
       }
       await performOpenBookshelfBook(entry);
+      const after = get();
+      return Boolean(
+        after.snapshot &&
+          sameWorkspacePath(after.snapshot.workspaceRoot, entry.workspaceRoot, getApi()?.platform)
+      );
     },
 
     closeActiveBookToHome: async (options) => {
@@ -460,7 +477,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     if (res.ok) set({ settings: res.data });
   },
 
-  setActiveBook: (bookId) => set({ activeBookId: bookId }),
+  setActiveBook: (bookId) =>
+    set((state) => {
+      if (state.activeBookId === bookId) return state;
+      return {
+        activeBookId: bookId,
+        dockedDocRelPath: null,
+        entityModalRelPath: null,
+        compareRelPath: null,
+        rightRailTab: state.rightRailTab === "docked-doc" ? "assistant" : state.rightRailTab
+      };
+    }),
   toggleBookLock: () => set((state) => ({ bookLocked: !state.bookLocked })),
 
   syncActiveBookFromFile: (relPath) => {

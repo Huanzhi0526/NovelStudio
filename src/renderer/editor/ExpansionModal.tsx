@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types";
 import { ModalShell } from "../layout/ModalShell";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
+import { MinimalCheck } from "../components/ui";
 
 const KIND_LABEL: Record<ResolvedMaterial["kind"], string> = {
   outline: "大纲",
@@ -399,15 +400,12 @@ export function ExpansionModal({
 
         <div className="ns-field-block">
           <div className="ns-materials-top">
-            <label className="ns-checkbox-label">
-              <input
-                type="checkbox"
-                checked={useMaterials}
-                disabled={!book}
-                onChange={(e) => setUseMaterials(e.target.checked)}
-              />
-              <span>同时读取本作品的大纲、角色和设定</span>
-            </label>
+            <MinimalCheck
+              checked={useMaterials}
+              disabled={!book}
+              onChange={setUseMaterials}
+              label="同时读取本作品的大纲、角色和设定"
+            />
             {book && useMaterials && (
               <button
                 type="button"

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { APP_EN_NAME, APP_NAME, APP_VERSION_FALLBACK } from "../../shared/brand";
 import { AssistantMarkdown } from "../assistant/AssistantMarkdown";
+import { SwitchToggle } from "../components/ui";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
 
@@ -295,19 +296,14 @@ export function AboutUpdateTab() {
           </div>
         )}
 
-        <label className="ns-toggle-row" style={{ paddingTop: 4 }}>
-          <div className="ns-toggle-text">
-            <span className="ns-toggle-title">启动时自动检查新版本</span>
-            <span className="ns-toggle-sub">
-              打开应用几秒后静默检查 GitHub Releases，有新版本时仅在顶栏温和提示，绝不打断写作或自动重启。
-            </span>
-          </div>
-          <input
-            type="checkbox"
+        <div style={{ paddingTop: 4 }}>
+          <SwitchToggle
             checked={autoCheckUpdates}
-            onChange={(e) => void setAutoCheckUpdates(e.target.checked)}
+            onChange={(checked) => void setAutoCheckUpdates(checked)}
+            label="启动时自动检查新版本"
+            description="打开应用几秒后静默检查 GitHub Releases，有新版本时仅在顶栏温和提示，绝不打断写作或自动重启。"
           />
-        </label>
+        </div>
       </div>
     </div>
   );

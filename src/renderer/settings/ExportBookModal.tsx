@@ -7,6 +7,7 @@ import type {
   BookExportTitleMode,
   BookVolumeChoice
 } from "../../shared/types";
+import { FlatSelect, MinimalCheck } from "../components/ui";
 import { ModalShell } from "../layout/ModalShell";
 import { toWorkspaceRelPath } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -348,33 +349,25 @@ export function ExportBookModal() {
           </div>
 
           <div className="ns-export-block">
-            <label className="ns-export-field">
+            <div className="ns-export-field">
               <span>章节标题处理</span>
-              <select
-                className="ns-input"
+              <FlatSelect
+                ariaLabel="章节标题处理"
                 value={titleMode}
-                onChange={(e) => handleTitleModeChange(e.target.value as BookExportTitleMode)}
-              >
-                {TITLE_MODE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={TITLE_MODE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
+                onChange={(val) => handleTitleModeChange(val as BookExportTitleMode)}
+              />
+            </div>
           </div>
 
           <div className="ns-export-block">
             <div className="ns-export-label-row">
               <span>导出范围</span>
-              <label className="ns-export-checkbox">
-                <input
-                  type="checkbox"
-                  checked={exportWholeBook}
-                  onChange={(e) => setExportWholeBook(e.target.checked)}
-                />
-                <span>整书导出（全部正文章节）</span>
-              </label>
+              <MinimalCheck
+                checked={exportWholeBook}
+                onChange={setExportWholeBook}
+                label="整书导出（全部正文章节）"
+              />
             </div>
 
             {!exportWholeBook && (
@@ -385,15 +378,14 @@ export function ExportBookModal() {
                   <span className="ns-muted-text">暂未发现可勾选分卷</span>
                 ) : (
                   volumes.map((v) => (
-                    <label key={v.relPath} className="ns-export-vol-item">
-                      <input
-                        type="checkbox"
+                    <div key={v.relPath} className="ns-export-vol-item">
+                      <MinimalCheck
                         checked={selectedVols.has(v.name)}
                         onChange={() => toggleVolume(v.name)}
+                        label={v.name}
                       />
-                      <span>{v.name}</span>
                       <span className="ns-badge">{v.chapterCount} 章</span>
-                    </label>
+                    </div>
                   ))
                 )}
               </div>

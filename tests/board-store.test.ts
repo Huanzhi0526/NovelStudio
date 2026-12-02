@@ -288,10 +288,10 @@ describe("buildExportedStorylineCard (v3 polyline export)", () => {
     if (exported!.origin?.kind === "storyline-export") {
       const pts = exported!.origin.sparklinePoints!;
       expect(pts).toHaveLength(3);
-      // p3 (y=300 -> maxY=30), p1 (y=100 -> minY=6), p2 (y=200 -> midY=18)
-      expect(pts[0]).toEqual({ x: 8, y: 30 });
-      expect(pts[1]).toEqual({ x: 94, y: 6 });
-      expect(pts[2]).toEqual({ x: 180, y: 18 });
+      // Normalized 0..1: p3 (y=300 -> 0), p1 (y=100 -> 1), p2 (y=200 -> 0.5)
+      expect(pts[0]).toEqual({ x: 0, y: 0 });
+      expect(pts[1]).toEqual({ x: 0.5, y: 1 });
+      expect(pts[2]).toEqual({ x: 1, y: 0.5 });
     }
   });
 
@@ -335,8 +335,8 @@ describe("buildExportedStorylineCard (v3 polyline export)", () => {
     });
     if (exported!.origin?.kind === "storyline-export") {
       expect(exported!.origin.sparklinePoints).toEqual([
-        { x: 8, y: 30 },
-        { x: 180, y: 6 }
+        { x: 0, y: 0 },
+        { x: 1, y: 1 }
       ]);
     }
   });
@@ -369,11 +369,11 @@ describe("buildExportedStorylineCard (v3 polyline export)", () => {
     expect(exportedCycle!.origin?.kind).toBe("storyline-export");
     if (exportedCycle!.origin?.kind === "storyline-export") {
       expect(exportedCycle!.origin.nodeIds).toEqual(["p1", "p2", "p3"]);
-      // All at y=150 -> flat midline y=18
+      // All at y=150 -> flat midline y=0.5
       expect(exportedCycle!.origin.sparklinePoints).toEqual([
-        { x: 8, y: 18 },
-        { x: 94, y: 18 },
-        { x: 180, y: 18 }
+        { x: 0, y: 0.5 },
+        { x: 0.5, y: 0.5 },
+        { x: 1, y: 0.5 }
       ]);
     }
 
@@ -384,7 +384,7 @@ describe("buildExportedStorylineCard (v3 polyline export)", () => {
     });
     expect(singleExport?.title).toBe("节点一");
     if (singleExport?.origin?.kind === "storyline-export") {
-      expect(singleExport.origin.sparklinePoints).toEqual([{ x: 94, y: 18 }]);
+      expect(singleExport.origin.sparklinePoints).toEqual([{ x: 0.5, y: 0.5 }]);
     }
   });
 });

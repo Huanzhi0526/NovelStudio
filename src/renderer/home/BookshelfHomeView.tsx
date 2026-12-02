@@ -127,8 +127,10 @@ export function BookshelfHomeView() {
   };
 
   const handleExportBook = async (entry: BookshelfBookEntry) => {
-    await openBookFromBookshelf(entry);
-    setExportModalOpen(true);
+    const opened = await openBookFromBookshelf(entry);
+    if (opened) {
+      setExportModalOpen(true);
+    }
   };
 
   const books = bookshelfCatalog?.books ?? [];

@@ -78,6 +78,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const [popupQuery, setPopupQuery] = useState("");
   const [popupIdx, setPopupIdx] = useState(0);
   const [dismissedHandoffKey, setDismissedHandoffKey] = useState<string | null>(null);
+  const [compactHandoffKey, setCompactHandoffKey] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const activeDocBuffer = activeRelPath ? openFiles[activeRelPath] : undefined;
@@ -86,6 +87,13 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   );
 
   const currentTargetInfo = useMemo(() => {
+    if (runtime?.currentTargetSignature) {
+      return {
+        signature: runtime.currentTargetSignature,
+        label: runtime.currentTargetLabel || runtime.activeModel || "当前模型",
+        hasModel: true
+      };
+    }
     const raw = appSettings?.assistantTarget;
     if (raw?.kind === "external-cli") {
       const cliId = raw.cliInstanceId?.trim() || "agy";
@@ -99,8 +107,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
           : modelId;
       return {
         signature: `external-cli:${cliId}:${modelId}`,
-        channelLabel: cli?.name ?? cliId,
-        modelLabel,
+        label: `${cli?.name ?? cliId} (${modelLabel})`,
         hasModel: true
       };
     }
@@ -109,18 +116,17 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
     const connId =
       raw?.connectionId?.trim() ||
       raw?.providerId ||
-      fallbackConn?.id ||
       appSettings?.activeProviderId ||
+      fallbackConn?.id ||
       "builtin";
     const conn = apiConnections.find((c) => c.id === connId);
     const modelId = raw?.modelId?.trim() || conn?.defaultModel || conn?.enabledModels[0] || "";
     return {
       signature: `builtin-pi:${connId}:${modelId}`,
-      channelLabel: conn?.name ?? connId,
-      modelLabel: modelId || "未选择模型",
+      label: `${conn?.name ?? connId} (${modelId || "未选择模型"})`,
       hasModel: Boolean(modelId)
     };
-  }, [apiConnections, appSettings, clis]);
+  }, [apiConnections, appSettings, clis, runtime?.activeModel, runtime?.currentTargetLabel, runtime?.currentTargetSignature]);
 
   const hasPriorChat = useMemo(
     () =>
@@ -139,6 +145,16 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       threadLastSignature !== currentTargetInfo.signature
   );
   const showHandoffBanner = isHandoffPending && dismissedHandoffKey !== handoffKey;
+  const isHandoffCompact = compactHandoffKey === handoffKey;
+
+  useEffect(() => {
+    if (!showHandoffBanner) return;
+    setCompactHandoffKey((prev) => (prev === handoffKey ? null : prev));
+    const timer = setTimeout(() => {
+      setCompactHandoffKey(handoffKey);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [showHandoffBanner, handoffKey]);
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -329,10 +345,16 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   return (
     <div className="ns-asst-composer">
       {showHandoffBanner && (
-        <div className="ns-asst-handoff-notice" role="status">
+        <div
+          className={`ns-asst-handoff-notice ${isHandoffCompact ? "is-compact" : ""}`}
+          role="status"
+          title={`已切换至 ${currentTargetInfo.label} · 发送消息将自动交接前序上下文`}
+        >
           <ArrowsLeftRight size={13} className="ns-asst-handoff-notice-icon" />
           <span className="ns-asst-handoff-notice-text">
-            已切换至 {currentTargetInfo.channelLabel} ({currentTargetInfo.modelLabel}) · 发送消息将自动交接前序上下文
+            {isHandoffCompact
+              ? `待交接上下文 · ${currentTargetInfo.label}`
+              : `已切换至 ${currentTargetInfo.label} · 发送消息将自动交接前序上下文`}
           </span>
           <button
             type="button"

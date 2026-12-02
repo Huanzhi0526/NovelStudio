@@ -648,21 +648,12 @@ export function createEmptyBoard(nowIso = new Date().toISOString()): BookVisualB
   };
 }
 
-export function validateBoard(input: unknown): BookVisualBoard {
+export function validateBoardV3(input: unknown): BookVisualBoard {
   if (!isPlainRecord(input)) {
     throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json root must be an object");
   }
-  if (input.version === 1) {
-    const v1 = validateBoardV1(input);
-    const v2 = migrateBoardV1ToV2(v1);
-    return migrateBoardV2ToV3(v2).board;
-  }
-  if (input.version === 2) {
-    const v2 = validateBoardV2(input);
-    return migrateBoardV2ToV3(v2).board;
-  }
   if (input.version !== 3) {
-    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json version must be 1, 2, or 3");
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json version must be 3");
   }
 
   const updatedAt = assertNonEmptyString(input.updatedAt, "updatedAt");
@@ -689,6 +680,25 @@ export function validateBoard(input: unknown): BookVisualBoard {
     activePageId,
     pages
   };
+}
+
+export function validateBoard(input: unknown): BookVisualBoard {
+  if (!isPlainRecord(input)) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json root must be an object");
+  }
+  if (input.version === 1) {
+    const v1 = validateBoardV1(input);
+    const v2 = migrateBoardV1ToV2(v1);
+    return migrateBoardV2ToV3(v2).board;
+  }
+  if (input.version === 2) {
+    const v2 = validateBoardV2(input);
+    return migrateBoardV2ToV3(v2).board;
+  }
+  if (input.version !== 3) {
+    throw new BookConfigValidationError("INVALID_BOARD_SCHEMA", "board.json version must be 1, 2, or 3");
+  }
+  return validateBoardV3(input);
 }
 
 function upsertById<T extends { id: string }>(list: T[], item: T): void {

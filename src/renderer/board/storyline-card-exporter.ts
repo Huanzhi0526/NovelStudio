@@ -92,22 +92,16 @@ export function sortPlacementsTopologically(
 }
 
 /**
- * Normalizes ordered placements' vertical coordinates into mini SVG sparkline points
- * (`x` in `8..180`, `y` in `6..30`), preserving relative vertical rise & fall.
+ * Normalizes ordered placements' coordinates into 0..1 sparkline space
+ * (`x` in `0..1`, `y` in `0..1`, where larger `y` means higher tension / smaller canvas Y).
  */
 export function buildStorylineSparklinePoints(
   ordered: readonly StoryCanvasCardPlacement[]
 ): Array<{ x: number; y: number }> {
   if (ordered.length === 0) return [];
   if (ordered.length === 1) {
-    return [{ x: 94, y: 18 }];
+    return [{ x: 0.5, y: 0.5 }];
   }
-
-  const minX = 8;
-  const maxX = 180;
-  const minOutY = 6;
-  const maxOutY = 30;
-  const midY = (minOutY + maxOutY) / 2;
 
   let minY = Infinity;
   let maxY = -Infinity;
@@ -118,14 +112,14 @@ export function buildStorylineSparklinePoints(
   const ySpan = maxY - minY;
 
   return ordered.map((placement, idx) => {
-    const x = minX + (idx / (ordered.length - 1)) * (maxX - minX);
+    const x = idx / (ordered.length - 1);
     const y =
       ySpan < 1e-3
-        ? midY
-        : minOutY + ((placement.position.y - minY) / ySpan) * (maxOutY - minOutY);
+        ? 0.5
+        : (maxY - placement.position.y) / ySpan;
     return {
-      x: Math.round(x * 10) / 10,
-      y: Math.round(y * 10) / 10
+      x: Math.round(x * 1000) / 1000,
+      y: Math.round(y * 1000) / 1000
     };
   });
 }

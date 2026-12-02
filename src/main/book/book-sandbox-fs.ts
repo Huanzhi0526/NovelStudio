@@ -14,6 +14,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   BOARD_CONFIG_FILENAME,
+  BOARD_LEGACY_BACKUP_FILENAME,
   BOOK_CONFIG_DIR,
   BOOK_PREFS_FILENAME,
   CARDS_CONFIG_FILENAME,
@@ -132,6 +133,7 @@ export function resolveCanonicalBookRelPath(
     canonParts.length === 2 &&
     canonParts[0] === BOOK_CONFIG_DIR &&
     (canonParts[1] === BOARD_CONFIG_FILENAME ||
+      canonParts[1] === BOARD_LEGACY_BACKUP_FILENAME ||
       canonParts[1] === ORDER_CONFIG_FILENAME ||
       canonParts[1] === BOOK_PREFS_FILENAME ||
       canonParts[1] === FORESHADOWS_CONFIG_FILENAME ||

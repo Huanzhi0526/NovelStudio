@@ -258,7 +258,7 @@ export function RightDockShell({
             </div>
           </div>
           <div className="ns-right-dock-editor-host">
-            <NovelEditorPane relPath={dockedDocRelPath} />
+            <NovelEditorPane relPath={dockedDocRelPath} isSecondary />
           </div>
         </>
       )}

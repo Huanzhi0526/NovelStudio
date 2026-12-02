@@ -48,6 +48,7 @@ export interface OpenFileBuffer {
   dirty: boolean;
   loading: boolean;
   saving: boolean;
+  backgroundOnly?: boolean;
   error?: string;
 }
 
@@ -172,7 +173,7 @@ export interface WorkspaceState {
   loadBookshelfCatalog(): Promise<void>;
   enterHomeView(): void;
   returnToActiveBook(): void;
-  openBookFromBookshelf(entry: BookshelfBookEntry): Promise<void>;
+  openBookFromBookshelf(entry: BookshelfBookEntry): Promise<boolean>;
   closeActiveBookToHome(options?: { confirmUnsaved?: boolean }): Promise<void>;
   setRightRailTab(tab: RightRailTab): void;
   openRightRailTab(tab: RightRailTab): void;

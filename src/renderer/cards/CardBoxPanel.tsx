@@ -134,12 +134,84 @@ export function CardBoxPanel({ activeBook, snapshot }: CardBoxPanelProps) {
   };
 
   const handleToggleFloating = (id: string) => {
-    const alreadyFloating = floatingCardIds.includes(id);
-    if (!alreadyFloating && floatingCardIds.length >= 3) {
+    const outcome = toggleFloatingCard(id);
+    if (outcome === "limit") {
       flashStatus("最多同时悬浮置顶 3 张便签卡片，请先关闭其中一张");
-      return;
     }
-    toggleFloatingCard(id);
+  };
+
+  const handleRequestDeleteCard = (cardId: string) => {
+    const targetCard = cards.find((c) => c.id === cardId);
+    const cardTitle = targetCard?.title || "该卡片";
+    const boardState = useBoardStore.getState();
+    const board = boardState.board;
+    let refPageCount = 0;
+    let refPlacementCount = 0;
+    if (board) {
+      for (const page of board.pages) {
+        const hits = page.placements.filter((pl) => pl.cardId === cardId).length;
+        if (hits > 0) {
+          refPageCount += 1;
+          refPlacementCount += hits;
+        }
+      }
+    }
+
+    const detailMsg =
+      refPlacementCount > 0
+        ? `确定要永久删除卡片「${cardTitle}」吗？它将同时从 ${refPageCount} 个故事线画布页中移除 ${refPlacementCount} 个关联节点。`
+        : `确定要永久删除卡片「${cardTitle}」吗？此操作无法撤销。`;
+
+    useWorkspaceStore.getState().setPromptDialog({
+      kind: "confirm",
+      title: "永久删除卡片",
+      message: detailMsg,
+      confirmLabel: "确认删除",
+      danger: true,
+      onConfirm: async () => {
+        const deleted = await deleteCard(cardId);
+        if (!deleted) return;
+        const latestBoard = useBoardStore.getState().board;
+        if (latestBoard) {
+          const ops: Array<{
+            op: "replacePageContent";
+            pageId: string;
+            name: string;
+            edgeStyle: typeof latestBoard.pages[number]["edgeStyle"];
+            frames: typeof latestBoard.pages[number]["frames"];
+            placements: typeof latestBoard.pages[number]["placements"];
+            edges: typeof latestBoard.pages[number]["edges"];
+          }> = [];
+          const nextPages = latestBoard.pages.map((p) => {
+            const removedIds = new Set(
+              p.placements.filter((pl) => pl.cardId === cardId).map((pl) => pl.id)
+            );
+            if (removedIds.size === 0) return p;
+            const nextPlacements = p.placements.filter((pl) => pl.cardId !== cardId);
+            const nextEdges = p.edges.filter(
+              (e) => !removedIds.has(e.source) && !removedIds.has(e.target)
+            );
+            ops.push({
+              op: "replacePageContent",
+              pageId: p.id,
+              name: p.name,
+              edgeStyle: p.edgeStyle,
+              frames: p.frames,
+              placements: nextPlacements,
+              edges: nextEdges
+            });
+            return { ...p, placements: nextPlacements, edges: nextEdges };
+          });
+          if (ops.length > 0) {
+            void useBoardStore.getState().patchBoard(ops, (prev) => ({
+              ...prev,
+              pages: nextPages
+            }));
+          }
+        }
+        flashStatus(`已永久删除卡片「${cardTitle}」`);
+      }
+    });
   };
 
   const handleExportToMd = async (cardId: string) => {
@@ -340,7 +412,9 @@ export function CardBoxPanel({ activeBook, snapshot }: CardBoxPanelProps) {
               onSaveEdit={async (input) => {
                 await upsertCard(input);
               }}
-              onDelete={deleteCard}
+              onDelete={async (cardId) => {
+                handleRequestDeleteCard(cardId);
+              }}
               onExportToMd={handleExportToMd}
               onJumpOrigin={handleJumpOrigin}
             />

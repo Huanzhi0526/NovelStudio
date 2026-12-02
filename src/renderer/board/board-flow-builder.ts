@@ -79,6 +79,7 @@ export function buildStoryFlowGraph(
     cardsById: Record<string, BookCard>;
     summariesByRelPath: Record<string, string>;
     mdChoices: ReadonlyArray<BookMdChoice>;
+    isPopout?: boolean;
   },
   handlers: BuildStoryFlowHandlers
 ): { nodes: StoryFlowNode[]; edges: Edge[] } {
@@ -134,6 +135,7 @@ export function buildStoryFlowGraph(
           ctx.mode,
           docRelPath
         ),
+        isPopout: ctx.isPopout,
         onOpenFile: handlers.onOpenFile,
         onFocusBoardTarget: handlers.onFocusBoardTarget,
         onEditPlacement: handlers.onEditPlacement,

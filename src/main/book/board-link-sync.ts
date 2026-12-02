@@ -125,7 +125,8 @@ export function remapBoardLinkedPaths(
  */
 export function syncBookBoardLinks(
   bookRoot: string,
-  pairs: readonly WorkspaceRenamedPair[]
+  pairs: readonly WorkspaceRenamedPair[],
+  options?: { syncCards?: boolean }
 ): { changed: boolean; board?: BookVisualBoard } {
   if (pairs.length === 0) return { changed: false };
   const resolved = resolve(bookRoot);
@@ -142,7 +143,9 @@ export function syncBookBoardLinks(
   if (parsed && typeof parsed === "object" && (parsed.version === 1 || parsed.version === 2)) {
     const adapter = new VaultBookAdapter({ bookRoot: realBookRoot });
     const migrated = adapter.readBoard();
-    syncBookCardLinks(realBookRoot, pairs);
+    if (options?.syncCards !== false) {
+      syncBookCardLinks(realBookRoot, pairs);
+    }
     return { changed: true, board: migrated };
   }
 

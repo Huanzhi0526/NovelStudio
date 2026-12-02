@@ -1,5 +1,11 @@
 import { useState } from "react";
 import type { CliProtocol, CustomCliConfig } from "../../shared/types";
+import { FlatSelect } from "../components/ui";
+
+const CLI_PROTOCOL_OPTIONS = [
+  { value: "acp-stdio", label: "标准交互模式（推荐）" },
+  { value: "headless-cli", label: "单次命令行模板" }
+] as const;
 
 export interface CustomCliEditorProps {
   initial?: CustomCliConfig | null;
@@ -159,17 +165,15 @@ export function CustomCliEditor({ initial, onCancel, onSave }: CustomCliEditorPr
           />
         </label>
 
-        <label className="ns-field">
+        <div className="ns-field">
           <span className="ns-field-label">连接方式</span>
-          <select
-            className="ns-input"
+          <FlatSelect
+            ariaLabel="连接方式"
             value={protocol}
-            onChange={(e) => setProtocol(e.target.value as CliProtocol)}
-          >
-            <option value="acp-stdio">标准交互模式（推荐）</option>
-            <option value="headless-cli">单次命令行模板</option>
-          </select>
-        </label>
+            options={CLI_PROTOCOL_OPTIONS}
+            onChange={(val) => setProtocol(val as CliProtocol)}
+          />
+        </div>
       </div>
 
       <div className="ns-field-row-2">

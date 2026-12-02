@@ -9,6 +9,7 @@ import {
 import { Handle, Position, useViewport, type Node, type NodeProps } from "@xyflow/react";
 import type { BookCard } from "../../shared/types";
 import { PathToken } from "../components/ui";
+import { useCardStore } from "../stores/card-store";
 
 export interface StickyStoryCardNodeData extends Record<string, unknown> {
   placementId: string;
@@ -17,6 +18,7 @@ export interface StickyStoryCardNodeData extends Record<string, unknown> {
   docPreview?: string;
   isBrokenLink?: boolean;
   isActiveFile: boolean;
+  isPopout?: boolean;
   onOpenFile: (bookRelPath: string) => void;
   onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
   onEditPlacement: (placementId: string) => void;
@@ -25,6 +27,19 @@ export interface StickyStoryCardNodeData extends Record<string, unknown> {
 }
 
 export type StickyStoryCardFlowNode = Node<StickyStoryCardNodeData, "stickyCard">;
+
+function projectSparklinePoints(
+  points: ReadonlyArray<{ x: number; y: number }>
+): Array<{ x: number; y: number }> {
+  const isNormalized = points.every((pt) => pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1);
+  if (!isNormalized) {
+    return points.map((pt) => ({ x: pt.x, y: pt.y }));
+  }
+  return points.map((pt) => ({
+    x: Math.round((8 + pt.x * 172) * 10) / 10,
+    y: Math.round((30 - pt.y * 24) * 10) / 10
+  }));
+}
 
 function formatSparklineSvgPoints(points: ReadonlyArray<{ x: number; y: number }>): string {
   return points.map((pt) => `${pt.x},${pt.y}`).join(" ");
@@ -37,6 +52,9 @@ function getFileDisplayName(relPath: string): string {
 
 export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCardFlowNode>) {
   const { zoom } = useViewport();
+  const isFloatingPinned = useCardStore((s) =>
+    data.card ? s.floatingCardIds.includes(data.card.id) : false
+  );
   const showBody = zoom >= 0.52;
   const card = data.card;
   const color = card?.color ?? "yellow";
@@ -83,7 +101,7 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
   const effectiveBody = card.content.trim() || data.docPreview?.trim() || "";
   const isDocOrigin = origin.kind === "doc-excerpt" || origin.kind === "doc-whole";
   const isStoryExport = origin.kind === "storyline-export";
-  const sparkPoints = isStoryExport ? (origin.sparklinePoints ?? []) : [];
+  const sparkPoints = isStoryExport ? projectSparklinePoints(origin.sparklinePoints ?? []) : [];
 
   const handleCardDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -140,18 +158,20 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
             >
               <PencilSimple size={12} />
             </button>
-            <button
-              type="button"
-              className={`ns-icon-btn ns-card-mini-btn ${card.pinnedTop ? "is-pinned" : ""}`}
-              title={card.pinnedTop ? "已在悬浮便签中（点击切换置顶）" : "钉为悬浮便签"}
-              aria-label="钉为悬浮便签"
-              onClick={(e) => {
-                e.stopPropagation();
-                data.onPinCard(card.id);
-              }}
-            >
-              <PushPin size={12} weight={card.pinnedTop ? "fill" : "regular"} />
-            </button>
+            {!data.isPopout && (
+              <button
+                type="button"
+                className={`ns-icon-btn ns-card-mini-btn ${isFloatingPinned ? "is-pinned" : ""}`}
+                title={isFloatingPinned ? "取消置顶悬浮便签" : "钉为悬浮便签"}
+                aria-label={isFloatingPinned ? "取消置顶悬浮便签" : "钉为悬浮便签"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  data.onPinCard(card.id);
+                }}
+              >
+                <PushPin size={12} weight={isFloatingPinned ? "fill" : "regular"} />
+              </button>
+            )}
             <button
               type="button"
               className="ns-icon-btn ns-card-mini-btn is-remove"

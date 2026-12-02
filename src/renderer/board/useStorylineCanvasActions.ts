@@ -214,9 +214,20 @@ export function useStorylineCanvasActions({
     void useCardStore.getState().upsertCard(input);
   }, []);
 
-  const handlePinCard = useCallback((cardId: string) => {
-    useCardStore.getState().pinFloatingCard(cardId);
-  }, []);
+  const handlePinCard = useCallback(
+    (cardId: string) => {
+      const outcome = useCardStore.getState().toggleFloatingCard(cardId);
+      const msg =
+        outcome === "limit"
+          ? "最多同时悬浮置顶 3 张便签卡片，请先关闭其中一张"
+          : outcome === "pinned"
+            ? "已钉为编辑区悬浮便签"
+            : "已取消悬浮便签置顶";
+      setToastMessage(msg);
+      flashStatus(msg);
+    },
+    [flashStatus, setToastMessage]
+  );
 
   const handleRemovePlacement = useCallback(
     (placementId: string) => {

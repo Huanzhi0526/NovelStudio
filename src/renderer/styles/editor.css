@@ -770,6 +770,8 @@
 .ns-floating-bar.is-vertical {
   min-width: 228px;
   max-width: 264px;
+  max-height: min(72vh, 460px);
+  overflow-y: auto;
   padding: 7px;
   gap: 5px;
 }
@@ -1114,6 +1116,15 @@
   padding-top: 0;
   padding-bottom: 0;
   line-height: var(--editor-line-stride);
+}
+
+[data-editor-grid="solid"][data-editor-para-gap="1"]
+  .ns-cm-host
+  .cm-line:not(.ns-cm-h1):not(.ns-cm-h2):not(.ns-cm-h3):not(.ns-cm-h4):not(.ns-cm-h5):not(.ns-cm-h6):not(.ns-cm-hidden-frontmatter),
+[data-editor-grid="dashed"][data-editor-para-gap="1"]
+  .ns-cm-host
+  .cm-line:not(.ns-cm-h1):not(.ns-cm-h2):not(.ns-cm-h3):not(.ns-cm-h4):not(.ns-cm-h5):not(.ns-cm-h6):not(.ns-cm-hidden-frontmatter) {
+  padding-bottom: var(--editor-line-stride);
 }
 
 [data-editor-grid="solid"] .ns-cm-host .cm-line.ns-cm-h1,

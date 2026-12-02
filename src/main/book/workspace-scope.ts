@@ -170,6 +170,15 @@ export function scaffoldBookFolder(
   return { scaffolded: true, bookRoot: realBook };
 }
 
+const RESERVED_BOOK_TITLES = new Set([
+  MANUSCRIPT_DIR_NAME.toLowerCase(),
+  BOOK_CONFIG_DIR.toLowerCase(),
+  "con",
+  "prn",
+  "aux",
+  "nul"
+]);
+
 export function validateNewBookTitle(rawTitle: string): string {
   if (typeof rawTitle !== "string" || !rawTitle.trim() || rawTitle.includes("\0")) {
     throw new SandboxError("INVALID_BOOK_TITLE", "作品名称不能为空");
@@ -178,7 +187,11 @@ export function validateNewBookTitle(rawTitle: string): string {
   if (clean === "." || clean === ".." || INVALID_TITLE_CHARS_RE.test(clean)) {
     throw new SandboxError("INVALID_BOOK_TITLE", "作品名称包含非法字符或路径分隔符");
   }
-  if (isIgnoredVaultFolder(clean)) {
+  if (
+    isIgnoredVaultFolder(clean) ||
+    RESERVED_BOOK_TITLES.has(clean.toLowerCase()) ||
+    /^(?:com|lpt)[1-9]$/i.test(clean)
+  ) {
     throw new SandboxError("INVALID_BOOK_TITLE", `作品名称不能使用保留或占位名: ${clean}`);
   }
   return clean;

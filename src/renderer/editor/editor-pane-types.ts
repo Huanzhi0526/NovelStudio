@@ -18,4 +18,6 @@ export interface StandaloneEditorBuffer {
 export interface NovelEditorPaneProps {
   relPath: string;
   standaloneBuffer?: StandaloneEditorBuffer;
+  /** Secondary mount (compare pane / modal / docked sidebar): avoids duplicating primary autosave timers. */
+  isSecondary?: boolean;
 }

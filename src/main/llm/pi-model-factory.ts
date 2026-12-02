@@ -118,11 +118,72 @@ function resolveOpenAiCompat(
     compat.thinkingFormat = "qwen";
   } else if (idOrProvider === "openrouter" || hostname.includes("openrouter.ai")) {
     compat.thinkingFormat = "openrouter";
-  } else if (reasoningEffort && reasoningEffort !== "default" && reasoningEffort !== "off") {
+  } else if (reasoningEffort && reasoningEffort !== "default") {
     compat.supportsReasoningEffort = true;
   }
 
   return compat;
+}
+
+function isAdaptiveAnthropicModel(modelId: string): boolean {
+  return /claude-(?:opus|sonnet|haiku)-(?:4[.-][5-9]|[5-9])/i.test(modelId);
+}
+
+function resolveThinkingLevelMap(
+  api: "openai-completions" | "anthropic-messages",
+  idOrProvider: string,
+  normalizedBaseUrl: string,
+  modelId: string,
+  reasoningEffort?: ReasoningEffortLevel
+): Model<Api>["thinkingLevelMap"] {
+  const hostname = new URL(normalizedBaseUrl).hostname.toLowerCase();
+  if (api === "anthropic-messages") {
+    if (isAdaptiveAnthropicModel(modelId)) {
+      return {
+        low: "low",
+        medium: "medium",
+        high: "high",
+        xhigh: "xhigh",
+        max: "max"
+      };
+    }
+    return {
+      xhigh: "high",
+      max: "max"
+    };
+  }
+
+  if (idOrProvider === "deepseek" || hostname.includes("deepseek.com")) {
+    return {
+      xhigh: "high",
+      max: "high"
+    };
+  }
+  if (idOrProvider === "openrouter" || hostname.includes("openrouter.ai")) {
+    return {
+      off: "none",
+      low: "low",
+      medium: "medium",
+      high: "high",
+      xhigh: "xhigh",
+      max: "xhigh"
+    };
+  }
+  if (
+    idOrProvider === "openai" ||
+    hostname === "api.openai.com" ||
+    (reasoningEffort && reasoningEffort !== "default")
+  ) {
+    return {
+      off: reasoningEffort === "off" ? "none" : undefined,
+      low: "low",
+      medium: "medium",
+      high: "high",
+      xhigh: "xhigh",
+      max: "xhigh"
+    };
+  }
+  return undefined;
 }
 
 export interface PiModelConnectionInput {
@@ -153,7 +214,9 @@ export function resolvePiThinkingLevel(
 ): { reasoning: boolean; thinkingLevel: ThinkingLevel } {
   if (reasoningEffort && reasoningEffort !== "default") {
     if (reasoningEffort === "off") {
-      return { reasoning: false, thinkingLevel: "off" };
+      // Keep model.reasoning=true so Pi SDK emits explicit thinking-disable switches
+      // (e.g. DeepSeek thinking:{type:"disabled"}, Qwen enable_thinking:false, Anthropic thinking:{type:"disabled"})
+      return { reasoning: true, thinkingLevel: "off" };
     }
     if (reasoningEffort === "ultra") {
       return { reasoning: true, thinkingLevel: "max" };
@@ -207,6 +270,14 @@ export function createPiModelFromConnection(
   const apiKey = connection.apiKey.trim() || (apiKeyOptional ? KEY_OPTIONAL_PLACEHOLDER : "");
 
   if (connection.protocol === "anthropic") {
+    const adaptive = isAdaptiveAnthropicModel(modelId);
+    const thinkingLevelMap = resolveThinkingLevelMap(
+      "anthropic-messages",
+      connId,
+      normalizedBaseUrl,
+      modelId,
+      reasoningEffort
+    );
     const model: Model<"anthropic-messages"> = {
       id: modelId,
       name: modelId,
@@ -214,6 +285,8 @@ export function createPiModelFromConnection(
       provider: piProvider,
       baseUrl: normalizedBaseUrl,
       reasoning,
+      ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+      ...(adaptive ? { compat: { forceAdaptiveThinking: true } } : {}),
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 200_000,
@@ -222,6 +295,13 @@ export function createPiModelFromConnection(
     return { model, apiKey, thinkingLevel };
   }
 
+  const thinkingLevelMap = resolveThinkingLevelMap(
+    "openai-completions",
+    connId,
+    normalizedBaseUrl,
+    modelId,
+    reasoningEffort
+  );
   const model: Model<"openai-completions"> = {
     id: modelId,
     name: modelId,
@@ -229,6 +309,7 @@ export function createPiModelFromConnection(
     provider: piProvider,
     baseUrl: normalizedBaseUrl,
     reasoning,
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow:

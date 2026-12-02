@@ -30,7 +30,6 @@ const novelEditorBaseTheme = EditorView.theme({
   },
   ".cm-line": {
     padding: "0 2px",
-    lineHeight: "var(--editor-line-stride, var(--editor-line-height))",
     fontWeight: "var(--editor-font-weight, 400)",
     wordBreak: "break-word"
   },

@@ -194,49 +194,98 @@ export function migrateBoardV1ToV2(v1: BookVisualBoardV1): BookVisualBoardV2 {
   };
 }
 
+function originsEqual(a: BookCard["origin"], b: BookCard["origin"]): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "manual" && b.kind === "manual") return true;
+  if (a.kind === "doc-whole" && b.kind === "doc-whole") return a.relPath === b.relPath;
+  if (a.kind === "doc-excerpt" && b.kind === "doc-excerpt") {
+    return (
+      a.relPath === b.relPath &&
+      a.anchorSnippet === b.anchorSnippet &&
+      a.createdAtLine === b.createdAtLine
+    );
+  }
+  if (a.kind === "storyline-export" && b.kind === "storyline-export") {
+    return a.pageId === b.pageId && a.pageName === b.pageName;
+  }
+  return false;
+}
+
+const MIGRATED_TITLE_MAX = 160;
+
 /**
  * Losslessly migrates a v2 `BookVisualBoardV2` configuration into v3:
  * - Every `v2.scratchpad` item becomes a `BookCard`
  * - Every `v2` page `card` node becomes a `BookCard` + `StoryCanvasCardPlacement` with computed absolute position
- * - Every `v2` page `group` node becomes a flat `StoryCanvasFrame` at its computed absolute position
- * - Preserves all valid card-to-card `edges` cleanly
+ * - Every `v2` page `group` node becomes a flat `StoryCanvasFrame` at its computed absolute position;
+ *   if a legacy group carried a summary, linkedRelPath, or incoming/outgoing edges, a companion note placement
+ *   is emitted inside the frame and edges referencing the group are remapped to it so zero legacy data is lost.
+ * - Full-equality & deterministic-prefix matching guarantees idempotent retries after partial writes.
  */
 export function migrateBoardV2ToV3(
   v2: BookVisualBoardV2,
   existingCards?: BookCardCollection
 ): { board: BookVisualBoard; migratedCards: BookCard[] } {
   const nowIso = v2.updatedAt || new Date().toISOString();
-  const existingById = new Map<string, BookCard>(
-    (existingCards?.cards ?? []).map((card) => [card.id, card])
-  );
+  const existingList = existingCards?.cards ?? [];
+  const existingById = new Map<string, BookCard>(existingList.map((card) => [card.id, card]));
   const usedCardIds = new Set<string>(existingById.keys());
   const migratedCards: BookCard[] = [];
 
   const registerMigratedCard = (
     rawId: string,
-    title: string,
+    rawTitle: string,
     summary?: string,
     linkedRelPath?: string,
     color?: string
   ): string => {
-    const content = summary ?? "";
-    const existing = existingById.get(rawId);
-    if (existing && existing.title === title && existing.content === content) {
+    const trimmedTitle = rawTitle.trim() || "未命名卡片";
+    let title = trimmedTitle;
+    let content = summary ?? "";
+    if (trimmedTitle.length > MIGRATED_TITLE_MAX) {
+      title = trimmedTitle.slice(0, MIGRATED_TITLE_MAX);
+      content = content ? `${trimmedTitle}\n\n${content}` : trimmedTitle;
+    }
+    const normalizedColor = normalizeCardColor(color);
+    const expectedOrigin: BookCard["origin"] = linkedRelPath
+      ? { kind: "doc-whole", relPath: linkedRelPath }
+      : { kind: "manual" };
+
+    const matchesMigratedCard = (candidate: BookCard): boolean =>
+      candidate.title === title &&
+      candidate.content === content &&
+      candidate.color === normalizedColor &&
+      originsEqual(candidate.origin, expectedOrigin);
+
+    const directExisting = existingById.get(rawId);
+    if (directExisting && matchesMigratedCard(directExisting)) {
       usedCardIds.add(rawId);
       return rawId;
     }
 
+    // Retry idempotency: if a prior migration attempt already persisted this card under a suffixed ID
+    const suffixedPrefix = `${rawId}-`;
+    const priorRetryMatch = existingList.find(
+      (c) => c.id.startsWith(suffixedPrefix) && matchesMigratedCard(c)
+    );
+    if (priorRetryMatch) {
+      usedCardIds.add(priorRetryMatch.id);
+      return priorRetryMatch.id;
+    }
+
     const cardId = makeUniqueId(rawId, usedCardIds);
-    migratedCards.push({
+    const createdCard: BookCard = {
       id: cardId,
       title,
       content,
-      color: normalizeCardColor(color),
+      color: normalizedColor,
       tags: [],
-      origin: linkedRelPath ? { kind: "doc-whole", relPath: linkedRelPath } : { kind: "manual" },
+      origin: expectedOrigin,
       createdAt: nowIso,
       updatedAt: nowIso
-    });
+    };
+    migratedCards.push(createdCard);
+    existingById.set(cardId, createdCard);
     return cardId;
   };
 
@@ -264,9 +313,16 @@ export function migrateBoardV2ToV3(
       return pos;
     };
 
+    const groupIdsTouchedByEdges = new Set<string>();
+    for (const edge of page.edges) {
+      if (nodeById.get(edge.source)?.kind === "group") groupIdsTouchedByEdges.add(edge.source);
+      if (nodeById.get(edge.target)?.kind === "group") groupIdsTouchedByEdges.add(edge.target);
+    }
+
     const frames: StoryCanvasFrame[] = [];
     const placements: StoryCanvasCardPlacement[] = [];
     const placementIds = new Set<string>();
+    const groupEdgeRemap = new Map<string, string>();
 
     for (const node of page.nodes) {
       const absPos = resolveAbsPos(node);
@@ -280,6 +336,26 @@ export function migrateBoardV2ToV3(
             ? { width: node.expandedSize.width, height: node.expandedSize.height }
             : { width: 420, height: 260 }
         });
+        const needsCompanionCard =
+          Boolean(node.summary?.trim()) ||
+          Boolean(node.linkedRelPath) ||
+          groupIdsTouchedByEdges.has(node.id);
+        if (needsCompanionCard) {
+          const companionId = makeUniqueId(`${node.id}-note`, placementIds);
+          const cardId = registerMigratedCard(
+            companionId,
+            node.title,
+            node.summary,
+            node.linkedRelPath,
+            node.color
+          );
+          placements.push({
+            id: companionId,
+            cardId,
+            position: { x: absPos.x + 16, y: absPos.y + 44 }
+          });
+          groupEdgeRemap.set(node.id, companionId);
+        }
         continue;
       }
 
@@ -290,9 +366,9 @@ export function migrateBoardV2ToV3(
         node.linkedRelPath,
         node.color
       );
-      placementIds.add(node.id);
+      const placementId = makeUniqueId(node.id, placementIds);
       placements.push({
-        id: node.id,
+        id: placementId,
         cardId,
         position: absPos,
         ...(node.expandedSize
@@ -304,15 +380,17 @@ export function migrateBoardV2ToV3(
     const seenEdgeIds = new Set<string>();
     const edges: StoryBoardEdge[] = [];
     for (const edge of page.edges) {
-      if (!placementIds.has(edge.source) || !placementIds.has(edge.target)) {
+      const source = groupEdgeRemap.get(edge.source) ?? edge.source;
+      const target = groupEdgeRemap.get(edge.target) ?? edge.target;
+      if (!placementIds.has(source) || !placementIds.has(target)) {
         continue;
       }
       if (seenEdgeIds.has(edge.id)) continue;
       seenEdgeIds.add(edge.id);
       edges.push({
         id: edge.id,
-        source: edge.source,
-        target: edge.target,
+        source,
+        target,
         ...(edge.label !== undefined ? { label: edge.label } : {}),
         ...(edge.dashed !== undefined ? { dashed: edge.dashed } : {})
       });
