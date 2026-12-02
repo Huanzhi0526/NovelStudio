@@ -1,6 +1,6 @@
 # 0004. Agent 自适应外部知识库连接器、同画布递归故事线白板与一体化桌面壳层
 
-- **状态**：Accepted（扩展 [`0002`](./0002-zero-intrusion-local-kb-and-kb-first-retrieval.md)）
+- **状态**：Accepted（扩展 [`0002`](./0002-zero-intrusion-local-kb-and-kb-first-retrieval.md)；其中故事线看板 v2 分组/便签槽与默认正文字体选型已由 [`0005`](./0005-bookshelf-home-first-class-cards-and-right-utility-rail.md) 演进替代）
 - **日期**：2026-12-02
 - **关联版本 / 文档**：`v0.4.0` / [`docs/plans/v0.4.0.md`](../plans/v0.4.0.md)
 
