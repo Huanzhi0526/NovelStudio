@@ -4,7 +4,7 @@ export const APP_ID = "com.novelstudio.app";
 export const APP_DATA_DIR_NAME = "novel-studio-app";
 /** Stable Electron userData folder name inherited from v0.1.0 / v0.2.0 ("Novel Studio") for zero-loss upgrades. */
 export const APP_USER_DATA_DIR_NAME = "Novel Studio";
-export const APP_VERSION_FALLBACK = "0.3.0";
+export const APP_VERSION_FALLBACK = "0.4.0";
 export const APP_REPO_OWNER = "Huanzhi0526";
 export const APP_REPO_NAME = "NovelStudio";
 export const APP_REPO_URL = `https://github.com/${APP_REPO_OWNER}/${APP_REPO_NAME}`;
