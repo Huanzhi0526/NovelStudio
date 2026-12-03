@@ -1,8 +1,12 @@
+import { DEFAULT_MATERIAL_FOLDERS, MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import type {
   BookCard,
   BookCardUpsertInput,
+  BookContextInfo,
+  FileTreeNode,
   StoryCanvasCardPlacement,
-  StoryCanvasPage
+  StoryCanvasPage,
+  WorkspaceSnapshot
 } from "../../shared/types";
 
 export interface BuildExportedStorylineCardParams {
@@ -124,19 +128,22 @@ export function buildStorylineSparklinePoints(
   });
 }
 
-function formatSingleLineDigest(text: string | undefined): string {
-  return (text ?? "").trim().replace(/\s+/g, " ");
+function formatPreservedMultilineBody(text: string | undefined): string {
+  return (text ?? "").replace(/\r\n?/g, "\n").trim();
 }
 
-/**
- * Converts a full storyline canvas page or a marquee-selected subset of placements
- * into a composite `BookCardUpsertInput` ready to persist into `cards.json`.
- */
-export function buildExportedStorylineCard({
+interface OrderedStorylineExportData {
+  title: string;
+  ordered: StoryCanvasCardPlacement[];
+  sections: string[];
+  sparklinePoints: Array<{ x: number; y: number }>;
+}
+
+function buildOrderedStorylineExportData({
   page,
   cardsById,
   selectedPlacementIds
-}: BuildExportedStorylineCardParams): BookCardUpsertInput | null {
+}: BuildExportedStorylineCardParams): OrderedStorylineExportData | null {
   const isSubset = Boolean(selectedPlacementIds && selectedPlacementIds.length > 0);
   let targetPlacements: StoryCanvasCardPlacement[];
 
@@ -163,26 +170,140 @@ export function buildExportedStorylineCard({
       : `${firstTitle} → ${lastTitle}`
     : `${page.name}（剧情汇总）`;
 
-  const digestLines = ordered.map((placement, idx) => {
+  const sections = ordered.map((placement, idx) => {
     const card = cardsById[placement.cardId];
     const beatTitle = resolveTitle(placement);
-    const body = formatSingleLineDigest(card?.content);
-    return body ? `${idx + 1}. ${beatTitle}：${body}` : `${idx + 1}. ${beatTitle}`;
+    const body = formatPreservedMultilineBody(card?.content);
+    const heading = `### ${idx + 1}. ${beatTitle}`;
+    return body ? `${heading}\n\n${body}` : heading;
   });
 
   const sparklinePoints = buildStorylineSparklinePoints(ordered);
+  return { title, ordered, sections, sparklinePoints };
+}
+
+/**
+ * Converts a full storyline canvas page or a marquee-selected subset of placements
+ * into a composite `BookCardUpsertInput` ready to persist into `cards.json`,
+ * preserving multi-line section formatting for each source card.
+ */
+export function buildExportedStorylineCard(
+  params: BuildExportedStorylineCardParams
+): BookCardUpsertInput | null {
+  const data = buildOrderedStorylineExportData(params);
+  if (!data) return null;
 
   return {
-    title,
-    content: digestLines.join("\n"),
+    title: data.title,
+    content: data.sections.join("\n\n"),
     color: "blue",
     tags: [],
     origin: {
       kind: "storyline-export",
-      pageId: page.id,
-      pageName: page.name,
-      nodeIds: ordered.map((p) => p.id),
-      sparklinePoints
+      pageId: params.page.id,
+      pageName: params.page.name,
+      nodeIds: data.ordered.map((p) => p.id),
+      sparklinePoints: data.sparklinePoints
     }
   };
+}
+
+export interface StorylineMarkdownExportDraft {
+  title: string;
+  content: string;
+  nodeIds: string[];
+}
+
+/**
+ * Builds structured multi-section Markdown from selected storyline placements
+ * (or the entire canvas page) for direct export into a `.md` document.
+ */
+export function buildMarkdownFromStorylineSelection(
+  params: BuildExportedStorylineCardParams
+): StorylineMarkdownExportDraft | null {
+  const data = buildOrderedStorylineExportData(params);
+  if (!data) return null;
+
+  return {
+    title: data.title,
+    content: data.sections.join("\n\n"),
+    nodeIds: data.ordered.map((p) => p.id)
+  };
+}
+
+const ALLOWED_MATERIAL_TOP_SET = new Set<string>(DEFAULT_MATERIAL_FOLDERS);
+
+function stripBookPrefix(
+  activeBook: BookContextInfo,
+  mode: WorkspaceSnapshot["mode"],
+  workspaceRelPath: string
+): string {
+  const clean = workspaceRelPath.replace(/\\/g, "/");
+  if (mode === "vault" && activeBook.id !== ".") {
+    const prefix = `${activeBook.id}/`;
+    if (clean === activeBook.id) return "";
+    if (clean.startsWith(prefix)) return clean.slice(prefix.length);
+  }
+  return clean;
+}
+
+/**
+ * Scans the active book's directory tree for valid non-manuscript, non-hidden
+ * material directories suitable for exporting cards to `.md`.
+ */
+export function collectExportableBookDirectories(
+  snapshot: WorkspaceSnapshot | null,
+  activeBook: BookContextInfo | null
+): string[] {
+  if (!snapshot || !activeBook) return ["大纲"];
+  const dirs = new Set<string>();
+
+  const walk = (nodes: readonly FileTreeNode[]) => {
+    for (const node of nodes) {
+      if (node.kind !== "folder") continue;
+      if (
+        snapshot.mode === "vault" &&
+        !node.relPath.includes("/") &&
+        node.bookId !== activeBook.id
+      ) {
+        continue;
+      }
+      if (snapshot.mode === "vault" && node.bookId && node.bookId !== activeBook.id) {
+        continue;
+      }
+
+      const bookRel = stripBookPrefix(activeBook, snapshot.mode, node.relPath);
+      const segments = bookRel.split("/").filter(Boolean);
+      if (segments.length === 0) {
+        if (node.children) walk(node.children);
+        continue;
+      }
+
+      const hasHidden = segments.some((seg) => seg.startsWith("."));
+      const hasManuscript = segments.some(
+        (seg) => seg.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase()
+      );
+      if (hasHidden || hasManuscript || !ALLOWED_MATERIAL_TOP_SET.has(segments[0])) {
+        continue;
+      }
+
+      dirs.add(segments.join("/"));
+      if (node.children) {
+        walk(node.children);
+      }
+    }
+  };
+
+  walk(snapshot.tree);
+  if (!dirs.has("大纲")) {
+    dirs.add("大纲");
+  }
+
+  return Array.from(dirs).sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
+}
+
+export function pickDefaultExportDirectory(dirs: readonly string[]): string {
+  if (dirs.includes("大纲/卷纲一")) return "大纲/卷纲一";
+  if (dirs.includes("大纲")) return "大纲";
+  return dirs[0] || "大纲";
 }

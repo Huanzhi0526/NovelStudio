@@ -84,7 +84,13 @@ export function registerCardIpcHandlers(deps: CardIpcDeps): void {
     "cards:exportToMd",
     (
       event,
-      payload: BookScopePayload & { cardId: string; targetDir?: string }
+      payload: BookScopePayload & {
+        cardId?: string;
+        title?: string;
+        content?: string;
+        targetDir?: string;
+        bindOrigin?: boolean;
+      }
     ): Promise<IpcResult<ExportCardToMdResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
@@ -93,7 +99,21 @@ export function registerCardIpcHandlers(deps: CardIpcDeps): void {
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
         });
-        return exportBookCardToMarkdown(adapter, payload.cardId, payload.targetDir);
+        const result = exportBookCardToMarkdown(adapter, {
+          cardId: payload.cardId,
+          title: payload.title,
+          content: payload.content,
+          targetDir: payload.targetDir,
+          bindOrigin: payload.bindOrigin
+        });
+        if (result.collection) {
+          deps.broadcastCardsChanged(scoped.workspaceRoot, {
+            bookId: scoped.bookId,
+            bookRoot: adapter.bookRoot,
+            collection: result.collection
+          });
+        }
+        return result;
       })
   );
 }

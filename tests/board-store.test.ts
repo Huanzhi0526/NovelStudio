@@ -276,7 +276,7 @@ describe("buildExportedStorylineCard (v3 polyline export)", () => {
     expect(exported).not.toBeNull();
     expect(exported!.title).toBe("第一卷主线（剧情汇总）");
     expect(exported!.content).toBe(
-      "1. 暗线引爆：密信泄露\n2. 冲突爆发：夜袭码头\n3. 落水逃生"
+      "### 1. 暗线引爆\n\n密信泄露\n\n### 2. 冲突爆发\n\n夜袭码头\n\n### 3. 落水逃生"
     );
     expect(exported!.origin).toMatchObject({
       kind: "storyline-export",

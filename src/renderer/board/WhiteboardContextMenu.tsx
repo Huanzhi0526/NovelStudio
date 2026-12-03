@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowsOutSimple,
   CornersOut,
   Export,
+  FileText,
   FrameCorners,
   PencilSimple,
   Plus,
@@ -43,10 +45,13 @@ export interface WhiteboardContextMenuProps {
   onCreateFrameAt: (flowPos: { x: number; y: number }) => void;
   onImportFromOutline: () => void;
   onFitView: () => void;
-  onEditPlacement: (placementId: string) => void;
+  onInlineEditPlacement: (placementId: string) => void;
+  onOpenDetailModal: (placementId: string) => void;
   onChangeCardColor: (card: BookCard, color: BookCardColor) => void;
   onPinCard: (cardId: string) => void;
   onExportSelectedToCard: (selectedIds: readonly string[]) => void;
+  onExportSelectedToMd: (selectedIds: readonly string[]) => void;
+  onExportSingleCardToMd: (card: BookCard) => void;
   onRemovePlacement: (placementId: string) => void;
   onRenameFrame: (frame: StoryCanvasFrame) => void;
   onChangeFrameColor: (frameId: string, color: BookCardColor) => void;
@@ -81,10 +86,13 @@ export function WhiteboardContextMenu({
   onCreateFrameAt,
   onImportFromOutline,
   onFitView,
-  onEditPlacement,
+  onInlineEditPlacement,
+  onOpenDetailModal,
   onChangeCardColor,
   onPinCard,
   onExportSelectedToCard,
+  onExportSelectedToMd,
+  onExportSingleCardToMd,
   onRemovePlacement,
   onRenameFrame,
   onChangeFrameColor,
@@ -211,12 +219,25 @@ export function WhiteboardContextMenu({
                 role="menuitem"
                 className="ns-ctx-item"
                 onClick={() => {
-                  onEditPlacement(target.placementId);
+                  onInlineEditPlacement(target.placementId);
                   onClose();
                 }}
               >
                 <PencilSimple size={14} />
-                <span>编辑内容</span>
+                <span>原位编辑内容</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                className="ns-ctx-item"
+                onClick={() => {
+                  onOpenDetailModal(target.placementId);
+                  onClose();
+                }}
+              >
+                <ArrowsOutSimple size={14} />
+                <span>展开详情编辑</span>
               </button>
 
               <div className="ns-board-ctx-palette-row" role="group" aria-label="切换卡片颜色">
@@ -268,18 +289,47 @@ export function WhiteboardContextMenu({
                 </button>
               )}
 
-              {target.selectedPlacementIds.length >= 2 && (
+              {target.selectedPlacementIds.length >= 2 ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ns-ctx-item"
+                    onClick={() => {
+                      onExportSelectedToCard(target.selectedPlacementIds);
+                      onClose();
+                    }}
+                  >
+                    <Export size={14} />
+                    <span>汇总为新卡片 ({target.selectedPlacementIds.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ns-ctx-item"
+                    onClick={() => {
+                      onExportSelectedToMd(target.selectedPlacementIds);
+                      onClose();
+                    }}
+                  >
+                    <FileText size={14} />
+                    <span>导出为文档 (.md) ({target.selectedPlacementIds.length})</span>
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   role="menuitem"
                   className="ns-ctx-item"
                   onClick={() => {
-                    onExportSelectedToCard(target.selectedPlacementIds);
+                    if (target.card) {
+                      onExportSingleCardToMd(target.card);
+                    }
                     onClose();
                   }}
                 >
-                  <Export size={14} />
-                  <span>导出折线为新卡片 ({target.selectedPlacementIds.length})</span>
+                  <FileText size={14} />
+                  <span>导出为文档 (.md)</span>
                 </button>
               )}
 

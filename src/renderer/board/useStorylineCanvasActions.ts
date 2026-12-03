@@ -42,6 +42,7 @@ export interface UseStorylineCanvasActionsParams {
   editingFrameId: string | null;
   editingEdgeId: string | null;
   setEditingPlacementId: (id: string | null) => void;
+  setInlineEditPlacementId?: (id: string | null) => void;
   setEditingFrameId: (id: string | null) => void;
   setEditingEdgeId: (id: string | null) => void;
   setSelectedPlacementIds: React.Dispatch<React.SetStateAction<string[]>>;
@@ -64,6 +65,7 @@ export function useStorylineCanvasActions({
   editingFrameId,
   editingEdgeId,
   setEditingPlacementId,
+  setInlineEditPlacementId,
   setEditingFrameId,
   setEditingEdgeId,
   setSelectedPlacementIds,
@@ -116,7 +118,7 @@ export function useStorylineCanvasActions({
   });
 
   const placeExistingCardAt = useCallback(
-    (cardId: string, worldPos: { x: number; y: number }) => {
+    (cardId: string, worldPos: { x: number; y: number }, opts?: { startInlineEdit?: boolean }) => {
       const latestBoard = useBoardStore.getState().board;
       const latestPage = latestBoard?.pages.find((p) => p.id === page.id) ?? page;
       const existingIds = new Set(latestPage.placements.map((pl) => pl.id));
@@ -141,8 +143,11 @@ export function useStorylineCanvasActions({
       setEditingEdgeId(null);
       setEditingFrameId(null);
       setEditingPlacementId(placement.id);
+      if (opts?.startInlineEdit) {
+        setInlineEditPlacementId?.(placement.id);
+      }
     },
-    [page, patchBoard, setEditingEdgeId, setEditingFrameId, setEditingPlacementId]
+    [page, patchBoard, setEditingEdgeId, setEditingFrameId, setEditingPlacementId, setInlineEditPlacementId]
   );
 
   const createCardAt = useCallback(
@@ -156,6 +161,7 @@ export function useStorylineCanvasActions({
       }
     ) => {
       const defaultTitle = `新剧情卡 ${page.placements.length + 1}`;
+      const isBlankManual = (!extra?.origin || extra.origin.kind === "manual") && !extra?.content;
       const created = await useCardStore.getState().upsertCard({
         title: extra?.title ?? defaultTitle,
         content: extra?.content ?? "",
@@ -167,7 +173,7 @@ export function useStorylineCanvasActions({
         flashStatus("创建卡片失败，请稍后重试");
         return;
       }
-      placeExistingCardAt(created.id, worldPos);
+      placeExistingCardAt(created.id, worldPos, { startInlineEdit: isBlankManual });
     },
     [flashStatus, isSameLoadedBook, page.placements.length, placeExistingCardAt]
   );
@@ -232,6 +238,7 @@ export function useStorylineCanvasActions({
   const handleRemovePlacement = useCallback(
     (placementId: string) => {
       if (editingPlacementId === placementId) setEditingPlacementId(null);
+      setInlineEditPlacementId?.(null);
       setSelectedPlacementIds((prev) => prev.filter((id) => id !== placementId));
       void patchBoard([{ op: "deletePlacement", pageId: page.id, id: placementId }], (prev) => ({
         ...prev,
@@ -246,7 +253,58 @@ export function useStorylineCanvasActions({
         )
       }));
     },
-    [editingPlacementId, page.id, patchBoard, setEditingPlacementId, setSelectedPlacementIds]
+    [editingPlacementId, page.id, patchBoard, setEditingPlacementId, setInlineEditPlacementId, setSelectedPlacementIds]
+  );
+
+  const handleRemoveSelectedPlacements = useCallback(
+    (ids?: readonly string[]) => {
+      const targetIds = new Set(ids ?? selectedPlacementIds);
+      if (targetIds.size === 0) return;
+      if (editingPlacementId && targetIds.has(editingPlacementId)) {
+        setEditingPlacementId(null);
+      }
+      setInlineEditPlacementId?.(null);
+      setSelectedPlacementIds((prev) => prev.filter((id) => !targetIds.has(id)));
+      const nextPlacements = page.placements.filter((pl) => !targetIds.has(pl.id));
+      const nextEdges = page.edges.filter(
+        (e) => !targetIds.has(e.source) && !targetIds.has(e.target)
+      );
+      void patchBoard(
+        [
+          {
+            op: "replacePageContent",
+            pageId: page.id,
+            name: page.name,
+            edgeStyle: page.edgeStyle,
+            frames: page.frames,
+            placements: nextPlacements,
+            edges: nextEdges
+          }
+        ],
+        (prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) =>
+            p.id === page.id ? { ...p, placements: nextPlacements, edges: nextEdges } : p
+          )
+        })
+      );
+      flashStatus(`已从画布移除 ${targetIds.size} 张卡片（卡片盒原件保留）`);
+    },
+    [
+      editingPlacementId,
+      flashStatus,
+      page.edgeStyle,
+      page.edges,
+      page.frames,
+      page.id,
+      page.name,
+      page.placements,
+      patchBoard,
+      selectedPlacementIds,
+      setEditingPlacementId,
+      setInlineEditPlacementId,
+      setSelectedPlacementIds
+    ]
   );
 
   const handleDeleteCardFromBox = useCallback(
@@ -631,6 +689,7 @@ export function useStorylineCanvasActions({
     handleUpdateCard,
     handlePinCard,
     handleRemovePlacement,
+    handleRemoveSelectedPlacements,
     handleDeleteCardFromBox,
     handleUpdateFrame,
     handleDeleteFrame,

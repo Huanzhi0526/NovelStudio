@@ -2,16 +2,20 @@ import { useEffect, useMemo, useState } from "react";
 import { MagnifyingGlass, NoteBlank, Plus, X } from "@phosphor-icons/react";
 import {
   BOOK_CARD_COLORS,
+  type BookCard,
   type BookCardColor,
   type BookCardOrigin,
   type BookContextInfo,
   type WorkspaceSnapshot
 } from "../../shared/types";
+import { collectBookMdChoices, isBrokenBoardLink } from "../board/board-utils";
 import { FlatSelect, type FlatSelectOption } from "../components/ui";
 import { toWorkspaceRelPath, useBoardStore } from "../stores/board-store";
 import { useCardStore } from "../stores/card-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { CardDetailEditorModal } from "./CardDetailEditorModal";
 import { CardItemView } from "./CardItemView";
+import { ExportCardToDocModal, type ExportCardToDocTarget } from "./ExportCardToDocModal";
 
 export interface CardBoxPanelProps {
   activeBook: BookContextInfo | null;
@@ -54,7 +58,6 @@ export function CardBoxPanel({ activeBook, snapshot }: CardBoxPanelProps) {
   const loadCards = useCardStore((s) => s.loadCards);
   const upsertCard = useCardStore((s) => s.upsertCard);
   const deleteCard = useCardStore((s) => s.deleteCard);
-  const exportCardToMd = useCardStore((s) => s.exportCardToMd);
   const toggleFloatingCard = useCardStore((s) => s.toggleFloatingCard);
 
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
@@ -69,6 +72,8 @@ export function CardBoxPanel({ activeBook, snapshot }: CardBoxPanelProps) {
   const [newColor, setNewColor] = useState<BookCardColor>("yellow");
   const [newTags, setNewTags] = useState("");
   const [savingNew, setSavingNew] = useState(false);
+  const [detailCardId, setDetailCardId] = useState<string | null>(null);
+  const [exportTarget, setExportTarget] = useState<ExportCardToDocTarget | null>(null);
 
   const activeBookId = activeBook?.id ?? null;
   const activeBookRoot = activeBook?.bookRoot ?? null;
@@ -214,12 +219,34 @@ export function CardBoxPanel({ activeBook, snapshot }: CardBoxPanelProps) {
     });
   };
 
-  const handleExportToMd = async (cardId: string) => {
-    const res = await exportCardToMd(cardId);
-    if (res) {
-      flashStatus(`已将卡片导出为独立文档：${res.relPath}`);
-      void useWorkspaceStore.getState().refreshWorkspace();
-    }
+  const mdChoices = useMemo(
+    () => collectBookMdChoices(snapshot, activeBook),
+    [snapshot, activeBook]
+  );
+
+  const detailCard = useMemo(
+    () => (detailCardId ? (cards.find((c) => c.id === detailCardId) ?? null) : null),
+    [cards, detailCardId]
+  );
+
+  const detailCardDocRel =
+    detailCard &&
+    (detailCard.origin.kind === "doc-excerpt" || detailCard.origin.kind === "doc-whole")
+      ? detailCard.origin.relPath
+      : undefined;
+
+  const handleRequestExportToMd = (card: BookCard) => {
+    setExportTarget({
+      cardId: card.id,
+      title: card.title,
+      content: card.content
+    });
+  };
+
+  const handleOpenLinkedFile = (bookRelPath: string) => {
+    if (!activeBook || !snapshot) return;
+    const workspaceRelPath = toWorkspaceRelPath(activeBook, snapshot.mode, bookRelPath);
+    void useWorkspaceStore.getState().jumpToDocumentLocation(workspaceRelPath);
   };
 
   const handleJumpOrigin = (origin: BookCardOrigin) => {
@@ -409,18 +436,47 @@ export function CardBoxPanel({ activeBook, snapshot }: CardBoxPanelProps) {
               isFloating={floatingCardIds.includes(card.id)}
               canPinMore={floatingCardIds.length < 3}
               onToggleFloating={handleToggleFloating}
-              onSaveEdit={async (input) => {
-                await upsertCard(input);
-              }}
+              onOpenDetailModal={(target) => setDetailCardId(target.id)}
               onDelete={async (cardId) => {
                 handleRequestDeleteCard(cardId);
               }}
-              onExportToMd={handleExportToMd}
+              onRequestExportToMd={handleRequestExportToMd}
               onJumpOrigin={handleJumpOrigin}
             />
           ))
         )}
       </div>
+
+      <CardDetailEditorModal
+        open={Boolean(detailCard)}
+        card={detailCard}
+        activeBook={activeBook}
+        snapshot={snapshot}
+        isFloatingPinned={detailCard ? floatingCardIds.includes(detailCard.id) : false}
+        isBrokenLink={isBrokenBoardLink(detailCardDocRel, mdChoices)}
+        onClose={() => setDetailCardId(null)}
+        onSave={async (input) => {
+          await upsertCard(input);
+        }}
+        onTogglePin={handleToggleFloating}
+        onOpenLinkedFile={handleOpenLinkedFile}
+        onFocusBoardTarget={(pageId, nodeIds) => {
+          useWorkspaceStore.getState().setBottomDrawerOpen(true);
+          useBoardStore.getState().focusBoardTarget(pageId, nodeIds);
+        }}
+        onRequestExportToMd={(draft) => {
+          setDetailCardId(null);
+          setExportTarget(draft);
+        }}
+      />
+
+      <ExportCardToDocModal
+        open={Boolean(exportTarget)}
+        target={exportTarget}
+        activeBook={activeBook}
+        snapshot={snapshot}
+        onClose={() => setExportTarget(null)}
+      />
     </div>
   );
 }

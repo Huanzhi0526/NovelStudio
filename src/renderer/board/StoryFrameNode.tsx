@@ -95,13 +95,16 @@ export function StoryFrameNode({ data, selected }: NodeProps<StoryFrameFlowNode>
         className={`ns-story-frame ${selected ? "is-selected" : ""}`}
         data-card-color={colorKey}
       >
-        {/* Interactive edge hit strips so clicking any border selects the frame while center remains pass-through */}
-        <div className="ns-story-frame-hit ns-story-frame-hit-top" />
-        <div className="ns-story-frame-hit ns-story-frame-hit-right" />
-        <div className="ns-story-frame-hit ns-story-frame-hit-bottom" />
-        <div className="ns-story-frame-hit ns-story-frame-hit-left" />
+        {/* Interactive inner-edge hit strips + header drag zone; center remains pass-through */}
+        <div className="ns-story-frame-hit ns-story-frame-hit-top ns-story-frame-drag-zone" />
+        <div className="ns-story-frame-hit ns-story-frame-hit-right ns-story-frame-drag-zone" />
+        <div className="ns-story-frame-hit ns-story-frame-hit-bottom ns-story-frame-drag-zone" />
+        <div className="ns-story-frame-hit ns-story-frame-hit-left ns-story-frame-drag-zone" />
 
-        <div className="ns-story-frame-header" title="拖动标题栏可连同框内卡片一起移动 · 双击标题改名">
+        <div
+          className="ns-story-frame-header ns-story-frame-drag-zone"
+          title="拖动标题栏或边框可连同框内卡片一起移动 · 双击标题改名"
+        >
           {editingTitle ? (
             <input
               type="text"

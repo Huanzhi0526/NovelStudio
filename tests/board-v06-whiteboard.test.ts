@@ -403,7 +403,7 @@ describe("v0.6.0 Milestone 4: unified whiteboard template, .canvas migration, an
       expect(nodes[0].zIndex).toBe(0);
       expect(nodes[0].zIndex).toBeGreaterThanOrEqual(0);
       expect(nodes[0].style?.zIndex).toBe(0);
-      expect(nodes[0].dragHandle).toBe(".ns-story-frame-header");
+      expect(nodes[0].dragHandle).toBe(".ns-story-frame-drag-zone");
 
       expect(nodes[1].type).toBe("stickyCard");
       expect(nodes[1].zIndex).toBe(2);

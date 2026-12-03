@@ -319,6 +319,51 @@
   box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-md);
 }
 
+.ns-sticky-card.is-inline-editing {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-md);
+}
+
+.ns-sticky-card.is-inline-editing .ns-sticky-card-actions {
+  opacity: 1;
+}
+
+.ns-sticky-inline-title {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--accent-primary);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.ns-sticky-inline-body {
+  flex: 1;
+  min-height: 76px;
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 55%, var(--border-default));
+  background-color: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+  scrollbar-width: thin;
+}
+
+.ns-sticky-inline-body:focus {
+  border-color: var(--accent-primary);
+}
+
 .ns-sticky-card-strip {
   height: 7px;
   flex-shrink: 0;
@@ -506,10 +551,23 @@
   pointer-events: none;
 }
 
-.react-flow__node-storyFrame .react-flow__resize-control,
+.react-flow__node-storyFrame .react-flow__resize-control {
+  pointer-events: auto;
+  z-index: 10;
+}
+
+.react-flow__node-storyFrame .ns-story-frame-drag-zone,
 .react-flow__node-storyFrame .ns-story-frame-header,
 .react-flow__node-storyFrame .ns-story-frame-hit {
   pointer-events: auto;
+}
+
+.ns-story-frame-drag-zone {
+  cursor: grab;
+}
+
+.ns-story-frame-drag-zone:active {
+  cursor: grabbing;
 }
 
 .ns-card-resize-line {
@@ -606,34 +664,40 @@
 .ns-story-frame-hit {
   position: absolute;
   z-index: 1;
+  cursor: grab;
 }
 
+.ns-story-frame-hit:active {
+  cursor: grabbing;
+}
+
+/* 12px inner-border drag strips offset inward from outer NodeResizer lines & corner handles */
 .ns-story-frame-hit-top {
-  top: -4px;
-  left: 0;
-  right: 0;
-  height: 10px;
+  top: 3px;
+  left: 14px;
+  right: 14px;
+  height: 12px;
 }
 
 .ns-story-frame-hit-bottom {
-  bottom: -4px;
-  left: 0;
-  right: 0;
-  height: 10px;
+  bottom: 3px;
+  left: 14px;
+  right: 14px;
+  height: 12px;
 }
 
 .ns-story-frame-hit-left {
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  width: 10px;
+  top: 14px;
+  bottom: 14px;
+  left: 3px;
+  width: 12px;
 }
 
 .ns-story-frame-hit-right {
-  top: 0;
-  bottom: 0;
-  right: -4px;
-  width: 10px;
+  top: 14px;
+  bottom: 14px;
+  right: 3px;
+  width: 12px;
 }
 
 .ns-story-frame-header {
@@ -642,18 +706,26 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: calc(100% - 16px);
-  margin: 8px 0 0 10px;
-  padding: 4px 9px;
+  max-width: calc(100% - 24px);
+  margin: 10px 0 0 12px;
+  padding: 5px 10px;
   border-radius: var(--radius-sm);
   border: 1px solid color-mix(in srgb, var(--frame-border) 75%, transparent);
-  background-color: color-mix(in srgb, var(--bg-surface) 88%, var(--frame-bg));
+  background-color: color-mix(in srgb, var(--bg-surface) 90%, var(--frame-bg));
   box-shadow: var(--shadow-sm);
   cursor: grab;
 }
 
 .ns-story-frame-header:active {
   cursor: grabbing;
+}
+
+.ns-story-frame-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  cursor: default;
 }
 
 .ns-story-frame-title {
@@ -675,13 +747,7 @@
   font-size: 12px;
   font-weight: 600;
   outline: none;
-}
-
-.ns-story-frame-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
+  cursor: text;
 }
 
 .ns-frame-palette-wrap {
@@ -716,21 +782,28 @@
   background-color: var(--accent-primary) !important;
 }
 
-/* Floating Multi-Selection Bar & Toast */
+/* Floating Multi-Selection & Lightweight Inspector Pill */
 .ns-board-selection-bar {
   position: absolute;
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
   z-index: 12;
+  max-width: calc(100% - 24px);
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 6px 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-default);
   background-color: var(--bg-surface);
   box-shadow: var(--shadow-md);
+}
+
+.ns-board-selection-bar.ns-inspector-floating {
+  border-radius: var(--radius-md);
+  padding: 6px 12px;
 }
 
 .ns-board-selection-count {

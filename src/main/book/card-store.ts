@@ -506,58 +506,94 @@ function escapeYamlDoubleQuoted(raw: string): string {
   return raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ");
 }
 
+export interface ExportBookCardToMdOptions {
+  cardId?: string;
+  title?: string;
+  content?: string;
+  targetDir?: string;
+  bindOrigin?: boolean;
+}
+
+function validateCardExportTargetDir(
+  adapter: VaultBookAdapter,
+  targetDir?: string
+): string {
+  if (targetDir === undefined || !targetDir.trim()) {
+    return "大纲";
+  }
+
+  assertSafePathInput(targetDir, "导出目录");
+  if (
+    isAbsolute(targetDir) ||
+    targetDir.startsWith("/") ||
+    targetDir.startsWith("\\") ||
+    /^[A-Za-z]:/.test(targetDir)
+  ) {
+    throw new SandboxError("INVALID_PATH", "导出目录必须是相对路径");
+  }
+  const parts = targetDir.split(/[\\/]+/).filter(Boolean);
+  if (parts.length === 0 || parts.includes(".") || parts.includes("..")) {
+    throw new SandboxError("PATH_TRAVERSAL", "导出目录包含非法路径跳转");
+  }
+  if (parts.some((p) => p.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase())) {
+    throw new SandboxError(
+      "FORBIDDEN_MANUSCRIPT_WRITE",
+      "禁止将卡片导出到正文目录（正文/ 严格只读）"
+    );
+  }
+  if (parts.some((p) => p.startsWith("."))) {
+    throw new SandboxError("FORBIDDEN_PATH", "禁止将卡片导出到隐藏目录");
+  }
+  if (!adapter.materialFolders.has(parts[0])) {
+    throw new SandboxError(
+      "FORBIDDEN_WRITE_PATH",
+      "仅允许将卡片导出到设定/人物/大纲/资料等允许的资料目录"
+    );
+  }
+  return parts.join("/");
+}
+
 /**
- * Exports a single card from `.novel-studio/cards.json` as a standalone `.md` file
- * inside an allowed non-manuscript material folder (never `正文/`).
+ * Exports a card from `.novel-studio/cards.json` (or direct multi-card markdown content)
+ * as a standalone `.md` file inside an allowed non-manuscript material folder (never `正文/`).
+ * When exporting an existing card with `bindOrigin !== false`, atomically updates its origin
+ * to `{ kind: "doc-whole", relPath }` and returns the updated `card` and `collection`.
  */
 export function exportBookCardToMarkdown(
   adapter: VaultBookAdapter,
-  cardId: string,
-  targetDir?: string
+  cardIdOrOptions: string | ExportBookCardToMdOptions,
+  legacyTargetDir?: string
 ): ExportCardToMdResult {
-  const cleanId = typeof cardId === "string" ? cardId.trim() : "";
-  const collection = adapter.readCards();
-  const card = collection.cards.find((c) => c.id === cleanId);
-  if (!card) {
-    throw new SandboxError("CARD_NOT_FOUND", `找不到指定卡片: ${cardId}`);
+  const isLegacyCall = typeof cardIdOrOptions === "string";
+  const opts: ExportBookCardToMdOptions = isLegacyCall
+    ? { cardId: cardIdOrOptions, targetDir: legacyTargetDir }
+    : (cardIdOrOptions ?? {});
+
+  let card: BookCard | undefined;
+  const cleanId = typeof opts.cardId === "string" ? opts.cardId.trim() : "";
+  if (isLegacyCall || cleanId) {
+    const collection = adapter.readCards();
+    card = collection.cards.find((c) => c.id === cleanId);
+    if (!card) {
+      throw new SandboxError("CARD_NOT_FOUND", `找不到指定卡片: ${opts.cardId ?? ""}`);
+    }
   }
 
-  let cleanTargetDir: string;
-  if (targetDir !== undefined && targetDir.trim()) {
-    assertSafePathInput(targetDir, "导出目录");
-    if (
-      isAbsolute(targetDir) ||
-      targetDir.startsWith("/") ||
-      targetDir.startsWith("\\") ||
-      /^[A-Za-z]:/.test(targetDir)
-    ) {
-      throw new SandboxError("INVALID_PATH", "导出目录必须是相对路径");
-    }
-    const parts = targetDir.split(/[\\/]+/).filter(Boolean);
-    if (parts.length === 0 || parts.includes(".") || parts.includes("..")) {
-      throw new SandboxError("PATH_TRAVERSAL", "导出目录包含非法路径跳转");
-    }
-    if (parts.some((p) => p.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase())) {
-      throw new SandboxError(
-        "FORBIDDEN_MANUSCRIPT_WRITE",
-        "禁止将卡片导出到正文目录（正文/ 严格只读）"
-      );
-    }
-    if (parts.some((p) => p.startsWith("."))) {
-      throw new SandboxError("FORBIDDEN_PATH", "禁止将卡片导出到隐藏目录");
-    }
-    if (!adapter.materialFolders.has(parts[0])) {
-      throw new SandboxError(
-        "FORBIDDEN_WRITE_PATH",
-        "仅允许将卡片导出到设定/人物/大纲/资料等允许的资料目录"
-      );
-    }
-    cleanTargetDir = parts.join("/");
-  } else {
-    cleanTargetDir = existsSync(join(adapter.bookRoot, "资料")) ? "资料" : "大纲";
-  }
+  const exportTitle = card
+    ? (typeof opts.title === "string" && opts.title.trim()
+        ? assertValidString(opts.title, "title").trim().slice(0, MAX_CARD_TITLE_CHARS)
+        : card.title)
+    : assertValidString(opts.title, "title").trim().slice(0, MAX_CARD_TITLE_CHARS);
 
-  const baseName = sanitizeCardExportBaseName(card.title);
+  const exportContent =
+    opts.content !== undefined
+      ? assertValidString(opts.content, "content", true).slice(0, MAX_CARD_CONTENT_CHARS)
+      : (card?.content ?? "");
+
+  const exportTags = card?.tags ?? [];
+  const cleanTargetDir = validateCardExportTargetDir(adapter, opts.targetDir);
+
+  const baseName = sanitizeCardExportBaseName(exportTitle);
   const targetDirAbs = resolve(adapter.bookRoot, ...cleanTargetDir.split("/"));
   assertNoSymlinkInChain(adapter.bookRoot, targetDirAbs);
   let attempt = 1;
@@ -568,20 +604,39 @@ export function exportBookCardToMarkdown(
   }
 
   const relPath = `${cleanTargetDir}/${fileName}`;
-  const fmLines = ["---", `title: "${escapeYamlDoubleQuoted(card.title)}"`];
-  if (card.tags.length > 0) {
-    fmLines.push(`tags: [${card.tags.map((t) => `"${escapeYamlDoubleQuoted(t)}"`).join(", ")}]`);
+  const fmLines = ["---", `title: "${escapeYamlDoubleQuoted(exportTitle)}"`];
+  if (exportTags.length > 0) {
+    fmLines.push(`tags: [${exportTags.map((t) => `"${escapeYamlDoubleQuoted(t)}"`).join(", ")}]`);
   }
   fmLines.push("---");
 
-  const body = card.content.trim();
+  const body = exportContent.trim();
   const mdContent = body
-    ? `${fmLines.join("\n")}\n\n# ${card.title}\n\n${body}\n`
-    : `${fmLines.join("\n")}\n\n# ${card.title}\n`;
+    ? `${fmLines.join("\n")}\n\n# ${exportTitle}\n\n${body}\n`
+    : `${fmLines.join("\n")}\n\n# ${exportTitle}\n`;
 
   const snapshot = adapter.writeMaterialFile(relPath, mdContent);
+
+  if (card && opts.bindOrigin !== false) {
+    const updatedRes = adapter.upsertCard({
+      id: card.id,
+      title: exportTitle,
+      content: exportContent,
+      color: card.color,
+      tags: card.tags,
+      ...(card.pinnedTop !== undefined ? { pinnedTop: card.pinnedTop } : {}),
+      origin: { kind: "doc-whole", relPath: snapshot.relPath }
+    });
+    return {
+      relPath: snapshot.relPath,
+      title: exportTitle,
+      card: updatedRes.card,
+      collection: updatedRes.collection
+    };
+  }
+
   return {
     relPath: snapshot.relPath,
-    title: card.title
+    title: exportTitle
   };
 }

@@ -2,6 +2,7 @@ import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type {
   BookCard,
   BookCardColor,
+  BookCardUpsertInput,
   BookContextInfo,
   StoryCanvasCardPlacement,
   StoryCanvasPage,
@@ -26,9 +27,14 @@ export interface StickyStoryCardNodeData extends Record<string, unknown> {
   isBrokenLink?: boolean;
   isActiveFile: boolean;
   isPopout?: boolean;
+  isInlineEditing?: boolean;
   onOpenFile: (bookRelPath: string) => void;
   onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
   onEditPlacement: (placementId: string) => void;
+  onUpdateCard?: (input: BookCardUpsertInput) => void;
+  onOpenDetailModal?: (placementId: string) => void;
+  onStartInlineEdit?: (placementId: string) => void;
+  onStopInlineEdit?: (placementId: string) => void;
   onPinCard: (cardId: string) => void;
   onRemovePlacement: (placementId: string) => void;
   onResizeCardLive: (
@@ -111,6 +117,10 @@ export interface BuildStoryFlowHandlers {
   onOpenFile: (bookRelPath: string) => void;
   onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
   onEditPlacement: (placementId: string) => void;
+  onUpdateCard?: (input: BookCardUpsertInput) => void;
+  onOpenDetailModal?: (placementId: string) => void;
+  onStartInlineEdit?: (placementId: string) => void;
+  onStopInlineEdit?: (placementId: string) => void;
   onPinCard: (cardId: string) => void;
   onRemovePlacement: (placementId: string) => void;
   onUpdateFrame: (
@@ -182,6 +192,7 @@ export function buildStoryFlowGraph(
     mdChoices: ReadonlyArray<BookMdChoice>;
     isPopout?: boolean;
     renameFrameSignalById?: Record<string, number>;
+    inlineEditPlacementId?: string | null;
   },
   handlers: BuildStoryFlowHandlers
 ): { nodes: StoryFlowNode[]; edges: Edge[] } {
@@ -189,7 +200,7 @@ export function buildStoryFlowGraph(
     id: frame.id,
     type: "storyFrame",
     position: { x: frame.position.x, y: frame.position.y },
-    dragHandle: ".ns-story-frame-header",
+    dragHandle: ".ns-story-frame-drag-zone",
     zIndex: 0,
     style: {
       width: frame.size.width,
@@ -239,9 +250,14 @@ export function buildStoryFlowGraph(
           docRelPath
         ),
         isPopout: ctx.isPopout,
+        isInlineEditing: ctx.inlineEditPlacementId === placement.id,
         onOpenFile: handlers.onOpenFile,
         onFocusBoardTarget: handlers.onFocusBoardTarget,
         onEditPlacement: handlers.onEditPlacement,
+        onUpdateCard: handlers.onUpdateCard,
+        onOpenDetailModal: handlers.onOpenDetailModal,
+        onStartInlineEdit: handlers.onStartInlineEdit,
+        onStopInlineEdit: handlers.onStopInlineEdit,
         onPinCard: handlers.onPinCard,
         onRemovePlacement: handlers.onRemovePlacement,
         onResizeCardLive: handlers.onResizeCardLive,

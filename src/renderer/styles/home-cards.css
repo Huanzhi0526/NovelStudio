@@ -1052,3 +1052,127 @@
   font-size: var(--fs-2xs);
   color: var(--text-muted);
 }
+
+/* ---- Card Detail Editor Modal & Export To Doc Modal ---- */
+.ns-card-modal-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-card-modal-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+}
+
+.ns-card-modal-head-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ns-card-modal-title-input {
+  flex: 1;
+  min-width: 220px;
+  height: 38px;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+
+.ns-card-modal-textarea {
+  width: 100%;
+  min-height: 280px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.ns-card-modal-textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.ns-card-modal-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ns-card-modal-tags {
+  flex: 1;
+}
+
+.ns-card-modal-origin-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.ns-card-modal-origin-doc {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.ns-card-modal-origin-label {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ns-card-modal-origin-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ns-card-modal-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ns-card-modal-footer-left,
+.ns-card-modal-footer-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ns-card-export-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.ns-card-export-bind-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}

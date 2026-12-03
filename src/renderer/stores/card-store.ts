@@ -25,6 +25,14 @@ export function clampFloatingPosition(pos: { x: number; y: number }): { x: numbe
   };
 }
 
+export interface ExportCardToMdInput {
+  cardId?: string;
+  title?: string;
+  content?: string;
+  targetDir?: string;
+  bindOrigin?: boolean;
+}
+
 export interface CardStoreState {
   bookId: string | null;
   bookRoot: string | null;
@@ -42,7 +50,10 @@ export interface CardStoreState {
     input: BookCardUpsertInput
   ): Promise<{ ok: true; card: BookCard } | { ok: false; error: string }>;
   deleteCard(id: string): Promise<boolean>;
-  exportCardToMd(cardId: string, targetDir?: string): Promise<ExportCardToMdResult | null>;
+  exportCardToMd(
+    payloadOrCardId: string | ExportCardToMdInput,
+    targetDir?: string
+  ): Promise<ExportCardToMdResult | null>;
   applyRemoteCardsChanged(event: BookCardChangedEvent): void;
   initCardsSubscription(): () => void;
   pinFloatingCard(id: string): "pinned" | "already" | "limit";
@@ -233,13 +244,26 @@ export const useCardStore = create<CardStoreState>((set, get) => ({
     return res.data.deleted;
   },
 
-  exportCardToMd: async (cardId, targetDir) => {
+  exportCardToMd: async (payloadOrCardId, legacyTargetDir) => {
     const api = getApi();
     const { bookId, bookRoot } = get();
     if (!api?.cards || !bookId || !bookRoot) return null;
 
+    const input: ExportCardToMdInput =
+      typeof payloadOrCardId === "string"
+        ? { cardId: payloadOrCardId, targetDir: legacyTargetDir }
+        : payloadOrCardId;
+
     const reqRoot = bookRoot;
-    const res = await api.cards.exportToMd({ bookId, bookRoot, cardId, targetDir });
+    const res = await api.cards.exportToMd({
+      bookId,
+      bookRoot,
+      ...(input.cardId !== undefined ? { cardId: input.cardId } : {}),
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.content !== undefined ? { content: input.content } : {}),
+      ...(input.targetDir !== undefined ? { targetDir: input.targetDir } : {}),
+      ...(input.bindOrigin !== undefined ? { bindOrigin: input.bindOrigin } : {})
+    });
     if (normalizePathCompare(get().bookRoot) !== normalizePathCompare(reqRoot)) {
       return null;
     }
@@ -249,7 +273,16 @@ export const useCardStore = create<CardStoreState>((set, get) => ({
       return null;
     }
 
-    set({ error: null });
+    if (res.data.collection) {
+      const nextCards = res.data.collection.cards ?? [];
+      set((state) => ({
+        cards: nextCards,
+        floatingCardIds: pruneFloatingIds(state.floatingCardIds, nextCards),
+        error: null
+      }));
+    } else {
+      set({ error: null });
+    }
     return res.data;
   },
 
