@@ -7,10 +7,13 @@ import {
   Sparkle
 } from "@phosphor-icons/react";
 import type { BookshelfBookEntry, BookshelfCatalogState } from "../../shared/types";
+import { BookKbMountPopover } from "../components/BookKbMountPopover";
 import { DropZoneBox, PathToken } from "../components/ui";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BookCoverCard } from "./BookCoverCard";
 import { CreateBookModal } from "./CreateBookModal";
+import { DeleteBookConfirmModal } from "./DeleteBookConfirmModal";
+import { HomeUpdateBanner } from "./HomeUpdateBanner";
 
 function normalizeRootCompare(raw: string | null | undefined): string {
   const clean = String(raw ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -30,6 +33,8 @@ export function BookshelfHomeView() {
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<BookshelfBookEntry | null>(null);
+  const [kbTarget, setKbTarget] = useState<BookshelfBookEntry | null>(null);
 
   useEffect(() => {
     if (!bookshelfCatalog && !bookshelfLoading) {
@@ -144,6 +149,8 @@ export function BookshelfHomeView() {
         ariaLabel="书架区域，支持拖入本地作品文件夹"
       >
         <div className="ns-home-container">
+          <HomeUpdateBanner />
+
           <section className="ns-home-actions-grid" aria-label="书架快捷操作">
             <button
               type="button"
@@ -269,6 +276,8 @@ export function BookshelfHomeView() {
                     onOpen={(item) => void openBookFromBookshelf(item)}
                     onCatalogUpdated={applyCatalog}
                     onExportBook={(item) => void handleExportBook(item)}
+                    onManageKb={(item) => setKbTarget(item)}
+                    onDeleteBook={(item) => setDeleteTarget(item)}
                   />
                 ))}
               </div>
@@ -283,6 +292,28 @@ export function BookshelfHomeView() {
         primaryVaultName={bookshelfCatalog?.primaryVaultName ?? null}
         onClose={() => setCreateOpen(false)}
         onCreated={(res) => void handleBookCreated(res)}
+      />
+
+      <DeleteBookConfirmModal
+        open={Boolean(deleteTarget)}
+        entry={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={(result) => {
+          applyCatalog(result.catalog);
+          flashStatus(
+            deleteTarget
+              ? `已将《${deleteTarget.title}》移入系统回收站`
+              : "已将作品移入系统回收站"
+          );
+        }}
+      />
+
+      <BookKbMountPopover
+        open={Boolean(kbTarget)}
+        mode="modal"
+        bookKey={kbTarget?.bookRoot ?? null}
+        bookTitle={kbTarget?.title ?? null}
+        onClose={() => setKbTarget(null)}
       />
     </main>
   );

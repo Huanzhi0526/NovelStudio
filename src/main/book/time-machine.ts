@@ -128,6 +128,29 @@ export class BookTimeMachineService {
     return db;
   }
 
+  closeBook(bookRoot: string): void {
+    const candidates = new Set<string>([resolve(bookRoot)]);
+    try {
+      candidates.add(resolveRealBookRoot(bookRoot));
+    } catch {
+      // bookRoot may already be inaccessible
+    }
+    for (const [key, db] of Array.from(this.dbs.entries())) {
+      const normalizedKey = process.platform === "win32" ? key.toLowerCase() : key;
+      const matches = Array.from(candidates).some((cand) => {
+        const normalizedCand = process.platform === "win32" ? cand.toLowerCase() : cand;
+        return normalizedKey === normalizedCand;
+      });
+      if (!matches) continue;
+      try {
+        db.close();
+      } catch {
+        // ignore close errors
+      }
+      this.dbs.delete(key);
+    }
+  }
+
   closeAll(): void {
     for (const db of this.dbs.values()) {
       try {

@@ -58,6 +58,7 @@ import {
   updateMainWindowTitleBarOverlay
 } from "./window/window-chrome";
 import { AppSettingsStore } from "./workspace/app-settings-store";
+import { listBookshelfCatalog } from "./workspace/bookshelf-catalog";
 import { DraftRecoveryStore } from "./workspace/draft-recovery-store";
 import { WorkspaceSessionStore } from "./workspace/workspace-session-store";
 
@@ -632,6 +633,30 @@ if (hasSingleInstanceLock) {
           }),
         logAuxInitFailure
       );
+
+      // v0.7.0 one-time KB scope migration: preserve active legacy global mounts/connectors
+      // for existing bookshelf books while decoupling global defaults for future books.
+      if (!initialSettings.kbBookScopeMigrated && (kbStore || kbConnectorStore)) {
+        try {
+          const knownBookRoots = new Set<string>();
+          for (const entry of listBookshelfCatalog(settingsStore).books) {
+            knownBookRoots.add(entry.bookRoot);
+          }
+          if (
+            initialSettings.lastWorkspacePath &&
+            existsSync(initialSettings.lastWorkspacePath) &&
+            detectWorkspaceMode(initialSettings.lastWorkspacePath) === "single-book"
+          ) {
+            knownBookRoots.add(initialSettings.lastWorkspacePath);
+          }
+          const roots = Array.from(knownBookRoots);
+          kbStore?.migrateLegacyGlobalDefaultsToBooks(roots);
+          kbConnectorStore?.migrateLegacyGlobalDefaultsToBooks(roots);
+          settingsStore.update({ kbBookScopeMigrated: true });
+        } catch (err) {
+          console.error("[NovelStudio] KB scope migration failed:", err);
+        }
+      }
       draftStore =
         initFaultTolerantService(
           "DraftRecoveryStore",
@@ -970,6 +995,102 @@ if (hasSingleInstanceLock) {
           // ignore snapshot migration failure on individual chapter
         }
       }
+    },
+    beforeDeleteBook: async (bookRoot) => {
+      const canonicalBook = canonicalizePath(bookRoot);
+      const windowsToClose = new Set<BrowserWindow>();
+
+      for (const [wcId, binding] of popoutBoardBindings.entries()) {
+        if (canonicalizePath(binding.bookRoot) === canonicalBook) {
+          for (const win of popoutWindows.values()) {
+            if (!win.isDestroyed() && win.webContents.id === wcId) {
+              windowsToClose.add(win);
+            }
+          }
+        }
+      }
+      for (const [wcId, binding] of popoutFileBindings.entries()) {
+        const wsCanon = canonicalizePath(binding.workspaceRoot);
+        const fileAbs = canonicalizePath(join(binding.workspaceRoot, binding.relPath));
+        if (wsCanon === canonicalBook || isSameOrInside(canonicalBook, fileAbs)) {
+          for (const win of popoutWindows.values()) {
+            if (!win.isDestroyed() && win.webContents.id === wcId) {
+              windowsToClose.add(win);
+            }
+          }
+        }
+      }
+      for (const win of windowsToClose) {
+        try {
+          win.destroy();
+        } catch {
+          // ignore already destroyed popout window
+        }
+      }
+
+      try {
+        await assistantService?.stop({ bookRoot: canonicalBook });
+      } catch {
+        // ignore assistant stop error during deletion
+      }
+      try {
+        timeMachineService?.closeBook(canonicalBook);
+      } catch {
+        // ignore time-machine close error
+      }
+      try {
+        draftStore?.clearWorkspaceDrafts(canonicalBook);
+      } catch {
+        // ignore draft cleanup error
+      }
+      try {
+        kbStore?.cleanupBookScope(canonicalBook);
+      } catch {
+        // ignore kb mount cleanup error
+      }
+      try {
+        kbConnectorStore?.cleanupBookScope(canonicalBook);
+      } catch {
+        // ignore kb connector cleanup error
+      }
+      void assistantService?.notifyConfigChanged();
+    },
+    onBookCreatedBindKbs: async (bookRoot, kbMountIds, kbConnectorIds) => {
+      const canonicalBook = canonicalizePath(bookRoot);
+      let boundAny = false;
+      if (kbStore && Array.isArray(kbMountIds)) {
+        for (const mountId of kbMountIds) {
+          if (typeof mountId !== "string" || !mountId.trim()) continue;
+          try {
+            kbStore.updateMountScope({
+              mountId: mountId.trim(),
+              bookKey: canonicalBook,
+              bookEnabled: true
+            });
+            boundAny = true;
+          } catch {
+            // ignore missing mount id
+          }
+        }
+      }
+      if (kbConnectorStore && Array.isArray(kbConnectorIds)) {
+        for (const connectorId of kbConnectorIds) {
+          if (typeof connectorId !== "string" || !connectorId.trim()) continue;
+          try {
+            kbConnectorStore.updateConnectorScope({
+              id: connectorId.trim(),
+              bookKey: canonicalBook,
+              bookEnabled: true
+            });
+            boundAny = true;
+          } catch {
+            // ignore missing connector id
+          }
+        }
+      }
+      if (boundAny) {
+        void assistantService?.notifyConfigChanged();
+      }
     }
   });
   runtimeController.registerHandlers();
@@ -1018,7 +1139,8 @@ if (hasSingleInstanceLock) {
     skillsManager,
     getMainWindow: () => mainWindow,
     onConfigChanged: () => assistantService?.notifyConfigChanged(),
-    onThemeChanged: (nextTheme) => updateMainWindowTitleBarOverlay(mainWindow, nextTheme)
+    onThemeChanged: (nextTheme) => updateMainWindowTitleBarOverlay(mainWindow, nextTheme),
+    onUpdaterConfigChanged: (updated) => updaterService?.updateSourcePreferences(updated)
   });
 
   registerAssistantIpcHandlers(assistantService, {
@@ -1035,6 +1157,7 @@ if (hasSingleInstanceLock) {
 
   registerKbIpcHandlers({
     kbStore,
+    settingsStore,
     getMainWindow: () => mainWindow,
     getWorkspaceRootForSender,
     onKbChanged: () => assistantService?.notifyConfigChanged()
@@ -1064,6 +1187,8 @@ if (hasSingleInstanceLock) {
   updaterService = new AppUpdaterService({
     currentVersion: app.getVersion() || APP_VERSION_FALLBACK,
     isPackaged: app.isPackaged,
+    userDataDir,
+    getSourcePreferences: () => settingsStore.load(),
     onStateChange: (state) => broadcastToWindows("updater:stateChanged", state),
     prepareForInstallQuit: async () => {
       const approved = await closeCoordinator.requestAllWindowsApprovalForInstall();

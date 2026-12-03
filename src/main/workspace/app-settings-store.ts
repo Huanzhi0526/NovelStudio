@@ -96,7 +96,9 @@ function syncLegacyFieldsFromAssistantTarget(
     cliId === "codex" ||
     cliId === "claude" ||
     cliId === "gemini" ||
-    cliId === "opencode-system"
+    cliId === "opencode-system" ||
+    cliId === "codebuddy" ||
+    cliId === "qoder"
       ? cliId
       : "auto";
   return {
@@ -200,6 +202,9 @@ export class AppSettingsStore {
         ? raw.exportTitleMode
         : "smart_dedupe",
       kbPriorityEnabled: typeof raw.kbPriorityEnabled === "boolean" ? raw.kbPriorityEnabled : true,
+      ...(typeof raw.kbBookScopeMigrated === "boolean"
+        ? { kbBookScopeMigrated: raw.kbBookScopeMigrated }
+        : {}),
       ...(expansionPrefs ? { expansionPrefs } : {}),
       ...(typeof raw.externalReferenceDbPath === "string" && raw.externalReferenceDbPath.trim()
         ? { externalReferenceDbPath: raw.externalReferenceDbPath.trim() }
