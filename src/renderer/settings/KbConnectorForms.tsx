@@ -103,7 +103,7 @@ export function LocalDataConnectorForm({
         size="sm"
         checked={defaultEnabled}
         onChange={onDefaultEnabledChange}
-        label="对所有作品默认启用"
+        label="新书默认自动挂载（可选）"
       />
 
       <div className="ns-settings-form-actions">
@@ -329,7 +329,7 @@ export function ExternalServiceConnectorForm({
         size="sm"
         checked={defaultEnabled}
         onChange={onDefaultEnabledChange}
-        label="对所有作品默认启用"
+        label="新书默认自动挂载（可选）"
       />
 
       <div className="ns-settings-form-actions">

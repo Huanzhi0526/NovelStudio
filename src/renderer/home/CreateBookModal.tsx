@@ -1,9 +1,14 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookBookmark, Check, FolderOpen, UploadSimple, X } from "@phosphor-icons/react";
-import type { BookshelfCatalogState } from "../../shared/types";
+import type {
+  BookshelfCatalogState,
+  KbConnectorStatus,
+  KbMountStatus
+} from "../../shared/types";
 import { PathToken } from "../components/ui";
 import { ModalShell } from "../layout/ModalShell";
 import { DEFAULT_COVER_PRESETS } from "./default-cover-presets";
+import "../styles/bookshelf-kb-v07.css";
 
 export interface CreateBookModalProps {
   open: boolean;
@@ -37,6 +42,11 @@ export function CreateBookModal({
   const [coverImagePath, setCoverImagePath] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [kbMounts, setKbMounts] = useState<KbMountStatus[]>([]);
+  const [kbConnectors, setKbConnectors] = useState<KbConnectorStatus[]>([]);
+  const [selectedMountIds, setSelectedMountIds] = useState<Set<string>>(() => new Set());
+  const [selectedConnectorIds, setSelectedConnectorIds] = useState<Set<string>>(() => new Set());
+  const kbReqIdRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -46,7 +56,51 @@ export function CreateBookModal({
     setCoverImagePath(null);
     setSubmitting(false);
     setError(null);
+    setKbMounts([]);
+    setKbConnectors([]);
+    setSelectedMountIds(new Set());
+    setSelectedConnectorIds(new Set());
+
+    const api = window.novelApi;
+    if (!api) return;
+    const reqId = ++kbReqIdRef.current;
+    void Promise.all([
+      api.kb ? api.kb.getOverview(null) : Promise.resolve(null),
+      api.kbConnector ? api.kbConnector.getOverview(null) : Promise.resolve(null)
+    ])
+      .then(([kbRes, connRes]) => {
+        if (reqId !== kbReqIdRef.current) return;
+        const mounts = kbRes && kbRes.ok ? kbRes.data.mounts : [];
+        const connectors = connRes && connRes.ok ? connRes.data.connectors : [];
+        setKbMounts(mounts);
+        setKbConnectors(connectors);
+        setSelectedMountIds(new Set(mounts.filter((m) => m.enabledByDefault).map((m) => m.id)));
+        setSelectedConnectorIds(
+          new Set(connectors.filter((c) => c.enabledByDefault).map((c) => c.id))
+        );
+      })
+      .catch(() => {
+        // ignore KB pool preload errors inside create-book modal
+      });
   }, [open]);
+
+  const toggleMountId = (id: string) => {
+    setSelectedMountIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleConnectorId = (id: string) => {
+    setSelectedConnectorIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const effectiveParentDir = customParentDir ?? primaryVaultPath;
   const effectiveParentLabel = customParentDir
@@ -103,12 +157,16 @@ export function CreateBookModal({
 
     setSubmitting(true);
     setError(null);
+    const kbMountIds = Array.from(selectedMountIds);
+    const kbConnectorIds = Array.from(selectedConnectorIds);
     const res = await api.bookshelf.createBook({
       title: trimmed,
       parentDir: customParentDir ?? undefined,
       ...(coverImagePath
         ? { coverImagePath }
-        : { coverPresetId: selectedPresetId })
+        : { coverPresetId: selectedPresetId }),
+      ...(kbMountIds.length > 0 ? { kbMountIds } : {}),
+      ...(kbConnectorIds.length > 0 ? { kbConnectorIds } : {})
     });
     setSubmitting(false);
 
@@ -278,6 +336,53 @@ export function CreateBookModal({
             </div>
           </div>
         </div>
+
+        {(kbConnectors.length > 0 || kbMounts.length > 0) && (
+          <div className="ns-create-kb-section">
+            <div className="ns-create-kb-header">
+              <span className="ns-field-label">为本书挂载知识库（可选）</span>
+              <span className="ns-muted-text">
+                已选 {selectedConnectorIds.size + selectedMountIds.size} 项
+              </span>
+            </div>
+            <div className="ns-create-kb-chips" role="group" aria-label="为本书挂载知识库">
+              {kbConnectors.map((conn) => {
+                const active = selectedConnectorIds.has(conn.id);
+                return (
+                  <button
+                    key={conn.id}
+                    type="button"
+                    className={`ns-chip-btn ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    disabled={submitting}
+                    onClick={() => toggleConnectorId(conn.id)}
+                  >
+                    {active && <Check size={11} weight="bold" />}
+                    <span>{conn.name}</span>
+                    <span className="ns-create-kb-chip-kind">直连</span>
+                  </button>
+                );
+              })}
+              {kbMounts.map((mount) => {
+                const active = selectedMountIds.has(mount.id);
+                return (
+                  <button
+                    key={mount.id}
+                    type="button"
+                    className={`ns-chip-btn ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    disabled={submitting}
+                    onClick={() => toggleMountId(mount.id)}
+                  >
+                    {active && <Check size={11} weight="bold" />}
+                    <span>{mount.name}</span>
+                    <span className="ns-create-kb-chip-kind">书架</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="ns-home-form-error" role="alert">

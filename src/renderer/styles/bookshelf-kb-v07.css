@@ -1,0 +1,373 @@
+/* v0.7.0 M3: Bookshelf Safe Trash Delete & Per-Book Knowledge Base Mount Controls
+ * Strictly uses CSS custom properties from tokens.css (zero hardcoded theme colors).
+ */
+
+/* ---- Delete Book Confirmation Modal ---- */
+.ns-delete-book-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ns-delete-book-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+}
+
+.ns-delete-book-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ns-delete-book-name {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-delete-book-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.ns-delete-book-trash-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--color-info-soft);
+  color: var(--color-info);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.ns-delete-book-trash-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ns-delete-book-guard-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-danger);
+  background-color: var(--color-danger-soft);
+}
+
+.ns-delete-book-guard-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--color-danger);
+  font-weight: 500;
+}
+
+.ns-delete-book-guard-warn svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ns-delete-book-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* ---- BookKbMountPopover (Popover & Modal modes) ---- */
+.ns-book-kb-popover {
+  position: fixed;
+  z-index: 2350;
+  width: 316px;
+  max-width: calc(100vw - 16px);
+  max-height: min(420px, calc(100vh - 24px));
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.ns-book-kb-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.ns-book-kb-popover-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ns-book-kb-popover-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-book-kb-popover-sub {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-book-kb-popover-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ns-book-kb-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.ns-book-kb-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ns-book-kb-group-title {
+  padding: 2px 4px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ns-book-kb-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-book-kb-item-row:hover {
+  background-color: var(--bg-hover);
+}
+
+.ns-book-kb-item-row.is-enabled {
+  background-color: var(--accent-soft);
+  border-color: var(--border-subtle);
+}
+
+.ns-book-kb-item-check {
+  flex: 1;
+  min-width: 0;
+}
+
+.ns-book-kb-item-check .ns-ui-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+
+.ns-book-kb-item-meta {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ns-book-kb-empty {
+  padding: 14px 8px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.ns-book-kb-popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.ns-book-kb-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+/* ---- Assistant Composer Dual-Zone KB Split Pill ---- */
+.ns-asst-kb-split-pill {
+  display: inline-flex;
+  align-items: stretch;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  overflow: hidden;
+  flex-shrink: 0;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-asst-kb-split-pill.is-active {
+  border-color: var(--color-success);
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ns-asst-kb-split-toggle,
+.ns-asst-kb-split-mount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ns-asst-kb-split-toggle {
+  padding: 0 7px 0 9px;
+}
+
+.ns-asst-kb-split-mount {
+  padding: 0 8px 0 6px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.ns-asst-kb-split-pill.is-active .ns-asst-kb-split-mount {
+  border-left-color: var(--border-default);
+}
+
+.ns-asst-kb-split-toggle:hover,
+.ns-asst-kb-split-mount:hover,
+.ns-asst-kb-split-mount.is-open {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ns-asst-kb-split-pill.is-active .ns-asst-kb-split-toggle:hover,
+.ns-asst-kb-split-pill.is-active .ns-asst-kb-split-mount:hover,
+.ns-asst-kb-split-pill.is-active .ns-asst-kb-split-mount.is-open {
+  color: var(--color-success);
+}
+
+/* ---- Sidebar Knowledge Panel Picker Bar ---- */
+.ns-kb-book-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-kb-book-picker-btn {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.ns-kb-book-picker-btn-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ns-kb-empty-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+/* ---- Create Book Modal KB Chip Picker ---- */
+.ns-create-kb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.ns-create-kb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ns-create-kb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ns-create-kb-chip-kind {
+  font-size: var(--fs-2xs);
+  opacity: 0.78;
+}
+
+.ns-kb-scope-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}

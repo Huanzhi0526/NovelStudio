@@ -15,11 +15,14 @@ import type {
 import { assertSafePathInput, isSameOrInside, SandboxError } from "../book/book-sandbox-fs";
 import { resolveExistingDir } from "../book/workspace-scope";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
+import type { AppSettingsStore } from "../workspace/app-settings-store";
+import { assertRegisteredBookshelfBook } from "../workspace/bookshelf-catalog";
 import { wrapIpc } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface KbIpcDeps {
   kbStore: KnowledgeBaseStore | null;
+  settingsStore?: AppSettingsStore;
   getMainWindow: () => BrowserWindow | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
   onKbChanged?: () => Promise<void> | void;
@@ -27,11 +30,13 @@ export interface KbIpcDeps {
 
 /**
  * Authorizes an optional bookKey supplied by renderer IPC against the sender's
- * active workspace root so a renderer cannot spoof or probe another workspace's book scope.
+ * active workspace root (or registered bookshelf catalog for main window) so a
+ * renderer cannot spoof or probe another workspace's book scope.
  */
 export function resolveAuthorizedKbBookKey(
   getWorkspaceRoot: () => string | null,
-  raw: unknown
+  raw: unknown,
+  options?: { allowBookshelfCatalog?: AppSettingsStore | null }
 ): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -40,15 +45,21 @@ export function resolveAuthorizedKbBookKey(
     throw new SandboxError("INVALID_ARGUMENT", "作品路径无效");
   }
   const active = getWorkspaceRoot();
-  if (!active) {
-    throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
-  }
-  const workspaceRoot = resolveExistingDir(active, "工作区根目录");
-  const bookRoot = resolveExistingDir(trimmed, "作品根目录");
-  if (!isSameOrInside(workspaceRoot, bookRoot)) {
+  if (active) {
+    const workspaceRoot = resolveExistingDir(active, "工作区根目录");
+    const bookRoot = resolveExistingDir(trimmed, "作品根目录");
+    if (isSameOrInside(workspaceRoot, bookRoot)) {
+      return bookRoot;
+    }
+    if (options?.allowBookshelfCatalog) {
+      return assertRegisteredBookshelfBook(options.allowBookshelfCatalog, bookRoot);
+    }
     throw new SandboxError("PATH_TRAVERSAL", "作品目录越界，不在当前工作区内");
   }
-  return bookRoot;
+  if (options?.allowBookshelfCatalog) {
+    return assertRegisteredBookshelfBook(options.allowBookshelfCatalog, trimmed);
+  }
+  throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
 }
 
 function sanitizeDocKind(raw: unknown): KbDocKind | undefined {
@@ -78,8 +89,13 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     return deps.kbStore;
   };
 
-  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null =>
-    resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey);
+  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
+    const mainWin = deps.getMainWindow();
+    const isMainSender = Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
+    return resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey, {
+      allowBookshelfCatalog: isMainSender ? deps.settingsStore ?? null : null
+    });
+  };
 
   ipcMain.handle(
     "kb:getOverview",
@@ -99,6 +115,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
         rootPath?: string;
         name?: string;
         enabledByDefault?: boolean;
+        enableForBook?: boolean;
       }
     ): Promise<IpcResult<KbPickMountResult>> =>
       wrapIpc(async () => {
@@ -108,6 +125,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
         });
         const kbStore = requireKbStore();
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
+        const enableForBook = Boolean(payload?.enableForBook === true && bookKey);
         const parent = deps.getMainWindow();
         let chosenPath = "";
 
@@ -163,10 +181,13 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
           {
             rootPath: chosenPath,
             name: typeof payload?.name === "string" ? payload.name.trim() || undefined : undefined,
-            enabledByDefault:
-              typeof payload?.enabledByDefault === "boolean" ? payload.enabledByDefault : true
+            enabledByDefault: enableForBook
+              ? false
+              : typeof payload?.enabledByDefault === "boolean"
+                ? payload.enabledByDefault
+                : false
           },
-          { syncNow: true, bookKey }
+          { syncNow: true, bookKey, enableForBookKey: enableForBook ? bookKey : null }
         );
         await deps.onKbChanged?.();
         return {

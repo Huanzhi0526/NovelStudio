@@ -2,6 +2,7 @@ import {
   ArrowsClockwise,
   BookOpenText,
   Books,
+  CaretDown,
   Check,
   Copy,
   FolderPlus,
@@ -17,10 +18,12 @@ import type {
   KbSearchHit,
   KbTreeResult
 } from "../../shared/types";
+import { BookKbMountPopover } from "../components/BookKbMountPopover";
 import { DropZoneBox, FlatSelect, PathToken } from "../components/ui";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import "../styles/bookshelf-kb-v07.css";
 
 interface KbListItem {
   id: string;
@@ -68,12 +71,15 @@ export function SidebarKnowledgePanel() {
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [mountPopoverOpen, setMountPopoverOpen] = useState(false);
   const treeReqIdRef = useRef(0);
   const searchReqIdRef = useRef(0);
+  const mountPickerBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setSelectedMountId("");
     setSelectedFolder("");
+    setMountPopoverOpen(false);
   }, [bookKey]);
 
   const loadTree = useCallback(async () => {
@@ -165,7 +171,11 @@ export function SidebarKnowledgePanel() {
   const handlePickMount = async () => {
     const api = window.novelApi;
     if (!api) return;
-    const res = await api.kb.pickAndAddMount({ bookKey });
+    const res = await api.kb.pickAndAddMount({
+      bookKey,
+      enabledByDefault: false,
+      enableForBook: Boolean(bookKey)
+    });
     if (res.ok && !res.data.canceled) {
       await loadTree();
       flashStatus(`已挂载参考书架「${res.data.mount?.name ?? ""}」`);
@@ -180,7 +190,12 @@ export function SidebarKnowledgePanel() {
     let mountedCount = 0;
     let lastName = "";
     for (const rootPath of paths) {
-      const res = await api.kb.pickAndAddMount({ bookKey, rootPath });
+      const res = await api.kb.pickAndAddMount({
+        bookKey,
+        rootPath,
+        enabledByDefault: false,
+        enableForBook: Boolean(bookKey)
+      });
       if (res.ok && !res.data.canceled) {
         mountedCount += 1;
         lastName = res.data.mount?.name ?? "";
@@ -310,6 +325,44 @@ export function SidebarKnowledgePanel() {
           </div>
         </div>
 
+        <div className="ns-kb-book-picker-bar">
+          <button
+            ref={mountPickerBtnRef}
+            type="button"
+            className={`ns-btn ns-btn-compact ns-kb-book-picker-btn ${mountPopoverOpen ? "is-active" : ""}`}
+            onClick={() => setMountPopoverOpen((v) => !v)}
+            aria-haspopup="dialog"
+            aria-expanded={mountPopoverOpen}
+            title="从全局资源池勾选本书启用的参考书架与外部知识库"
+          >
+            <span className="ns-kb-book-picker-btn-left">
+              <Books size={13} />
+              <span>选择本书资料库</span>
+            </span>
+            <span className="ns-kb-book-picker-btn-left">
+              <span className="ns-badge">{activeMounts.length}</span>
+              <CaretDown size={11} />
+            </span>
+          </button>
+        </div>
+
+        <BookKbMountPopover
+          open={mountPopoverOpen}
+          mode="popover"
+          placement="down"
+          align="right"
+          bookKey={bookKey}
+          bookTitle={activeBook?.title ?? null}
+          anchorEl={mountPickerBtnRef.current}
+          onClose={() => setMountPopoverOpen(false)}
+          onChanged={() => {
+            void loadTree();
+            if (query.trim()) {
+              void runSearch(query);
+            }
+          }}
+        />
+
         <div className="ns-search-input-wrap">
           <MagnifyingGlass size={13} className="ns-search-icon" />
           <input
@@ -385,14 +438,26 @@ export function SidebarKnowledgePanel() {
               <p className="ns-muted-text">
                 拖入或挂载本地参考书、写作技巧或设定资料文件夹（支持 .md / .txt / .epub / .docx / .canvas），绝不改动原文件夹。
               </p>
-              <button
-                type="button"
-                className="ns-btn ns-btn-compact ns-btn-primary"
-                onClick={() => void handlePickMount()}
-              >
-                <FolderPlus size={13} />
-                <span>挂载本地参考书/资料文件夹</span>
-              </button>
+              <div className="ns-kb-empty-actions">
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact ns-btn-primary"
+                  onClick={() => void handlePickMount()}
+                >
+                  <FolderPlus size={13} />
+                  <span>挂载本地参考书/资料文件夹</span>
+                </button>
+                {(tree?.mounts.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    className="ns-btn ns-btn-compact"
+                    onClick={() => setMountPopoverOpen(true)}
+                  >
+                    <Books size={13} />
+                    <span>从已有资源池勾选 ({tree?.mounts.length ?? 0})</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : loading && items.length === 0 ? (
             <div className="ns-sidebar-empty">正在检索参考书架…</div>

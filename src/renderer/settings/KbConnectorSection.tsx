@@ -51,7 +51,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
 
   const [localName, setLocalName] = useState("");
   const [localPath, setLocalPath] = useState("");
-  const [localDefaultEnabled, setLocalDefaultEnabled] = useState(true);
+  const [localDefaultEnabled, setLocalDefaultEnabled] = useState(false);
 
   const [svcKind, setSvcKind] = useState<Exclude<KbConnectorKind, "local-data">>("mcp-http");
   const [svcName, setSvcName] = useState("");
@@ -64,7 +64,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
   const [svcCommand, setSvcCommand] = useState("");
   const [svcArgs, setSvcArgs] = useState("");
   const [svcCwd, setSvcCwd] = useState("");
-  const [svcDefaultEnabled, setSvcDefaultEnabled] = useState(true);
+  const [svcDefaultEnabled, setSvcDefaultEnabled] = useState(false);
 
   const [expandedProfileId, setExpandedProfileId] = useState<string | null>(null);
   const [profileDrafts, setProfileDrafts] = useState<Record<string, string>>({});
@@ -155,6 +155,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     setOverview(res.data.overview);
     setLocalName("");
     setLocalPath("");
+    setLocalDefaultEnabled(false);
     setFormTab("none");
     await runOnboard(res.data.connector.id, res.data.connector.name);
   };
@@ -213,6 +214,7 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
     setSvcCommand("");
     setSvcArgs("");
     setSvcCwd("");
+    setSvcDefaultEnabled(false);
     setFormTab("none");
     await runOnboard(res.data.connector.id, res.data.connector.name);
   };
@@ -292,7 +294,9 @@ export function KbConnectorSection({ bookKey, activeBookTitle }: KbConnectorSect
       <div className="ns-settings-toolbar">
         <div>
           <h4>外部知识库直连</h4>
-          <p>只读接入本地目录、.sqlite / .db 数据库或外部 MCP / HTTP 服务。</p>
+          <p>
+            只读接入本地目录、.sqlite / .db 数据库或外部 MCP / HTTP 服务。新接入默认进入全局资源池，在每本书的助手栏或参考书架中可随时单独勾选挂载。
+          </p>
         </div>
         <div className="ns-kb-toolbar-btns">
           <button

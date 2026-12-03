@@ -33,8 +33,13 @@ export interface KbConnectorIpcDeps {
 }
 
 export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
-  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null =>
-    resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey);
+  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
+    const mainWin = deps.getMainWindow();
+    const isMainSender = Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
+    return resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey, {
+      allowBookshelfCatalog: isMainSender ? deps.settingsStore : null
+    });
+  };
 
   ipcMain.handle(
     "kbConnector:getOverview",
@@ -91,7 +96,7 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
     "kbConnector:add",
     (
       event,
-      payload: KbConnectorAddPayload
+      payload: KbConnectorAddPayload & { enableForBook?: boolean }
     ): Promise<IpcResult<{ connector: KbConnectorStatus; overview: KbConnectorOverview }>> =>
       wrapIpc(async () => {
         assertTrustedIpcSender(event, {
@@ -99,9 +104,18 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           mainWindow: deps.getMainWindow()
         });
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
+        const enableForBook = Boolean(payload?.enableForBook === true && bookKey);
         const connector = deps.connectorStore.addConnector(
-          { ...payload, bookKey },
-          { bookKey }
+          {
+            ...payload,
+            enabledByDefault: enableForBook
+              ? false
+              : typeof payload?.enabledByDefault === "boolean"
+                ? payload.enabledByDefault
+                : false,
+            bookKey
+          },
+          { bookKey, enableForBook }
         );
         await deps.onKbChanged?.();
         return {

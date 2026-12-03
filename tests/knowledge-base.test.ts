@@ -278,7 +278,11 @@ aliases: [三段式冲突]
     });
 
     try {
-      const mount = await store.addMount({ rootPath: kbRoot, name: "我的写作库" });
+      const mount = await store.addMount({
+        rootPath: kbRoot,
+        name: "我的写作库",
+        enabledByDefault: true
+      });
       expect(mount.docCount, mount.lastError ?? "six supported files should be indexed").toBe(6);
       expect(mount.noteCount).toBe(4);
       expect(mount.longWorkCount).toBe(2);
@@ -344,7 +348,7 @@ aliases: [三段式冲突]
       enableWatch: false
     });
     try {
-      const mount = await store.addMount({ rootPath: kbRoot });
+      const mount = await store.addMount({ rootPath: kbRoot, enabledByDefault: true });
       expect(mount.docCount).toBe(2);
 
       // Touch mtime without modifying content -> sha256 match keeps doc valid
@@ -646,7 +650,11 @@ aliases: [三段式冲突]
       enableWatch: false
     });
     try {
-      const mount = await store.addMount({ rootPath: kbRoot, name: "边界测试库" });
+      const mount = await store.addMount({
+        rootPath: kbRoot,
+        name: "边界测试库",
+        enabledByDefault: true
+      });
       expect(mount.docCount).toBe(5);
 
       // M3: multi-volume TXT indexed completely with contiguous ordinals across volumes
@@ -763,7 +771,11 @@ aliases: [三段式冲突]
       const approvedDir = join(pinnedParent, "approved");
       mkdirSync(approvedDir, { recursive: true });
       writeFileSync(join(approvedDir, "legit.md"), "# 合法笔记\n原目录资料。", "utf8");
-      const mPinned = await store.addMount({ rootPath: approvedDir, name: "锚定库" });
+      const mPinned = await store.addMount({
+        rootPath: approvedDir,
+        name: "锚定库",
+        enabledByDefault: true
+      });
       expect(mPinned.docCount).toBe(1);
 
       let swapped = false;

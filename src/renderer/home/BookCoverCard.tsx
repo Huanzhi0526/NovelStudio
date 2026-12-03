@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactM
 import { createPortal } from "react-dom";
 import {
   ArrowCounterClockwise,
+  Books,
   Check,
   DotsThree,
   DownloadSimple,
@@ -14,6 +15,7 @@ import type { BookshelfBookEntry, BookshelfCatalogState } from "../../shared/typ
 import { ModalShell } from "../layout/ModalShell";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { DEFAULT_COVER_PRESETS, resolveDefaultCoverPreset } from "./default-cover-presets";
+import "../styles/bookshelf-kb-v07.css";
 
 export interface BookCoverCardProps {
   entry: BookshelfBookEntry;
@@ -21,6 +23,8 @@ export interface BookCoverCardProps {
   onOpen: (entry: BookshelfBookEntry) => void;
   onCatalogUpdated: (catalog: BookshelfCatalogState) => void;
   onExportBook: (entry: BookshelfBookEntry) => void;
+  onManageKb?: (entry: BookshelfBookEntry) => void;
+  onDeleteBook?: (entry: BookshelfBookEntry) => void;
 }
 
 function formatNetWordCount(wordCount: number): string {
@@ -35,7 +39,9 @@ export function BookCoverCard({
   isActiveBook = false,
   onOpen,
   onCatalogUpdated,
-  onExportBook
+  onExportBook,
+  onManageKb,
+  onDeleteBook
 }: BookCoverCardProps) {
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -49,8 +55,8 @@ export function BookCoverCard({
     const btn = menuBtnRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
-    const menuWidth = 164;
-    const estimatedHeight = 196;
+    const menuWidth = 204;
+    const estimatedHeight = 264;
     const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
     const spaceBelow = window.innerHeight - rect.bottom - 8;
     const top =
@@ -288,20 +294,49 @@ export function BookCoverCard({
               <FolderOpen size={14} />
               <span>打开所在文件夹</span>
             </button>
+            {onManageKb && (
+              <button
+                type="button"
+                role="menuitem"
+                className="ns-book-menu-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onManageKb(entry);
+                }}
+              >
+                <Books size={14} />
+                <span>挂载知识库…</span>
+              </button>
+            )}
+            {(entry.source === "standalone" || Boolean(onDeleteBook)) && (
+              <hr className="ns-book-menu-sep" />
+            )}
             {entry.source === "standalone" && (
-              <>
-                <hr className="ns-book-menu-sep" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="ns-book-menu-item is-danger"
-                  title="仅从书架列表移除，不会删除磁盘上的本地文件"
-                  onClick={() => void handleRemoveFromShelf()}
-                >
-                  <Trash size={14} />
-                  <span>从书架移除</span>
-                </button>
-              </>
+              <button
+                type="button"
+                role="menuitem"
+                className="ns-book-menu-item"
+                title="仅从书架列表移除，不会删除磁盘上的本地文件"
+                onClick={() => void handleRemoveFromShelf()}
+              >
+                <FolderOpen size={14} />
+                <span>从书架移除（不删文件）</span>
+              </button>
+            )}
+            {onDeleteBook && (
+              <button
+                type="button"
+                role="menuitem"
+                className="ns-book-menu-item is-danger"
+                title="将整书文件夹移入系统回收站 / 废纸篓（可找回）"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDeleteBook(entry);
+                }}
+              >
+                <Trash size={14} />
+                <span>删除作品（移入回收站）</span>
+              </button>
             )}
           </div>,
           document.body

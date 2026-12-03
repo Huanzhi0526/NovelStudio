@@ -94,7 +94,10 @@ export function KbConnectorCard({
   }
 
   const scopeOptions = [
-    { value: "inherit", label: `跟随全局（${conn.enabledByDefault ? "启用" : "停用"}）` },
+    {
+      value: "inherit",
+      label: `跟随新书默认（${conn.enabledByDefault ? "自动挂载" : "不挂载"}）`
+    },
     { value: "enable", label: "仅本书强制启用" },
     { value: "disable", label: "仅本书停用" }
   ];
@@ -167,7 +170,7 @@ export function KbConnectorCard({
           size="sm"
           checked={conn.enabledByDefault}
           onChange={onToggleDefault}
-          label="全局默认启用"
+          label="新书默认自动挂载（可选）"
         />
 
         {bookKey && activeBookTitle && (

@@ -6,6 +6,7 @@ import type {
   AppSettings,
   BookContextInfo,
   BookshelfCatalogState,
+  DeleteBookshelfBookResult,
   IpcResult,
   NormalizeChaptersResult,
   ReadWorkspaceFileResult,
@@ -37,12 +38,14 @@ import {
   assertRegisteredBookshelfBook,
   clearBookCover,
   createBookshelfBook,
+  deleteBook,
   importLocalBookFolder,
   listBookshelfCatalog,
   removeBookFromBookshelf,
   setBookCoverFromFile,
   setBookCoverPreset,
-  setPrimaryVaultFolder
+  setPrimaryVaultFolder,
+  validateDeletableBookshelfBook
 } from "../workspace/bookshelf-catalog";
 import { WorkspaceFileWatcher } from "../workspace/file-watcher";
 import { assertTrustedIpcSender } from "./ipc-guard";
@@ -68,6 +71,12 @@ export interface WorkspaceIpcControllerDeps {
     renamed: ReadonlyArray<{ from: string; to: string }>;
   }) => void;
   onThemeChanged?: (theme: ThemeMode) => void;
+  beforeDeleteBook?: (bookRoot: string) => Promise<void> | void;
+  onBookCreatedBindKbs?: (
+    bookRoot: string,
+    kbMountIds?: string[],
+    kbConnectorIds?: string[]
+  ) => Promise<void> | void;
 }
 
 function toIpcError<T>(err: unknown): IpcResult<T> {
@@ -751,7 +760,14 @@ export class WorkspaceRuntimeController {
       "bookshelf:createBook",
       (
         event,
-        payload: { title: string; parentDir?: string; coverImagePath?: string; coverPresetId?: string }
+        payload: {
+          title: string;
+          parentDir?: string;
+          coverImagePath?: string;
+          coverPresetId?: string;
+          kbMountIds?: string[];
+          kbConnectorIds?: string[];
+        }
       ): Promise<
         IpcResult<{
           bookRoot: string;
@@ -760,12 +776,26 @@ export class WorkspaceRuntimeController {
           catalog: BookshelfCatalogState;
         }>
       > =>
-        wrapIpc(() => {
+        wrapIpc(async () => {
           assertTrustedIpcSender(event, {
             requireMainWindow: true,
             mainWindow: this.deps.getMainWindow()
           });
-          return createBookshelfBook(this.deps.settingsStore, payload);
+          const created = createBookshelfBook(this.deps.settingsStore, payload);
+          if (this.deps.onBookCreatedBindKbs) {
+            const kbMountIds = Array.isArray(payload?.kbMountIds)
+              ? payload.kbMountIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+              : undefined;
+            const kbConnectorIds = Array.isArray(payload?.kbConnectorIds)
+              ? payload.kbConnectorIds.filter(
+                  (id): id is string => typeof id === "string" && id.trim().length > 0
+                )
+              : undefined;
+            if ((kbMountIds && kbMountIds.length > 0) || (kbConnectorIds && kbConnectorIds.length > 0)) {
+              await this.deps.onBookCreatedBindKbs(created.bookRoot, kbMountIds, kbConnectorIds);
+            }
+          }
+          return created;
         })
     );
 
@@ -853,6 +883,37 @@ export class WorkspaceRuntimeController {
             mainWindow: this.deps.getMainWindow()
           });
           return removeBookFromBookshelf(this.deps.settingsStore, payload.bookRoot);
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:deleteBook",
+      (event, payload: { bookRoot: string }): Promise<IpcResult<DeleteBookshelfBookResult>> =>
+        wrapIpc(async () => {
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
+          const { realBookRoot } = validateDeletableBookshelfBook(
+            this.deps.settingsStore,
+            payload?.bookRoot
+          );
+          return this.enqueueTransition(async () => {
+            if (this.activeRoot) {
+              const sameActive =
+                process.platform === "win32"
+                  ? this.activeRoot.toLowerCase() === realBookRoot.toLowerCase()
+                  : this.activeRoot === realBookRoot;
+              if (sameActive) {
+                await this.stopWatcher();
+                this.activeRoot = null;
+              }
+            }
+            await this.deps.beforeDeleteBook?.(realBookRoot);
+            return deleteBook(this.deps.settingsStore, realBookRoot, (targetPath) =>
+              shell.trashItem(targetPath)
+            );
+          });
         })
     );
 

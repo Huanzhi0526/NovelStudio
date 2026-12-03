@@ -358,7 +358,7 @@ export class KnowledgeBaseStore {
 
   async addMount(
     input: AddMountInput,
-    options: { syncNow?: boolean; bookKey?: string | null } = {}
+    options: { syncNow?: boolean; bookKey?: string | null; enableForBookKey?: string | null } = {}
   ): Promise<KbMountStatus> {
     if (this.closing || this.closed) {
       throw new Error("知识库索引服务正在关闭");
@@ -366,44 +366,73 @@ export class KnowledgeBaseStore {
     const realRoot = resolveMountRootReadOnly(input.rootPath);
     const rootIdentity = computeDirIdentity(realRoot);
     const name = input.name?.trim() || basename(realRoot) || "本地知识库";
-    const enabledByDefault = input.enabledByDefault !== false;
+    const enabledByDefault = input.enabledByDefault === true;
+    const enableForBookCanon = options.enableForBookKey
+      ? canonicalKbBookKey(options.enableForBookKey)
+      : "__global__";
+    const effectiveBookKey = options.bookKey ?? options.enableForBookKey;
 
     const existing = this.db
       .prepare("SELECT mount_id FROM kb_mounts WHERE root_path = ?")
       .get(realRoot) as { mount_id: string } | undefined;
 
     if (existing) {
-      this.db
-        .prepare("UPDATE kb_mounts SET name = ?, root_identity = ? WHERE mount_id = ?")
-        .run(input.name?.trim() ? name : this.getMountRecord(existing.mount_id)?.name ?? name, rootIdentity, existing.mount_id);
+      const prevRec = this.getMountRecord(existing.mount_id);
+      const nextName = input.name?.trim() ? name : prevRec?.name ?? name;
+      if (enableForBookCanon !== "__global__" && prevRec) {
+        const nextScopes = { ...prevRec.bookScopes };
+        if (process.platform === "win32") {
+          for (const k of Object.keys(nextScopes)) {
+            if (k.toLowerCase() === enableForBookCanon) delete nextScopes[k];
+          }
+        }
+        nextScopes[enableForBookCanon] = true;
+        this.db
+          .prepare("UPDATE kb_mounts SET name = ?, root_identity = ?, book_scopes_json = ? WHERE mount_id = ?")
+          .run(nextName, rootIdentity, JSON.stringify(nextScopes), existing.mount_id);
+      } else {
+        this.db
+          .prepare("UPDATE kb_mounts SET name = ?, root_identity = ? WHERE mount_id = ?")
+          .run(nextName, rootIdentity, existing.mount_id);
+      }
       const rec = this.getMountRecord(existing.mount_id)!;
       if (this.enableWatch) this.ensureWatcherForMount(rec);
       if (options.syncNow !== false) {
-        await this.syncMount(existing.mount_id, options.bookKey);
+        await this.syncMount(existing.mount_id, effectiveBookKey);
       } else {
         this.safeNotifyChanged();
       }
-      return this.listMounts(options.bookKey).find((m) => m.id === existing.mount_id)!;
+      return this.listMounts(effectiveBookKey).find((m) => m.id === existing.mount_id)!;
     }
 
     const mountId = `kbm_${randomUUID().slice(0, 12)}`;
     const createdAt = new Date().toISOString();
+    const initialScopes: Record<string, boolean> =
+      enableForBookCanon !== "__global__" ? { [enableForBookCanon]: true } : {};
     this.db
       .prepare(
         `INSERT INTO kb_mounts(mount_id, name, root_path, root_identity, enabled_by_default, book_scopes_json, created_at)
-         VALUES(?, ?, ?, ?, ?, '{}', ?)`
+         VALUES(?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(mountId, name, realRoot, rootIdentity, enabledByDefault ? 1 : 0, createdAt);
+      .run(
+        mountId,
+        name,
+        realRoot,
+        rootIdentity,
+        enabledByDefault ? 1 : 0,
+        JSON.stringify(initialScopes),
+        createdAt
+      );
 
     const rec = this.getMountRecord(mountId)!;
     if (this.enableWatch) this.ensureWatcherForMount(rec);
 
     if (options.syncNow !== false) {
-      await this.syncMount(mountId, options.bookKey);
+      await this.syncMount(mountId, effectiveBookKey);
     } else {
       this.safeNotifyChanged();
     }
-    return this.listMounts(options.bookKey).find((m) => m.id === mountId)!;
+    return this.listMounts(effectiveBookKey).find((m) => m.id === mountId)!;
   }
 
   async removeMount(mountId: string): Promise<boolean> {
@@ -492,6 +521,100 @@ export class KnowledgeBaseStore {
 
     this.safeNotifyChanged();
     return this.listMounts(input.bookKey).find((m) => m.id === rec.id)!;
+  }
+
+  /**
+   * Idempotently migrates legacy v0.6.x mounts that had enabledByDefault=true
+   * into explicit per-book scopes for existing books, then resets enabledByDefault=false.
+   */
+  migrateLegacyGlobalDefaultsToBooks(bookRoots: readonly string[]): number {
+    if (this.closing || this.closed) return 0;
+    const canonBooks = Array.from(
+      new Set(
+        bookRoots
+          .map((root) => canonicalKbBookKey(root))
+          .filter((canon) => canon !== "__global__")
+      )
+    );
+    const records = this.loadAllMountRecords();
+    const legacyMounts = records.filter((r) => r.enabledByDefault);
+    if (legacyMounts.length === 0) return 0;
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const stmt = this.db.prepare(
+        "UPDATE kb_mounts SET enabled_by_default = 0, book_scopes_json = ? WHERE mount_id = ?"
+      );
+      for (const rec of legacyMounts) {
+        const nextScopes = { ...rec.bookScopes };
+        for (const canonBook of canonBooks) {
+          if (resolveBookScopeOverride(rec, canonBook) === null) {
+            nextScopes[canonBook] = true;
+          }
+        }
+        stmt.run(JSON.stringify(nextScopes), rec.id);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
+
+    this.safeNotifyChanged();
+    return legacyMounts.length;
+  }
+
+  cleanupBookScope(bookRoot: string): number {
+    if (this.closing || this.closed) return 0;
+    const canon = canonicalKbBookKey(bookRoot);
+    if (canon === "__global__") return 0;
+
+    const records = this.loadAllMountRecords();
+    const updates: Array<{ id: string; nextScopes: Record<string, boolean> }> = [];
+    for (const rec of records) {
+      const nextScopes = { ...rec.bookScopes };
+      let removed = false;
+      if (Object.prototype.hasOwnProperty.call(nextScopes, canon)) {
+        delete nextScopes[canon];
+        removed = true;
+      }
+      if (process.platform === "win32") {
+        for (const k of Object.keys(nextScopes)) {
+          if (k.toLowerCase() === canon) {
+            delete nextScopes[k];
+            removed = true;
+          }
+        }
+      }
+      if (removed) {
+        updates.push({ id: rec.id, nextScopes });
+      }
+    }
+
+    if (updates.length === 0) return 0;
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const stmt = this.db.prepare("UPDATE kb_mounts SET book_scopes_json = ? WHERE mount_id = ?");
+      for (const u of updates) {
+        stmt.run(JSON.stringify(u.nextScopes), u.id);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
+
+    this.safeNotifyChanged();
+    return updates.length;
   }
 
   async syncMount(mountId: string, bookKey?: string | null): Promise<KbMountStatus> {

@@ -273,7 +273,7 @@ export class KbConnectorStore {
       id: raw.id,
       name: String(raw.name ?? "外部知识库").slice(0, 80),
       kind: raw.kind,
-      enabledByDefault: raw.enabledByDefault !== false,
+      enabledByDefault: raw.enabledByDefault === true,
       bookScopes: cleanScopes,
       createdAt: String(raw.createdAt ?? new Date().toISOString()),
       updatedAt: String(raw.updatedAt ?? new Date().toISOString()),
@@ -463,7 +463,7 @@ export class KbConnectorStore {
 
   addConnector(
     input: KbConnectorAddPayload,
-    options: { bookKey?: string | null } = {}
+    options: { bookKey?: string | null; enableForBook?: boolean } = {}
   ): KbConnectorStatus {
     const kind = input.kind;
     if (kind !== "local-data" && kind !== "mcp-stdio" && kind !== "mcp-http" && kind !== "http-api") {
@@ -483,13 +483,24 @@ export class KbConnectorStore {
     const id = `kbc_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const now = new Date().toISOString();
     const name = input.name?.trim().slice(0, 80) || this.deriveDefaultName(kind, fields);
+    const targetBookKey = options.bookKey ?? input.bookKey;
+    const shouldEnableForBook =
+      options.enableForBook === true ||
+      (input as { enableForBook?: unknown }).enableForBook === true;
+    const bookScopes: Record<string, boolean> = {};
+    if (shouldEnableForBook && targetBookKey) {
+      const canon = canonicalKbBookKey(targetBookKey);
+      if (canon !== "__global__") {
+        bookScopes[canon] = true;
+      }
+    }
 
     const record: KbConnectorConfig = {
       id,
       name,
       kind,
-      enabledByDefault: input.enabledByDefault !== false,
-      bookScopes: {},
+      enabledByDefault: input.enabledByDefault === true,
+      bookScopes,
       createdAt: now,
       updatedAt: now,
       ...fields,
@@ -505,7 +516,7 @@ export class KbConnectorStore {
     records.push(record);
     this.saveRawRecords(records);
     this.safeNotifyChanged();
-    return this.toStatus(record, options.bookKey ?? input.bookKey);
+    return this.toStatus(record, targetBookKey);
   }
 
   updateConnector(input: KbConnectorUpdatePayload): KbConnectorStatus {
@@ -651,6 +662,85 @@ export class KbConnectorStore {
     this.saveRawRecords(records);
     this.safeNotifyChanged();
     return this.toStatus(updated, input.bookKey);
+  }
+
+  /**
+   * Idempotently migrates legacy v0.6.x connectors that had enabledByDefault=true
+   * into explicit per-book scopes for existing books, then resets enabledByDefault=false.
+   */
+  migrateLegacyGlobalDefaultsToBooks(bookRoots: readonly string[]): number {
+    const canonBooks = Array.from(
+      new Set(
+        bookRoots
+          .map((root) => canonicalKbBookKey(root))
+          .filter((canon) => canon !== "__global__")
+      )
+    );
+    const records = this.loadRawRecords();
+    let migratedCount = 0;
+    const now = new Date().toISOString();
+
+    const nextRecords = records.map((rec) => {
+      if (!rec.enabledByDefault) return rec;
+      migratedCount += 1;
+      const nextScopes = { ...rec.bookScopes };
+      for (const canonBook of canonBooks) {
+        if (resolveBookScopeOverride(rec, canonBook) === null) {
+          nextScopes[canonBook] = true;
+        }
+      }
+      return {
+        ...rec,
+        enabledByDefault: false,
+        bookScopes: nextScopes,
+        updatedAt: now
+      };
+    });
+
+    if (migratedCount > 0) {
+      this.saveRawRecords(nextRecords);
+      this.safeNotifyChanged();
+    }
+    return migratedCount;
+  }
+
+  cleanupBookScope(bookRoot: string): number {
+    const canon = canonicalKbBookKey(bookRoot);
+    if (canon === "__global__") return 0;
+
+    const records = this.loadRawRecords();
+    let cleanedCount = 0;
+    const now = new Date().toISOString();
+
+    const nextRecords = records.map((rec) => {
+      const nextScopes = { ...rec.bookScopes };
+      let removed = false;
+      if (Object.prototype.hasOwnProperty.call(nextScopes, canon)) {
+        delete nextScopes[canon];
+        removed = true;
+      }
+      if (process.platform === "win32") {
+        for (const k of Object.keys(nextScopes)) {
+          if (k.toLowerCase() === canon) {
+            delete nextScopes[k];
+            removed = true;
+          }
+        }
+      }
+      if (!removed) return rec;
+      cleanedCount += 1;
+      return {
+        ...rec,
+        bookScopes: nextScopes,
+        updatedAt: now
+      };
+    });
+
+    if (cleanedCount > 0) {
+      this.saveRawRecords(nextRecords);
+      this.safeNotifyChanged();
+    }
+    return cleanedCount;
   }
 
   updateProbeMetadata(

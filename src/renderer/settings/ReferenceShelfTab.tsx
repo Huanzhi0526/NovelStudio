@@ -192,7 +192,9 @@ export function ReferenceShelfTab() {
         <div className="ns-settings-toolbar">
           <div>
             <h4>参考书架</h4>
-            <p>挂载本地参考书、写作技巧或设定资料文件夹，仅建立只读本地速查索引，绝不改动原文件。</p>
+            <p>
+              挂载本地参考书、写作技巧或设定资料文件夹，仅建立只读本地速查索引，绝不改动原文件。在每本书的助手栏或参考书架中可随时单独勾选挂载。
+            </p>
           </div>
           <div className="ns-kb-toolbar-btns">
             <button
@@ -275,7 +277,10 @@ export function ReferenceShelfTab() {
                     : 0;
                 const bookMode = resolveBookOverrideValue(mount);
                 const scopeOptions = [
-                  { value: "inherit", label: `跟随全局（${mount.enabledByDefault ? "启用" : "停用"}）` },
+                  {
+                    value: "inherit",
+                    label: `跟随新书默认（${mount.enabledByDefault ? "自动挂载" : "不挂载"}）`
+                  },
                   { value: "enable", label: "仅本书强制启用" },
                   { value: "disable", label: "仅本书停用" }
                 ];
@@ -346,7 +351,7 @@ export function ReferenceShelfTab() {
                         size="sm"
                         checked={mount.enabledByDefault}
                         onChange={(checked) => void handleToggleDefault(mount, checked)}
-                        label="全局默认启用"
+                        label="新书默认自动挂载（可选）"
                       />
 
                       {activeBook && (

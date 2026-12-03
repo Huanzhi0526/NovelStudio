@@ -22,8 +22,8 @@ import {
 const BOOK_SCAFFOLD_FOLDERS = [MANUSCRIPT_DIR_NAME, "大纲", "人物", "设定"] as const;
 export const NEW_BOOK_PRESET_SUBFOLDERS = [
   "大纲/卷纲一",
-  "人物/主角",
-  "人物/配角",
+  "人物/主要人物",
+  "人物/次要人物",
   "设定/世界观",
   "设定/势力与设定",
   `${MANUSCRIPT_DIR_NAME}/第一卷`,

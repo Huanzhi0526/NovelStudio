@@ -14,6 +14,7 @@ import {
   statSync,
   writeFileSync
 } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   BOOK_CONFIG_DIR,
@@ -26,7 +27,8 @@ import {
   type AppSettings,
   type BookPreferences,
   type BookshelfBookEntry,
-  type BookshelfCatalogState
+  type BookshelfCatalogState,
+  type DeleteBookshelfBookResult
 } from "../../shared/types";
 import { createDefaultBookPrefs, validateBookPrefs } from "../book/book-config-schema";
 import { seedStarterWhiteboardIfEmpty } from "../book/board-starter-template";
@@ -771,4 +773,114 @@ export function assertRegisteredBookshelfBook(
     throw new SandboxError("BOOK_NOT_FOUND", "目标目录未在当前书架中注册");
   }
   return realBook;
+}
+
+export function validateDeletableBookshelfBook(
+  settingsStore: AppSettingsStore,
+  bookRoot: string
+): {
+  realBookRoot: string;
+  matchedEntry: BookshelfBookEntry;
+  catalog: BookshelfCatalogState;
+} {
+  assertSafePathInput(bookRoot, "作品目录");
+  if (!isAbsolute(bookRoot)) {
+    throw new SandboxError("INVALID_PATH", "作品目录必须是绝对路径");
+  }
+  const resolved = resolve(bookRoot);
+  if (!existsSync(resolved)) {
+    throw new SandboxError("DIR_NOT_FOUND", `作品目录不存在: ${bookRoot}`);
+  }
+  const lst = lstatSync(resolved);
+  if (lst.isSymbolicLink()) {
+    throw new SandboxError("SYMLINK_FORBIDDEN", "禁止通过符号链接删除作品目录");
+  }
+  if (!lst.isDirectory()) {
+    throw new SandboxError("NOT_A_DIRECTORY", `作品路径不是目录: ${bookRoot}`);
+  }
+
+  const realBookRoot = realpathSync(resolved);
+  if (dirname(realBookRoot) === realBookRoot) {
+    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除系统根目录");
+  }
+  const realHome = tryCanonicalizeExistingDir(homedir());
+  if (realHome && sameCanonicalPath(realBookRoot, realHome)) {
+    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除用户主目录");
+  }
+
+  const catalog = listBookshelfCatalog(settingsStore);
+  if (catalog.primaryVaultPath && sameCanonicalPath(realBookRoot, catalog.primaryVaultPath)) {
+    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除主书库根目录本身");
+  }
+
+  const matchedEntry = catalog.books.find((b) => sameCanonicalPath(b.bookRoot, realBookRoot));
+  if (!matchedEntry) {
+    throw new SandboxError("BOOK_NOT_FOUND", "目标目录未在当前书架中注册，已拒绝删除");
+  }
+
+  if (matchedEntry.source === "primary-vault") {
+    if (
+      !catalog.primaryVaultPath ||
+      !isStrictlyInside(catalog.primaryVaultPath, realBookRoot) ||
+      !sameCanonicalPath(dirname(realBookRoot), catalog.primaryVaultPath)
+    ) {
+      throw new SandboxError("PATH_TRAVERSAL", "目标作品路径超出主书库一级子目录边界");
+    }
+  } else if (detectWorkspaceMode(realBookRoot) !== "single-book") {
+    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "目标目录不是有效的独立作品目录");
+  }
+
+  return { realBookRoot, matchedEntry, catalog };
+}
+
+async function defaultTrashItem(targetPath: string): Promise<void> {
+  const electron = await import("electron");
+  if (!electron?.shell?.trashItem) {
+    throw new SandboxError("TRASH_UNAVAILABLE", "系统回收站接口不可用");
+  }
+  await electron.shell.trashItem(targetPath);
+}
+
+export async function deleteBook(
+  settingsStore: AppSettingsStore,
+  bookRoot: string,
+  trashItemImpl?: (targetPath: string) => Promise<void>
+): Promise<DeleteBookshelfBookResult> {
+  const { realBookRoot } = validateDeletableBookshelfBook(settingsStore, bookRoot);
+  const trashFn = trashItemImpl ?? defaultTrashItem;
+
+  // Move to OS trash/recycle bin only; never silently fall back to irreversible rmSync.
+  await trashFn(realBookRoot);
+
+  const current = settingsStore.load();
+  const matchesTarget = (raw: string) => {
+    const canon = tryCanonicalizeAnyPath(raw);
+    return sameCanonicalPath(canon, realBookRoot) || sameCanonicalPath(raw, bookRoot);
+  };
+
+  const nextStandalone = (current.standaloneBookPaths ?? []).filter((p) => !matchesTarget(p));
+  const nextRecent = current.recentWorkspaces.filter((r) => !matchesTarget(r.path));
+  const nextLast =
+    current.lastWorkspacePath && matchesTarget(current.lastWorkspacePath)
+      ? null
+      : current.lastWorkspacePath;
+
+  if (
+    nextStandalone.length !== (current.standaloneBookPaths ?? []).length ||
+    nextRecent.length !== current.recentWorkspaces.length ||
+    nextLast !== current.lastWorkspacePath
+  ) {
+    settingsStore.save({
+      ...current,
+      lastWorkspacePath: nextLast,
+      recentWorkspaces: nextRecent,
+      standaloneBookPaths: nextStandalone
+    });
+  }
+
+  return {
+    deleted: true,
+    trashedPath: realBookRoot,
+    catalog: listBookshelfCatalog(settingsStore)
+  };
 }

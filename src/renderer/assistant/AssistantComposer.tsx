@@ -2,6 +2,7 @@ import {
   ArrowUp,
   ArrowsLeftRight,
   Books,
+  CaretDown,
   Eye,
   EyeSlash,
   FileText,
@@ -18,11 +19,13 @@ import {
   type AssistantActiveDocument,
   type AssistantRuntimeState
 } from "../../shared/types";
+import { BookKbMountPopover } from "../components/BookKbMountPopover";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import "../styles/bookshelf-kb-v07.css";
 
 interface SlashCommandDef {
   cmd: string;
@@ -73,6 +76,9 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const kbPriorityEnabled = appSettings?.kbPriorityEnabled !== false;
   const activeKbCount = runtime?.activeKbCount ?? 0;
 
+  const activeBook =
+    snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+
   const [includeActiveDoc, setIncludeActiveDoc] = useState(true);
   const [mentions, setMentions] = useState<string[]>([]);
   const [popupKind, setPopupKind] = useState<"slash" | "mention" | null>(null);
@@ -80,7 +86,20 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const [popupIdx, setPopupIdx] = useState(0);
   const [dismissedHandoffKey, setDismissedHandoffKey] = useState<string | null>(null);
   const [compactHandoffKey, setCompactHandoffKey] = useState<string | null>(null);
+  const [kbPopoverOpen, setKbPopoverOpen] = useState(false);
+  const [kbCountOverride, setKbCountOverride] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const kbMountAnchorRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    setKbCountOverride(null);
+  }, [runtime?.activeKbCount, activeBook?.bookRoot]);
+
+  useEffect(() => {
+    setKbPopoverOpen(false);
+  }, [activeBook?.bookRoot]);
+
+  const displayKbCount = kbCountOverride ?? activeKbCount;
 
   const activeDocBuffer = activeRelPath ? openFiles[activeRelPath] : undefined;
   const hasUsableActiveDoc = Boolean(
@@ -413,24 +432,46 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
 
         <div className="ns-asst-composer-top">
           <div className="ns-asst-composer-context-row">
-            <button
-              type="button"
-              className={`ns-asst-kb-priority-pill ${kbPriorityEnabled ? "is-active" : ""}`}
-              aria-pressed={kbPriorityEnabled}
-              onClick={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
-              title={
-                kbPriorityEnabled
-                  ? `已开启知识库优先（当前生效 ${activeKbCount} 库）：回答优先遵循与引用本地知识库方法论和卡片（点击关闭）`
-                  : "已暂停知识库优先预检索（点击开启）"
-              }
-            >
-              <Books size={12} />
-              <span>
-                {kbPriorityEnabled
-                  ? `知识库优先 · ${activeKbCount}库`
-                  : "知识库优先 · 已关"}
-              </span>
-            </button>
+            <div className={`ns-asst-kb-split-pill ${kbPriorityEnabled ? "is-active" : ""}`}>
+              <button
+                type="button"
+                className="ns-asst-kb-split-toggle"
+                aria-pressed={kbPriorityEnabled}
+                onClick={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
+                title={
+                  kbPriorityEnabled
+                    ? `已开启知识库优先（当前生效 ${displayKbCount} 库）：回答优先遵循与引用本地知识库方法论和卡片（点击关闭）`
+                    : "已暂停知识库优先预检索（点击开启）"
+                }
+              >
+                <Books size={12} />
+                <span>{kbPriorityEnabled ? "知识库优先" : "知识库已关"}</span>
+              </button>
+              <button
+                ref={kbMountAnchorRef}
+                type="button"
+                className={`ns-asst-kb-split-mount ${kbPopoverOpen ? "is-open" : ""}`}
+                aria-haspopup="dialog"
+                aria-expanded={kbPopoverOpen}
+                onClick={() => setKbPopoverOpen((v) => !v)}
+                title="点击勾选当前作品挂载的知识库与参考书架"
+              >
+                <span>· {displayKbCount}库</span>
+                <CaretDown size={10} weight="bold" />
+              </button>
+            </div>
+
+            <BookKbMountPopover
+              open={kbPopoverOpen}
+              mode="popover"
+              placement="up"
+              align="left"
+              bookKey={activeBook?.bookRoot ?? null}
+              bookTitle={activeBook?.title ?? null}
+              anchorEl={kbMountAnchorRef.current}
+              onClose={() => setKbPopoverOpen(false)}
+              onChanged={(summary) => setKbCountOverride(summary.totalActiveCount)}
+            />
 
             {hasUsableActiveDoc && activeRelPath && (
               <button

@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS kb_mounts (
   name TEXT NOT NULL,
   root_path TEXT NOT NULL UNIQUE,
   root_identity TEXT NOT NULL DEFAULT '',
-  enabled_by_default INTEGER NOT NULL DEFAULT 1,
+  enabled_by_default INTEGER NOT NULL DEFAULT 0,
   book_scopes_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   last_synced_at TEXT,
