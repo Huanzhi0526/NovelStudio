@@ -104,4 +104,6 @@ export interface BookCardChangedEvent {
 export interface ExportCardToMdResult {
   relPath: string;
   title: string;
+  card?: BookCard;
+  collection?: BookCardCollection;
 }

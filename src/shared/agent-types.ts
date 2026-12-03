@@ -217,7 +217,9 @@ export type HarnessId =
   | "gemini"
   | "claude"
   | "codex"
-  | "agy";
+  | "agy"
+  | "codebuddy"
+  | "qoder";
 
 export type ResolvedHarnessId = Exclude<HarnessId, "auto"> | "custom-cli";
 

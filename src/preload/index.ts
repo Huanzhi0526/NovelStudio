@@ -36,6 +36,7 @@ import type {
   CliInstanceInfo,
   CliProbeResult,
   CustomCliConfig,
+  DeleteBookshelfBookResult,
   DraftRecoveryEntry,
   EntityGraphData,
   ExpansionGenerateRequest,
@@ -147,6 +148,8 @@ export interface NovelBridgeApi {
       parentDir?: string;
       coverImagePath?: string;
       coverPresetId?: string;
+      kbMountIds?: string[];
+      kbConnectorIds?: string[];
     }): Promise<
       IpcResult<{
         bookRoot: string;
@@ -166,6 +169,7 @@ export interface NovelBridgeApi {
     }): Promise<IpcResult<BookshelfCatalogState>>;
     clearCover(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
     removeFromShelf(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
+    deleteBook(payload: { bookRoot: string }): Promise<IpcResult<DeleteBookshelfBookResult>>;
     revealFolder(payload: { bookRoot: string }): Promise<IpcResult<{ revealed: boolean }>>;
   };
   drafts: {
@@ -278,8 +282,11 @@ export interface NovelBridgeApi {
     exportToMd(payload: {
       bookId?: string;
       bookRoot?: string;
-      cardId: string;
+      cardId?: string;
+      title?: string;
+      content?: string;
       targetDir?: string;
+      bindOrigin?: boolean;
     }): Promise<IpcResult<ExportCardToMdResult>>;
   };
   graph: {
@@ -447,6 +454,7 @@ export interface NovelBridgeApi {
       rootPath?: string;
       name?: string;
       enabledByDefault?: boolean;
+      enableForBook?: boolean;
     }): Promise<IpcResult<KbPickMountResult>>;
     removeMount(payload: { mountId: string; bookKey?: string | null }): Promise<IpcResult<KbOverview>>;
     updateMountScope(payload: {
@@ -579,6 +587,7 @@ export interface NovelBridgeApi {
     download(): Promise<IpcResult<UpdateStateSnapshot>>;
     install(): Promise<IpcResult<{ started: boolean }>>;
     openReleasePage(): Promise<IpcResult<{ url: string }>>;
+    openDownloadUrl(): Promise<IpcResult<{ url: string }>>;
   };
   onWindowCloseCheck(listener: (payload: WindowCloseCheckPayload) => void): () => void;
   onWindowMaximizedChanged(listener: (maximized: boolean) => void): () => void;
@@ -631,6 +640,7 @@ const novelApi: NovelBridgeApi = {
     setCoverPreset: (payload) => ipcRenderer.invoke("bookshelf:setCoverPreset", payload),
     clearCover: (payload) => ipcRenderer.invoke("bookshelf:clearCover", payload),
     removeFromShelf: (payload) => ipcRenderer.invoke("bookshelf:removeFromShelf", payload),
+    deleteBook: (payload) => ipcRenderer.invoke("bookshelf:deleteBook", payload),
     revealFolder: (payload) => ipcRenderer.invoke("bookshelf:revealFolder", payload)
   },
   drafts: {
@@ -801,7 +811,8 @@ const novelApi: NovelBridgeApi = {
     check: (options) => ipcRenderer.invoke("updater:check", options),
     download: () => ipcRenderer.invoke("updater:download"),
     install: () => ipcRenderer.invoke("updater:install"),
-    openReleasePage: () => ipcRenderer.invoke("updater:openReleasePage")
+    openReleasePage: () => ipcRenderer.invoke("updater:openReleasePage"),
+    openDownloadUrl: () => ipcRenderer.invoke("updater:openDownloadUrl")
   },
   onWindowCloseCheck: (listener) => {
     const handler = (_event: IpcRendererEvent, payload: WindowCloseCheckPayload) => {

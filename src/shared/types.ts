@@ -162,6 +162,7 @@ export type {
   BookshelfBookEntry,
   BookshelfCatalogState,
   DefaultCoverPresetId,
+  DeleteBookshelfBookResult,
   DraftRecoveryEntry,
   FileTreeNode,
   NormalizeChapterItem,
@@ -303,10 +304,15 @@ export type {
 } from "./m5-types";
 
 export type {
+  ReleaseMetaAsset,
+  ReleaseMetaManifest,
+  UpdateChannelMode,
   UpdateDownloadProgress,
+  UpdateSourcePreferences,
   UpdateStateSnapshot,
   UpdateStatus,
-  UpdateSupportMode
+  UpdateSupportMode,
+  UpdateTrustLevel
 } from "./updater-types";
 
 export type {

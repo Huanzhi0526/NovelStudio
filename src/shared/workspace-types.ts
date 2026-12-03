@@ -9,6 +9,7 @@ import type {
 } from "./agent-types";
 import type { BookExportTitleMode } from "./m5-types";
 import type { BookContextInfo, ThemeMode, WorkspaceMode } from "./types";
+import type { UpdateChannelMode } from "./updater-types";
 
 export interface FileTreeNode {
   id: string;
@@ -81,6 +82,12 @@ export interface BookshelfCatalogState {
   books: BookshelfBookEntry[];
 }
 
+export interface DeleteBookshelfBookResult {
+  deleted: boolean;
+  trashedPath: string;
+  catalog: BookshelfCatalogState;
+}
+
 export interface WorkspaceChangeEvent {
   type: "add" | "change" | "unlink" | "addDir" | "unlinkDir";
   relPath: string;
@@ -105,11 +112,15 @@ export interface AppSettings {
   customClis?: CustomCliConfig[];
   webSearchEnabled: boolean;
   autoCheckUpdates?: boolean;
+  updateChannelMode?: UpdateChannelMode;
+  customUpdateBaseUrl?: string;
+  customMirrorPrefix?: string;
   autoSaveEnabled?: boolean;
   exportTitleMode?: BookExportTitleMode;
   expansionPrefs?: ExpansionGlobalPreferences;
   externalReferenceDbPath?: string | null;
   kbPriorityEnabled?: boolean;
+  kbBookScopeMigrated?: boolean;
   standaloneBookPaths?: string[];
 }
 
