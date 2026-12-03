@@ -22,7 +22,6 @@ export function shouldIndentMarkdownLine(
 ): boolean {
   if (inFrontmatter || inCodeFence) return false;
   const trimmed = lineText.trim();
-  if (!trimmed) return false;
   if (trimmed === "---") return false;
   if (FENCE_RE.test(lineText)) return false;
   if (HEADING_LINE_RE.test(lineText)) return false;
@@ -63,6 +62,7 @@ function isInsideSyntaxCodeBlock(view: EditorView, pos: number): boolean {
 function buildIndentDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const indentLineDeco = Decoration.line({ class: "ns-cm-indent-line" });
+  const indentEmptyLineDeco = Decoration.line({ class: "ns-cm-indent-line ns-cm-indent-empty" });
   const fmEndLine = getFrontmatterEndLine(view);
   const visitedLines = new Set<number>();
 
@@ -75,7 +75,11 @@ function buildIndentDecorations(view: EditorView): DecorationSet {
         const inFrontmatter = fmEndLine > 0 && line.number <= fmEndLine;
         const inCodeFence = !inFrontmatter && isInsideSyntaxCodeBlock(view, line.from);
         if (shouldIndentMarkdownLine(line.text, inFrontmatter, inCodeFence)) {
-          builder.add(line.from, line.from, indentLineDeco);
+          builder.add(
+            line.from,
+            line.from,
+            line.length === 0 ? indentEmptyLineDeco : indentLineDeco
+          );
         }
       }
       if (line.to >= to) break;

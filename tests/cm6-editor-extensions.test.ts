@@ -97,7 +97,7 @@ describe("inlinePreviewField non-destructive state & atomic undo", () => {
 });
 
 describe("shouldIndentMarkdownLine", () => {
-  it("indents prose paragraphs only and leaves headings/lists/quotes/code/frontmatter/empty lines untouched", () => {
+  it("indents prose paragraphs and empty prose lines while leaving structured/frontmatter/code lines untouched", () => {
     const sampleDoc = [
       "---",
       "title: 第一章",
@@ -120,7 +120,9 @@ describe("shouldIndentMarkdownLine", () => {
     const lines = sampleDoc.split("\n");
     expect(shouldIndentMarkdownLine(lines[0])).toBe(false); // ---
     expect(shouldIndentMarkdownLine(lines[1], true, false)).toBe(false); // inside frontmatter
-    expect(shouldIndentMarkdownLine(lines[3])).toBe(false); // empty
+    expect(shouldIndentMarkdownLine(lines[3])).toBe(true); // empty prose line indents for cursor alignment
+    expect(shouldIndentMarkdownLine(lines[3], true, false)).toBe(false); // empty inside frontmatter
+    expect(shouldIndentMarkdownLine(lines[3], false, true)).toBe(false); // empty inside code fence
     expect(shouldIndentMarkdownLine(lines[4])).toBe(false); // heading
     expect(shouldIndentMarkdownLine(lines[5])).toBe(true); // prose
     expect(shouldIndentMarkdownLine(lines[6])).toBe(false); // ul

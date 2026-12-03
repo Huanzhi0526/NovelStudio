@@ -21,7 +21,14 @@ import type {
 } from "../../shared/types";
 import { useWorkspaceStore } from "./workspace-store";
 
-export type SettingsTabId = "providers" | "harnesses" | "skills" | "editor" | "reference" | "about";
+export type SettingsTabId =
+  | "appearance"
+  | "providers"
+  | "harnesses"
+  | "skills"
+  | "editor"
+  | "reference"
+  | "about";
 
 export interface SettingsStoreState {
   modalOpen: boolean;
@@ -86,7 +93,7 @@ const probeSeqByCli = new Map<string, number>();
 
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   modalOpen: false,
-  activeTab: "providers",
+  activeTab: "appearance",
   loading: false,
   channelsLoaded: false,
   appSettings: null,
@@ -464,7 +471,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     const api = window.novelApi;
     if (!api) return;
     const res = await api.settings.updateApp({ autoCheckUpdates: enabled });
-    if (res.ok) set({ appSettings: res.data });
+    if (res.ok) {
+      set({ appSettings: res.data });
+      useWorkspaceStore.setState({ settings: res.data });
+    }
   },
 
   setAutoSaveEnabled: async (enabled) => {

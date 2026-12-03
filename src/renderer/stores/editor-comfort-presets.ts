@@ -11,20 +11,20 @@ export const DEFAULT_EDITOR_LINE_WIDTH_PX = 900;
 
 export function clampEditorFontSize(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_EDITOR_FONT_SIZE;
-  const clamped = Math.max(14, Math.min(26, value));
+  const clamped = Math.max(13, Math.min(28, value));
   return Math.round(clamped * 2) / 2;
 }
 
 export function clampEditorLineHeight(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_EDITOR_LINE_HEIGHT;
-  const clamped = Math.max(1.5, Math.min(2.4, value));
+  const clamped = Math.max(1.4, Math.min(2.4, value));
   return Math.round(clamped * 100) / 100;
 }
 
 export function clampEditorLineWidthPx(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_EDITOR_LINE_WIDTH_PX;
   if (value <= 0) return 0;
-  return Math.round(Math.max(620, Math.min(1280, value)));
+  return Math.round(Math.max(560, Math.min(1280, value)));
 }
 
 export const EDITOR_COMFORT_PRESETS: Record<

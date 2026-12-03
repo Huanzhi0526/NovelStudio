@@ -1,0 +1,249 @@
+/* v0.7.0 Settings Center Extensions (Appearance & General + Fine Typography)
+ * Built strictly on tokens.css variables (zero hardcoded theme colors).
+ */
+
+.ns-settings-tabs {
+  gap: 2px;
+  padding: 6px 12px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ns-settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ns-settings-tab {
+  gap: 5px;
+  padding: 0 10px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ns-settings-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .ns-settings-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ns-settings-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.ns-settings-theme-card:hover {
+  border-color: var(--border-strong);
+}
+
+.ns-settings-theme-card.is-active {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-primary);
+}
+
+.ns-settings-theme-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  background-color: var(--preview-bg);
+  border: 1px solid var(--preview-border);
+}
+
+.ns-settings-theme-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ns-settings-theme-dot-bg {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: var(--preview-bg);
+  border: 1.5px solid var(--preview-border);
+}
+
+.ns-settings-theme-dot-accent {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: var(--preview-accent);
+}
+
+.ns-settings-theme-accent-bar {
+  width: 24px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--preview-accent);
+  opacity: 0.9;
+}
+
+.ns-settings-theme-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ns-settings-theme-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-settings-theme-card.is-active .ns-settings-theme-name {
+  color: var(--accent-text);
+}
+
+.ns-settings-theme-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+  flex-shrink: 0;
+}
+
+.ns-settings-vault-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.ns-settings-vault-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ns-settings-vault-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-settings-vault-empty {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.ns-settings-toggle-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ns-settings-divider {
+  height: 1px;
+  background-color: var(--border-subtle);
+}
+
+.ns-settings-stepper-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ns-settings-stepper-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ns-settings-stepper-label {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.ns-settings-stepper-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ns-settings-step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-settings-step-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background-color: var(--bg-hover);
+}
+
+.ns-settings-step-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ns-settings-stepper-slider {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.ns-settings-stepper-val {
+  min-width: 58px;
+  flex-shrink: 0;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}

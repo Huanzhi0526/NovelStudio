@@ -1,3 +1,4 @@
+import { ArrowCounterClockwise } from "@phosphor-icons/react";
 import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { FlatSelect, SwitchToggle } from "../components/ui";
@@ -8,14 +9,21 @@ import {
   EDITOR_WIDTH_PRESETS,
   type EditorComfortPreset,
   type EditorFontPreset,
+  type EditorGridLinesMode,
   type EditorWidthPreset
 } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import "../styles/settings-v07.css";
 
 const COMFORT_ORDER: readonly EditorComfortPreset[] = ["compact", "standard", "relaxed"];
 const WIDTH_ORDER: readonly EditorWidthPreset[] = ["standard", "wide", "full"];
 const FONT_ORDER: readonly EditorFontPreset[] = ["sans", "lxgw-wenkai", "noto-serif", "custom"];
+const GRID_LINE_OPTIONS: ReadonlyArray<{ mode: EditorGridLinesMode; label: string }> = [
+  { mode: "none", label: "无横线" },
+  { mode: "dashed", label: "虚线稿纸" },
+  { mode: "solid", label: "实线稿纸" }
+];
 
 const SYNTAX_OPTIONS = [
   { value: "double", label: "双括号（（…））（默认）" },
@@ -44,6 +52,15 @@ export function EditorExpansionTab() {
   const editorWidthPreset = useEditorPrefsStore((s) => s.editorWidthPreset);
   const editorFontPreset = useEditorPrefsStore((s) => s.editorFontPreset);
   const customEditorFont = useEditorPrefsStore((s) => s.customEditorFont);
+  const editorFontSize = useEditorPrefsStore((s) => s.editorFontSize);
+  const editorLineHeight = useEditorPrefsStore((s) => s.editorLineHeight);
+  const editorLineWidthPx = useEditorPrefsStore((s) => s.editorLineWidthPx);
+  const editorBoldText = useEditorPrefsStore((s) => s.editorBoldText);
+  const editorParagraphGap = useEditorPrefsStore((s) => s.editorParagraphGap);
+  const editorGridLines = useEditorPrefsStore((s) => s.editorGridLines);
+  const firstLineIndent = useEditorPrefsStore((s) => s.firstLineIndent);
+  const typewriterMode = useEditorPrefsStore((s) => s.typewriterMode);
+  const livePreview = useEditorPrefsStore((s) => s.livePreview);
   const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
   const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
   const expansionQuickMode = useEditorPrefsStore((s) => s.expansionQuickMode);
@@ -56,12 +73,28 @@ export function EditorExpansionTab() {
   const setEditorWidthPreset = useEditorPrefsStore((s) => s.setEditorWidthPreset);
   const setEditorFontPreset = useEditorPrefsStore((s) => s.setEditorFontPreset);
   const setCustomEditorFont = useEditorPrefsStore((s) => s.setCustomEditorFont);
+  const setEditorFontSize = useEditorPrefsStore((s) => s.setEditorFontSize);
+  const setEditorLineHeight = useEditorPrefsStore((s) => s.setEditorLineHeight);
+  const setEditorLineWidthPx = useEditorPrefsStore((s) => s.setEditorLineWidthPx);
+  const setEditorBoldText = useEditorPrefsStore((s) => s.setEditorBoldText);
+  const setEditorParagraphGap = useEditorPrefsStore((s) => s.setEditorParagraphGap);
+  const setEditorGridLines = useEditorPrefsStore((s) => s.setEditorGridLines);
+  const toggleFirstLineIndent = useEditorPrefsStore((s) => s.toggleFirstLineIndent);
+  const toggleTypewriterMode = useEditorPrefsStore((s) => s.toggleTypewriterMode);
+  const toggleLivePreview = useEditorPrefsStore((s) => s.toggleLivePreview);
   const setExpansionSyntax = useEditorPrefsStore((s) => s.setExpansionSyntax);
   const setExpansionQuickMode = useEditorPrefsStore((s) => s.setExpansionQuickMode);
   const setExpansionDefaultLength = useEditorPrefsStore((s) => s.setExpansionDefaultLength);
   const setAutoIncludeMaterials = useEditorPrefsStore((s) => s.setAutoIncludeMaterials);
   const setDailyWordGoal = useEditorPrefsStore((s) => s.setDailyWordGoal);
   const updateSelectionQuickAction = useEditorPrefsStore((s) => s.updateSelectionQuickAction);
+
+  const effectiveWidthValue = editorLineWidthPx === 0 ? 1200 : Math.max(560, Math.min(1200, editorLineWidthPx));
+
+  const handleResetTypographyPresets = () => {
+    setEditorComfort(editorComfort);
+    setEditorWidthPreset(editorWidthPreset);
+  };
 
   return (
     <div className="ns-settings-pane">
@@ -150,6 +183,196 @@ export function EditorExpansionTab() {
               aria-label="自定义正文字体名称"
             />
           )}
+        </div>
+      </div>
+
+      <div className="ns-settings-form-card">
+        <div className="ns-settings-form-head">
+          <div>
+            <h4>精细排版与稿纸外观</h4>
+            <p>控制稿纸网格横线、字号、行高、版心最大宽度及段落书写行为，与编辑器快捷浮层实时同步。</p>
+          </div>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            onClick={handleResetTypographyPresets}
+            title="将字号、行高与版心宽度恢复为当前预设默认数值"
+          >
+            <ArrowCounterClockwise size={12} />
+            <span>恢复预设数值</span>
+          </button>
+        </div>
+
+        <div className="ns-field">
+          <span className="ns-field-label">稿纸背景横线</span>
+          <div className="ns-length-chips" role="radiogroup" aria-label="稿纸背景横线">
+            {GRID_LINE_OPTIONS.map((opt) => {
+              const active = editorGridLines === opt.mode;
+              return (
+                <button
+                  key={opt.mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`ns-chip-btn ${active ? "is-active" : ""}`}
+                  onClick={() => setEditorGridLines(opt.mode)}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="ns-settings-stepper-list">
+          <div className="ns-settings-stepper-row">
+            <span className="ns-settings-stepper-label">字号</span>
+            <div className="ns-settings-stepper-controls">
+              <button
+                type="button"
+                className="ns-settings-step-btn"
+                aria-label="减小字号"
+                disabled={editorFontSize <= 13}
+                onClick={() => setEditorFontSize(editorFontSize - 0.5)}
+              >
+                -
+              </button>
+              <input
+                type="range"
+                min={13}
+                max={28}
+                step={0.5}
+                value={editorFontSize}
+                aria-label="调整正文字号"
+                className="ns-settings-stepper-slider"
+                onChange={(e) => setEditorFontSize(Number(e.target.value))}
+              />
+              <button
+                type="button"
+                className="ns-settings-step-btn"
+                aria-label="增大字号"
+                disabled={editorFontSize >= 28}
+                onClick={() => setEditorFontSize(editorFontSize + 0.5)}
+              >
+                +
+              </button>
+              <span className="ns-settings-stepper-val">{editorFontSize}px</span>
+            </div>
+          </div>
+
+          <div className="ns-settings-stepper-row">
+            <span className="ns-settings-stepper-label">行高</span>
+            <div className="ns-settings-stepper-controls">
+              <button
+                type="button"
+                className="ns-settings-step-btn"
+                aria-label="减小行高"
+                disabled={editorLineHeight <= 1.4}
+                onClick={() => setEditorLineHeight(editorLineHeight - 0.05)}
+              >
+                -
+              </button>
+              <input
+                type="range"
+                min={1.4}
+                max={2.4}
+                step={0.05}
+                value={editorLineHeight}
+                aria-label="调整正文行高"
+                className="ns-settings-stepper-slider"
+                onChange={(e) => setEditorLineHeight(Number(e.target.value))}
+              />
+              <button
+                type="button"
+                className="ns-settings-step-btn"
+                aria-label="增大行高"
+                disabled={editorLineHeight >= 2.4}
+                onClick={() => setEditorLineHeight(editorLineHeight + 0.05)}
+              >
+                +
+              </button>
+              <span className="ns-settings-stepper-val">{editorLineHeight.toFixed(2)}</span>
+            </div>
+          </div>
+
+          <div className="ns-settings-stepper-row">
+            <span className="ns-settings-stepper-label">版心最大宽度</span>
+            <div className="ns-settings-stepper-controls">
+              <button
+                type="button"
+                className="ns-settings-step-btn"
+                aria-label="减小版心宽度"
+                disabled={editorLineWidthPx !== 0 && editorLineWidthPx <= 560}
+                onClick={() =>
+                  setEditorLineWidthPx((editorLineWidthPx === 0 ? 1200 : editorLineWidthPx) - 20)
+                }
+              >
+                -
+              </button>
+              <input
+                type="range"
+                min={560}
+                max={1200}
+                step={20}
+                value={effectiveWidthValue}
+                aria-label="调整版心最大宽度"
+                className="ns-settings-stepper-slider"
+                onChange={(e) => setEditorLineWidthPx(Number(e.target.value))}
+              />
+              <button
+                type="button"
+                className="ns-settings-step-btn"
+                aria-label="增大版心宽度"
+                disabled={editorLineWidthPx === 0 || editorLineWidthPx >= 1200}
+                onClick={() => setEditorLineWidthPx(effectiveWidthValue + 20)}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className={`ns-appearance-width-chip ${editorLineWidthPx === 0 ? "is-active" : ""}`}
+                title="点击切换铺满全宽"
+                onClick={() => setEditorLineWidthPx(editorLineWidthPx === 0 ? 900 : 0)}
+              >
+                {editorLineWidthPx === 0 ? "铺满" : `${editorLineWidthPx}px`}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="ns-settings-divider" />
+
+        <div className="ns-settings-toggle-stack">
+          <SwitchToggle
+            checked={editorBoldText}
+            onChange={setEditorBoldText}
+            label="正文文字加粗"
+            description="增强正文笔画视觉重量，适合长时间高分辨率屏幕阅读。"
+          />
+          <SwitchToggle
+            checked={firstLineIndent}
+            onChange={() => void toggleFirstLineIndent(activeBook?.id, activeBook?.bookRoot)}
+            label="段首两字缩进"
+            description="视觉呈现首行空两格（包括新回车空白行），绝不在原稿插入全角空格。"
+          />
+          <SwitchToggle
+            checked={editorParagraphGap}
+            onChange={setEditorParagraphGap}
+            label="段落之间留白空行"
+            description="在各自然段之间增加呼吸间距，提升长篇连载阅读节奏。"
+          />
+          <SwitchToggle
+            checked={typewriterMode}
+            onChange={() => void toggleTypewriterMode(activeBook?.id, activeBook?.bookRoot)}
+            label="打字机居中滚动"
+            description="输入时将当前行平滑保持在视口中央附近，减少低头盯底部的疲劳。"
+          />
+          <SwitchToggle
+            checked={livePreview}
+            onChange={() => toggleLivePreview()}
+            label="无源码实时预览"
+            description="默认隐藏 # 标题符号与 Frontmatter，还原纯粹清爽的所见即所得稿纸。"
+          />
         </div>
       </div>
 

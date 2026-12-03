@@ -17,6 +17,7 @@ interface PresetCliDefinition {
   id: string;
   name: string;
   command: string;
+  fallbackCommands?: readonly string[];
   envOverrideKey?: string;
   protocol: "acp-stdio" | "headless-cli";
   description: string;
@@ -58,6 +59,23 @@ const PRESET_CLIS: readonly PresetCliDefinition[] = [
     command: "opencode",
     protocol: "acp-stdio",
     description: "连接本机已安装的 OpenCode"
+  },
+  {
+    id: "codebuddy",
+    name: "CodeBuddy",
+    command: "codebuddy",
+    envOverrideKey: "NOVEL_STUDIO_CODEBUDDY_BIN",
+    protocol: "acp-stdio",
+    description: "连接本机已登录的腾讯云 CodeBuddy CLI"
+  },
+  {
+    id: "qoder",
+    name: "Qoder",
+    command: "qodercli",
+    fallbackCommands: ["qoder"],
+    envOverrideKey: "NOVEL_STUDIO_QODER_BIN",
+    protocol: "acp-stdio",
+    description: "连接本机已登录的 Qoder CLI"
   }
 ];
 
@@ -91,7 +109,12 @@ export class CliRegistry {
     this.headlessTemplateDriver = new HeadlessTemplateDriver();
   }
 
-  private resolveBinary(cacheKey: string, command: string, envOverrideKey?: string): string | null {
+  private resolveBinary(
+    cacheKey: string,
+    command: string,
+    envOverrideKey?: string,
+    fallbackCommands?: readonly string[]
+  ): string | null {
     const cached = this.pathCache.get(cacheKey);
     if (cached !== undefined) return cached;
 
@@ -101,6 +124,12 @@ export class CliRegistry {
     }
     if (!found) {
       found = resolveCommandBinary(command, this.env, this.platform);
+    }
+    if (!found && fallbackCommands) {
+      for (const fallbackCmd of fallbackCommands) {
+        found = resolveCommandBinary(fallbackCmd, this.env, this.platform);
+        if (found) break;
+      }
     }
     this.pathCache.set(cacheKey, found);
     return found;
@@ -180,7 +209,12 @@ export class CliRegistry {
 
     const instances: CliInstanceInfo[] = [];
     for (const preset of PRESET_CLIS) {
-      const commandPath = this.resolveBinary(`preset:${preset.id}`, preset.command, preset.envOverrideKey);
+      const commandPath = this.resolveBinary(
+        `preset:${preset.id}`,
+        preset.command,
+        preset.envOverrideKey,
+        preset.fallbackCommands
+      );
       const probe = this.buildInitialProbe(
         preset.id,
         preset.command,
@@ -240,7 +274,14 @@ export class CliRegistry {
     if (id === "agy") return this.agyDriver;
     if (id === "codex") return this.codexDriver;
     if (id === "claude") return this.claudeDriver;
-    if (id === "gemini" || id === "opencode-system") return this.acpGenericDriver;
+    if (
+      id === "gemini" ||
+      id === "opencode-system" ||
+      id === "codebuddy" ||
+      id === "qoder"
+    ) {
+      return this.acpGenericDriver;
+    }
 
     const custom = this.settingsStore.load().customClis?.find((c) => c.id === id);
     if (custom?.protocol === "headless-cli") {

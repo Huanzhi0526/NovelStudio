@@ -323,14 +323,14 @@ rl.on("line", (line) => {
     const binDir = join(dir, "bin");
     mkdirSync(binDir, { recursive: true });
 
-    // Custom headless CLI (CodeBuddy mock) verifying shell:false (does NOT evaluate $(echo INJECTED))
-    const codebuddyBin = makeNodeCliBinary(
+    // Custom headless CLI mock verifying shell:false (does NOT evaluate $(echo INJECTED))
+    const customHeadlessBin = makeNodeCliBinary(
       binDir,
-      "codebuddy",
+      "my-headless",
       `
 const args = process.argv.slice(2);
 if (args[0] === "--version") {
-  console.log("codebuddy 0.9.0");
+  console.log("my-headless 0.9.0");
   process.exit(0);
 }
 console.log(JSON.stringify({ delta: "HEADLESS_OK:" + args.join("|") }));
@@ -392,7 +392,7 @@ rl.on("line", (line) => {
       registry.saveCustomCli({
         id: "agy",
         name: "Fake Agy",
-        command: codebuddyBin,
+        command: customHeadlessBin,
         protocol: "headless-cli",
         args: [],
         customModels: []
@@ -400,13 +400,13 @@ rl.on("line", (line) => {
     ).toThrow();
 
     registry.saveCustomCli({
-      id: "codebuddy",
-      name: "CodeBuddy CLI",
-      command: codebuddyBin,
+      id: "my-headless",
+      name: "My Headless CLI",
+      command: customHeadlessBin,
       protocol: "headless-cli",
       args: ["-m", "{{model}}", "-p", "{{prompt}}"],
-      customModels: ["cb-pro"],
-      defaultModel: "cb-pro"
+      customModels: ["mh-pro"],
+      defaultModel: "mh-pro"
     });
     registry.saveCustomCli({
       id: "kiro",
@@ -423,21 +423,21 @@ rl.on("line", (line) => {
     expect(kiroProbe.defaultModelId).toBe("kiro-fast");
 
     // Test headless execution with shell metacharacters preserved literally (shell:false)
-    const cbInstance = registry.getInstance("codebuddy", true)!;
-    expect(cbInstance.available).toBe(true);
-    const cbDriver = registry.getDriverForInstance("codebuddy");
+    const mhInstance = registry.getInstance("my-headless", true)!;
+    expect(mhInstance.available).toBe(true);
+    const mhDriver = registry.getDriverForInstance("my-headless");
     let streamed = "";
-    const cbRes = await cbDriver.runExpansion({
-      instance: cbInstance,
-      modelId: "cb-pro",
+    const mhRes = await mhDriver.runExpansion({
+      instance: mhInstance,
+      modelId: "mh-pro",
       systemPrompt: "sys",
       userPayloadJson: "$(echo SHELL_INJECTED)",
       scratchCwd: join(dir, "scratch"),
       signal: new AbortController().signal,
       onChunk: (c) => (streamed += c)
     });
-    expect(cbRes.text).toContain("$(echo SHELL_INJECTED)");
-    expect(cbRes.text).toContain("-m|cb-pro|-p|");
+    expect(mhRes.text).toContain("$(echo SHELL_INJECTED)");
+    expect(mhRes.text).toContain("-m|mh-pro|-p|");
     expect(streamed).toContain("HEADLESS_OK");
 
     // Test ACP custom CLI model selection via session/set_model
@@ -455,9 +455,9 @@ rl.on("line", (line) => {
     expect(kiroRes.text).toBe("MODEL=kiro-pro");
 
     // Delete custom CLI falls back cleanly
-    store.setChannelTarget("assistant", { kind: "external-cli", cliInstanceId: "codebuddy", modelId: "cb-pro" });
-    registry.deleteCustomCli("codebuddy");
-    expect(registry.getInstance("codebuddy")).toBeNull();
+    store.setChannelTarget("assistant", { kind: "external-cli", cliInstanceId: "my-headless", modelId: "mh-pro" });
+    registry.deleteCustomCli("my-headless");
+    expect(registry.getInstance("my-headless")).toBeNull();
     expect(store.load().assistantTarget?.kind).toBe("builtin-pi");
   });
 

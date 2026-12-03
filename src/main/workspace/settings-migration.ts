@@ -25,7 +25,9 @@ const PRESET_RESERVED_IDS = new Set([
   "gemini",
   "claude",
   "codex",
-  "agy"
+  "agy",
+  "codebuddy",
+  "qoder"
 ]);
 
 export const VALID_PROVIDER_IDS = new Set<ProviderPresetId>([
@@ -48,7 +50,9 @@ export const VALID_HARNESS_IDS = new Set<HarnessId>([
   "gemini",
   "claude",
   "codex",
-  "agy"
+  "agy",
+  "codebuddy",
+  "qoder"
 ]);
 
 export function isValidProviderId(id: unknown): id is ProviderPresetId {

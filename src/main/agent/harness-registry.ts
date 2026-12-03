@@ -146,6 +146,17 @@ export class HarnessRegistry {
         isExecutableFile(this.env.NOVEL_STUDIO_AGY_BIN, this.platform) &&
         resolve(this.env.NOVEL_STUDIO_AGY_BIN)) ||
       findBinaryInDirs("agy", dirs, this.platform);
+    const codebuddyPath =
+      (this.env.NOVEL_STUDIO_CODEBUDDY_BIN &&
+        isExecutableFile(this.env.NOVEL_STUDIO_CODEBUDDY_BIN, this.platform) &&
+        resolve(this.env.NOVEL_STUDIO_CODEBUDDY_BIN)) ||
+      findBinaryInDirs("codebuddy", dirs, this.platform);
+    const qoderPath =
+      (this.env.NOVEL_STUDIO_QODER_BIN &&
+        isExecutableFile(this.env.NOVEL_STUDIO_QODER_BIN, this.platform) &&
+        resolve(this.env.NOVEL_STUDIO_QODER_BIN)) ||
+      findBinaryInDirs("qodercli", dirs, this.platform) ||
+      findBinaryInDirs("qoder", dirs, this.platform);
 
     const list: HarnessDetectionInfo[] = [
       {
@@ -200,6 +211,24 @@ export class HarnessRegistry {
         commandPath: agyPath,
         source: "system",
         description: "连接本机已登录的 Antigravity 服务。",
+        supportsAcp: true
+      },
+      {
+        id: "codebuddy",
+        name: "CodeBuddy",
+        available: Boolean(codebuddyPath),
+        commandPath: codebuddyPath,
+        source: "system",
+        description: "连接本机已登录的腾讯云 CodeBuddy CLI",
+        supportsAcp: true
+      },
+      {
+        id: "qoder",
+        name: "Qoder",
+        available: Boolean(qoderPath),
+        commandPath: qoderPath,
+        source: "system",
+        description: "连接本机已登录的 Qoder CLI",
         supportsAcp: true
       }
     ];
@@ -386,6 +415,8 @@ export class HarnessRegistry {
         };
       }
       case "gemini":
+      case "codebuddy":
+      case "qoder":
         return { harnessId, command: info.commandPath, args: ["--acp"], envVars: {} };
       case "agy":
         return {

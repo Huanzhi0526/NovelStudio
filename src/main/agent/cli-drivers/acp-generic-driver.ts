@@ -87,9 +87,23 @@ export function extractAcpSessionMetadata(raw: Record<string, unknown> | undefin
 
 export function isAcpAuthError(err: unknown, stderrTail = ""): boolean {
   const msg = `${err instanceof Error ? err.message : String(err)}\n${stderrTail}`;
-  return /-32000|authentication required|not logged in|unauthenticated|login required|unauthorized/i.test(
+  return /-32000|authentication required|not logged in|unauthenticated|not authenticated|login required|please login|unauthorized|auth(?:entication)? failed|QODER_PERSONAL_ACCESS_TOKEN|未登录/i.test(
     msg
   );
+}
+
+export function resolveAcpAuthHint(
+  cliId: string,
+  fallbackHint = "请在终端先完成对应 CLI 的登录认证后重试。"
+): string {
+  switch (cliId) {
+    case "codebuddy":
+      return "请在终端运行 codebuddy 完成登录后重试";
+    case "qoder":
+      return "请在终端运行 qodercli 登录或配置 QODER_PERSONAL_ACCESS_TOKEN 后重试";
+    default:
+      return fallbackHint;
+  }
 }
 
 export function mergeModelOptions(
@@ -111,6 +125,8 @@ export function resolveAcpLaunchArgs(instance: CliInstanceInfo): string[] {
   }
   switch (instance.id) {
     case "gemini":
+    case "codebuddy":
+    case "qoder":
       return ["--acp"];
     case "opencode-system":
       return ["acp"];
@@ -277,7 +293,7 @@ export class AcpGenericDriver implements CliDriver {
           cliId: instance.id,
           status: "auth_required",
           available: true,
-          authHint: this.defaultAuthHint,
+          authHint: resolveAcpAuthHint(instance.id, this.defaultAuthHint),
           models: mergeModelOptions([], instance.customConfig?.customModels),
           defaultModelId: instance.customConfig?.defaultModel,
           commandPath: instance.commandPath,
@@ -362,8 +378,13 @@ export class AcpGenericDriver implements CliDriver {
         acpClientConfigOptionsCache.set(client, sessionConfigOptions);
         input.onAcpClientCreated?.(client, sessionId);
       } catch (err) {
+        const stderr = client.lastStderr;
         await client.close();
         input.onAcpClientRetired?.();
+        if (isAcpAuthError(err, stderr)) {
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(`${msg}（${resolveAcpAuthHint(input.instance.id, this.defaultAuthHint)}）`);
+        }
         throw err;
       }
     }
@@ -421,8 +442,13 @@ export class AcpGenericDriver implements CliDriver {
       return { text: res.text, thought: res.thought };
     } catch (err) {
       // Retire cancelled/timed-out/errored ACP sessions so late output never bleeds into the next turn
+      const stderr = client.lastStderr;
       await client.close();
       input.onAcpClientRetired?.();
+      if (isAcpAuthError(err, stderr)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`${msg}（${resolveAcpAuthHint(input.instance.id, this.defaultAuthHint)}）`);
+      }
       throw err;
     }
   }
@@ -506,7 +532,8 @@ export class AcpGenericDriver implements CliDriver {
     } catch (err) {
       if (isAcpAuthError(err, client.lastStderr)) {
         const msg = err instanceof Error ? err.message : String(err);
-        throw new Error(`${msg}（${this.defaultAuthHint}）`);
+        const hint = resolveAcpAuthHint(input.instance.id, this.defaultAuthHint);
+        throw new Error(`${msg}（${hint}）`);
       }
       throw err;
     } finally {

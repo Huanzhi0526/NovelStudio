@@ -161,7 +161,9 @@ export class AssistantService {
         cliId === "gemini" ||
         cliId === "claude" ||
         cliId === "codex" ||
-        cliId === "agy";
+        cliId === "agy" ||
+        cliId === "codebuddy" ||
+        cliId === "qoder";
       const resolvedHarness: ResolvedHarnessId = isPreset ? cliId : "custom-cli";
       const modelId = target.modelId?.trim() || CLI_DEFAULT_MODEL_ID;
       const modelLabel =

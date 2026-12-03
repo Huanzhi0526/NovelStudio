@@ -127,6 +127,12 @@
   text-indent: 2em;
 }
 
+.ns-cm-host .cm-line.ns-cm-indent-empty,
+.ns-cm-indent-empty {
+  padding-left: 2em;
+  text-indent: 0;
+}
+
 /* Live Preview typography */
 .ns-cm-h1 {
   font-family: var(--font-editor);
@@ -226,46 +232,46 @@
 }
 
 /* Inline 6-color manuscript marks */
+.ns-cm-color-red,
+.ns-cm-color-orange,
+.ns-cm-color-yellow,
+.ns-cm-color-green,
+.ns-cm-color-blue,
+.ns-cm-color-purple {
+  border-radius: 2px;
+  padding: 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .ns-cm-color-red {
   color: var(--mark-red);
   background-color: var(--mark-red-bg);
-  border-radius: 3px;
-  padding: 0 2px;
 }
 
 .ns-cm-color-orange {
   color: var(--mark-orange);
   background-color: var(--mark-orange-bg);
-  border-radius: 3px;
-  padding: 0 2px;
 }
 
 .ns-cm-color-yellow {
   color: var(--mark-yellow);
   background-color: var(--mark-yellow-bg);
-  border-radius: 3px;
-  padding: 0 2px;
 }
 
 .ns-cm-color-green {
   color: var(--mark-green);
   background-color: var(--mark-green-bg);
-  border-radius: 3px;
-  padding: 0 2px;
 }
 
 .ns-cm-color-blue {
   color: var(--mark-blue);
   background-color: var(--mark-blue-bg);
-  border-radius: 3px;
-  padding: 0 2px;
 }
 
 .ns-cm-color-purple {
   color: var(--mark-purple);
   background-color: var(--mark-purple-bg);
-  border-radius: 3px;
-  padding: 0 2px;
 }
 
 /* Foreshadow bookmark underline in prose */
@@ -351,8 +357,10 @@
 .ns-pending-prompt {
   background-color: var(--color-info-soft);
   color: var(--color-info);
-  border-radius: var(--radius-xs);
-  padding: 1px 3px;
+  border-radius: 2px;
+  padding: 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Non-destructive inline preview widget */

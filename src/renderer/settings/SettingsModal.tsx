@@ -3,6 +3,7 @@ import {
   Books,
   Cpu,
   Key,
+  Palette,
   PuzzlePiece,
   SlidersHorizontal,
   WarningCircle,
@@ -14,12 +15,15 @@ import { useSettingsStore, type SettingsTabId } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
 import { AboutUpdateTab } from "./AboutUpdateTab";
 import { ApiConnectionsTab } from "./ApiConnectionsTab";
+import { AppearanceGeneralTab } from "./AppearanceGeneralTab";
 import { EditorExpansionTab } from "./EditorExpansionTab";
 import { HarnessSettingsTab } from "./HarnessSettingsTab";
 import { ReferenceShelfTab } from "./ReferenceShelfTab";
 import { SkillsManagerTab } from "./SkillsManagerTab";
+import "../styles/settings-v07.css";
 
 const TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: Icon }> = [
+  { id: "appearance", label: "外观与通用", icon: Palette },
   { id: "providers", label: "API 接口", icon: Key },
   { id: "harnesses", label: "AI 引擎", icon: Cpu },
   { id: "skills", label: "技能包", icon: PuzzlePiece },
@@ -81,6 +85,7 @@ export function SettingsModal() {
       )}
 
       <div className="ns-settings-modal-body">
+        {activeTab === "appearance" && <AppearanceGeneralTab />}
         {activeTab === "providers" && <ApiConnectionsTab />}
         {activeTab === "harnesses" && <HarnessSettingsTab />}
         {activeTab === "skills" && <SkillsManagerTab />}
