@@ -3,10 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **`v0.6.0` Stage 1–3（全部里程碑实施、跨模型审阅、主控收口修复与本地全量门禁）已完成，即将进入 Stage 4 跨平台构建与上线发布**：
-  - 已完成 `v0.5.0` 实机试用 14 项反馈归档（[v0.5.0 使用反馈](docs/feedback/v0.5.0.md)）、[v0.6.0 开发方案](docs/plans/v0.6.0.md) 与 [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
-  - 本地全量工程门禁全部通过：`check-licenses`（693 包 0 违规）、`typecheck`（0 errors）、`vitest`（45 套件 219 用例全绿）、`electron-vite build` 全通过、`electron-builder --dir` 离线解包验证通过（`release/linux-unpacked/resources/app.asar`）、`tokens.css` 之外零硬编码色值。
-  - **下一步交接入口**：进入 Stage 4（由 GPT Sol 执行版本号升至 `0.6.0`、推送 `main` 与注解标签 `v0.6.0`、全程盯守三端 CI 与四目标 GitHub Release、核验 10 项资产与 SHA-256，并归档 `docs/releases/v0.6.0.md` 与最终交接摘要）。
+- **`v0.6.0` 已于 2026-12-03 正式发布**，注解标签指向 `564cea0c4db9cb9503bda8e415c3e44d76591024`。三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.6.0) · [CI #47081047416](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081047416) · [Release #47081053953](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081053953) · [发布记录](docs/releases/v0.6.0.md)
+- 本版需求、方案与架构决策见 [v0.5.0 使用反馈](docs/feedback/v0.5.0.md) · [v0.6.0 开发方案](docs/plans/v0.6.0.md) · [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
 - **`v0.5.0` 已于 2026-12-03 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.5.0) · [发布记录](docs/releases/v0.5.0.md)
 - **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
 - 历史需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
@@ -29,6 +27,12 @@
   - **P2/P3 性能、容错与隔离加固**：辅助 SQLite 服务初始化失败时仍注册全套 IPC 并按服务粒度返回结构化 `SERVICE_UNAVAILABLE`，不影响导出等独立能力；`AppSettings` 新增显式 `primaryVaultPath` 绑定保护主书库；`editor-prefs-store.ts` 改用规范化 `bookRoot` 作为多书单书工作区缓存键并加单调序号防旧书晚到响应覆盖新书设置，同时用 `try/catch` 保护 `localStorage` 访问与快捷动作校验；`entity-matcher.ts` 升级为预编译 Trie 线性匹配器、`expansion-selection.ts` 消除嵌套括号二次扫描并将已配置 `expansionPrefs` 透传至 `book-index.ts` 与 `entity-graph.ts` 保证前后端 100% 一致；`AppSettingsStore.load()` 首次迁移 v1 → v2 即原子落盘，macOS `activate` 统一经由 `SingleInstanceController`。
 - **Lead Gemini 4 Neon (`xhigh`) 前端架构与 UX 自审修复（6 项全收口）**：清理 `workbench.css` 与 `home-cards.css` 顶栏多书标签重复样式并补齐溢出缩略；`WhiteboardContextMenu` 改用 `createPortal(..., document.body)` 避免视口裁剪；为 `StoryFrameNode` 与 `AssistantComposer` 补齐中文 IME `isComposing` 守卫与画框色板外部点击/Esc 关闭；精简助手 Markdown 引用块为编辑部轻竖线风格；从书架移出独立单书时同步关闭其顶栏标签。
 - **全量回归验证**：新增 `tests/single-instance-lifecycle.test.ts`、`tests/board-v06-whiteboard.test.ts`、`tests/auto-bidirectional-links.test.ts`、`tests/v06-integration.test.ts`、`tests/v06-review-regressions.test.ts`，本地门禁全绿（`check-licenses` 693 包 0 违规、`typecheck` 0 errors、`vitest` 45/45 套件 219/219 用例全绿、`electron-vite build` 与 `electron-builder --dir` 通过）。
+
+### v0.6.0 Stage 4 跨平台发版验收
+
+- 注解标签 `v0.6.0` 指向 `564cea0`。本地许可证扫描、类型检查、219 项测试和生产构建通过。Linux x64 AppImage 与 deb 打包及 `latest-linux.yml` 校验通过。
+- macOS CI 首轮因 GitHub 托管 runner 容量不足被取消，原提交重跑后通过。
+- 三端 CI、四目标打包和发布任务均通过。流水线校验了更新清单和安装包 SHA-512，正式发布的 `latest-linux.yml`、`latest.yml` 也已下载复核，10 项资产的字节大小和 SHA-256 已归档。 [CI #47081047416](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081047416) · [Release #47081053953](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081053953) · [发布记录](docs/releases/v0.6.0.md)
 
 ## v0.5.0 里程碑交付记录（2026-12-03）
 
