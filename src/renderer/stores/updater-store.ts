@@ -7,6 +7,7 @@ export interface UpdaterStoreState {
   appInfo: AppInfo | null;
   savingBeforeInstall: boolean;
   actionError: string | null;
+  dismissedVersion: string | null;
 
   initSubscription(): () => void;
   refreshState(): Promise<void>;
@@ -14,6 +15,8 @@ export interface UpdaterStoreState {
   downloadUpdate(): Promise<void>;
   installUpdate(): Promise<void>;
   openReleasePage(): Promise<void>;
+  openDownloadUrl(): Promise<void>;
+  dismissUpdateBanner(version: string): void;
   clearActionError(): void;
 }
 
@@ -22,6 +25,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set) => ({
   appInfo: null,
   savingBeforeInstall: false,
   actionError: null,
+  dismissedVersion: null,
 
   initSubscription: () => {
     const api = window.novelApi;
@@ -52,7 +56,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set) => ({
   checkForUpdates: async () => {
     const api = window.novelApi;
     if (!api) return;
-    set({ actionError: null });
+    set({ actionError: null, dismissedVersion: null });
     const res = await api.updater.check({ silent: false });
     if (res.ok) {
       set({ state: res.data });
@@ -64,7 +68,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set) => ({
   downloadUpdate: async () => {
     const api = window.novelApi;
     if (!api) return;
-    set({ actionError: null });
+    set({ actionError: null, dismissedVersion: null });
     const res = await api.updater.download();
     if (res.ok) {
       set({ state: res.data });
@@ -120,6 +124,21 @@ export const useUpdaterStore = create<UpdaterStoreState>((set) => ({
     if (!res.ok) {
       set({ actionError: res.error });
     }
+  },
+
+  openDownloadUrl: async () => {
+    const api = window.novelApi;
+    if (!api) return;
+    set({ actionError: null });
+    const res = await api.updater.openDownloadUrl();
+    if (!res.ok) {
+      set({ actionError: res.error });
+    }
+  },
+
+  dismissUpdateBanner: (version: string) => {
+    const clean = version.trim().replace(/^v/i, "");
+    set({ dismissedVersion: clean || null });
   },
 
   clearActionError: () => set({ actionError: null })

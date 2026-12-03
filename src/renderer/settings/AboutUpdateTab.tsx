@@ -1,20 +1,44 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
+  Globe,
   Loader2,
   RefreshCw,
   RotateCw,
+  ShieldAlert,
   ShieldCheck,
   Sparkles
 } from "lucide-react";
 import { APP_EN_NAME, APP_NAME, APP_VERSION_FALLBACK } from "../../shared/brand";
+import type { UpdateChannelMode } from "../../shared/types";
 import { AssistantMarkdown } from "../assistant/AssistantMarkdown";
-import { SwitchToggle } from "../components/ui";
+import { FlatSelect, SwitchToggle, type FlatSelectOption } from "../components/ui";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
+import { useWorkspaceStore } from "../stores/workspace-store";
+
+const CHANNEL_MODE_OPTIONS: readonly FlatSelectOption[] = [
+  {
+    value: "auto",
+    label: "智能加速（推荐）",
+    description: "官网主源 → 国内加速镜像池 → GitHub 官方源，强制 SHA-512 核验"
+  },
+  {
+    value: "github-direct",
+    label: "仅 GitHub 官方源",
+    description: "跳过所有第三方加速节点，全程直连 GitHub 官方服务器"
+  },
+  {
+    value: "official-custom",
+    label: "自有官网主源",
+    description: "仅从已配置的 HTTPS 自有官网更新目录检查并下载安装包"
+  }
+];
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -53,6 +77,18 @@ function formatPlatformLabel(platform?: NodeJS.Platform, arch?: string): string 
   return arch ? `${osName} (${arch})` : osName;
 }
 
+function getChannelModeDisplayName(mode?: UpdateChannelMode): string {
+  switch (mode) {
+    case "official-custom":
+      return "自有官网主源";
+    case "github-direct":
+      return "仅 GitHub 官方源";
+    case "auto":
+    default:
+      return "智能加速（三级回退）";
+  }
+}
+
 export function AboutUpdateTab() {
   const appSettings = useSettingsStore((s) => s.appSettings);
   const setAutoCheckUpdates = useSettingsStore((s) => s.setAutoCheckUpdates);
@@ -66,25 +102,103 @@ export function AboutUpdateTab() {
   const downloadUpdate = useUpdaterStore((s) => s.downloadUpdate);
   const installUpdate = useUpdaterStore((s) => s.installUpdate);
   const openReleasePage = useUpdaterStore((s) => s.openReleasePage);
+  const openDownloadUrl = useUpdaterStore((s) => s.openDownloadUrl);
+
+  const savedChannelMode: UpdateChannelMode =
+    appSettings?.updateChannelMode ?? updateState?.channelMode ?? "auto";
+  const savedOfficialUrl = appSettings?.customUpdateBaseUrl ?? "";
+  const savedMirrorPrefix = appSettings?.customMirrorPrefix ?? "";
+
+  const [customUpdateBaseUrl, setCustomUpdateBaseUrl] = useState(savedOfficialUrl);
+  const [customMirrorPrefix, setCustomMirrorPrefix] = useState(savedMirrorPrefix);
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () =>
+      savedChannelMode === "official-custom" ||
+      Boolean(savedOfficialUrl) ||
+      Boolean(savedMirrorPrefix)
+  );
+  const [savingSource, setSavingSource] = useState(false);
+  const [sourceFeedback, setSourceFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     void refreshState();
   }, [refreshState]);
 
+  useEffect(() => {
+    setCustomUpdateBaseUrl(savedOfficialUrl);
+    setCustomMirrorPrefix(savedMirrorPrefix);
+    if (savedChannelMode === "official-custom" || savedOfficialUrl || savedMirrorPrefix) {
+      setAdvancedOpen(true);
+    }
+  }, [savedChannelMode, savedOfficialUrl, savedMirrorPrefix]);
+
+  const handleChannelModeChange = async (nextValue: string) => {
+    const api = window.novelApi;
+    if (!api) return;
+    const mode = nextValue as UpdateChannelMode;
+    if (mode === "official-custom") {
+      setAdvancedOpen(true);
+    }
+    setSavingSource(true);
+    setSourceFeedback(null);
+    const res = await api.settings.updateApp({ updateChannelMode: mode });
+    setSavingSource(false);
+    if (!res.ok) {
+      setSourceFeedback({ ok: false, text: res.error });
+      return;
+    }
+    useSettingsStore.setState({ appSettings: res.data });
+    useWorkspaceStore.setState({ settings: res.data });
+    await refreshState();
+    setSourceFeedback({
+      ok: true,
+      text: `已切换更新策略：${getChannelModeDisplayName(mode)}`
+    });
+  };
+
+  const handleSaveCustomUrls = async () => {
+    const api = window.novelApi;
+    if (!api) return;
+    setSavingSource(true);
+    setSourceFeedback(null);
+    const res = await api.settings.updateApp({
+      customUpdateBaseUrl: customUpdateBaseUrl.trim(),
+      customMirrorPrefix: customMirrorPrefix.trim()
+    });
+    setSavingSource(false);
+    if (!res.ok) {
+      setSourceFeedback({ ok: false, text: res.error });
+      return;
+    }
+    useSettingsStore.setState({ appSettings: res.data });
+    useWorkspaceStore.setState({ settings: res.data });
+    await refreshState();
+    setSourceFeedback({
+      ok: true,
+      text: "自定义 HTTPS 更新源配置已保存并生效。"
+    });
+  };
+
   const currentVersion = updateState?.currentVersion ?? appInfo?.version ?? APP_VERSION_FALLBACK;
   const status = updateState?.status ?? "idle";
   const supportMode = updateState?.supportMode ?? "dev";
+  const trustLevel = updateState?.trustLevel;
+  const isMirrorUnverified = trustLevel === "mirror-unverified";
   const autoCheckUpdates = appSettings?.autoCheckUpdates !== false;
   const checkedAtLabel = formatDateTime(updateState?.checkedAt);
   const releaseDateLabel = formatDateTime(updateState?.releaseDate);
   const progress = updateState?.downloadProgress;
   const progressPercent = Math.max(0, Math.min(100, progress?.percent ?? 0));
+  const activeSourceLabel =
+    progress?.sourceLabel ??
+    updateState?.activeSourceLabel ??
+    getChannelModeDisplayName(savedChannelMode);
 
   const supportBadgeText =
     supportMode === "native"
       ? "支持应用内一键更新"
       : supportMode === "manual"
-        ? "GitHub Releases 下载更新"
+        ? "下载页手动更新"
         : "开发态运行";
 
   return (
@@ -95,9 +209,7 @@ export function AboutUpdateTab() {
             <h4>
               {APP_NAME} ({APP_EN_NAME}) <span className="ns-badge is-accent">v{currentVersion}</span>
             </h4>
-            <p>
-              面向长篇小说作家的桌面写作工作台 · MIT 开源许可
-            </p>
+            <p>面向长篇小说作家的桌面写作工作台 · MIT 开源许可</p>
           </div>
           <span className={`ns-badge ${supportMode === "native" ? "is-success" : "is-muted"}`}>
             <ShieldCheck size={11} />
@@ -113,14 +225,18 @@ export function AboutUpdateTab() {
             </span>
           </div>
           <div className="ns-updater-meta-item">
-            <span className="ns-updater-meta-label">Electron / Node</span>
-            <span className="ns-updater-meta-value">
-              {appInfo ? `${appInfo.electronVersion} / ${appInfo.nodeVersion}` : "—"}
-            </span>
+            <span className="ns-updater-meta-label">当前生效源</span>
+            <span className="ns-updater-meta-value">{activeSourceLabel}</span>
           </div>
           <div className="ns-updater-meta-item">
-            <span className="ns-updater-meta-label">更新源</span>
-            <span className="ns-updater-meta-value">GitHub Releases（官方仓库）</span>
+            <span className="ns-updater-meta-label">安全校验状态</span>
+            <span className="ns-updater-meta-value">
+              {isMirrorUnverified
+                ? "仅镜像版本提示（未核验）"
+                : trustLevel === "authoritative"
+                  ? "权威 SHA-512 已锚定"
+                  : "强制官方 SHA-512 校验"}
+            </span>
           </div>
         </div>
 
@@ -132,9 +248,102 @@ export function AboutUpdateTab() {
       <div className="ns-settings-form-card">
         <div className="ns-settings-toolbar">
           <div>
+            <h4>更新下载源策略</h4>
+            <p>
+              默认采用「官网主源 → 内置国内加速镜像池 → GitHub 官方源」三级自动回退；所有应用内静默安装均强制锚定权威清单 SHA-512。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact ns-btn-ghost"
+            onClick={() => setAdvancedOpen((prev) => !prev)}
+          >
+            <Globe size={12} />
+            <span>{advancedOpen ? "收起高级源配置" : "高级源配置"}</span>
+            {advancedOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </button>
+        </div>
+
+        <div className="ns-field">
+          <label className="ns-field-label" htmlFor="ns-update-channel-select">
+            下载通道模式
+          </label>
+          <FlatSelect
+            id="ns-update-channel-select"
+            ariaLabel="更新下载通道模式"
+            value={savedChannelMode}
+            options={CHANNEL_MODE_OPTIONS}
+            disabled={savingSource}
+            onChange={(val) => void handleChannelModeChange(val)}
+          />
+        </div>
+
+        {advancedOpen && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="ns-field">
+              <label className="ns-field-label" htmlFor="ns-custom-update-base-url">
+                自有官网更新源（HTTPS，预留）
+              </label>
+              <input
+                id="ns-custom-update-base-url"
+                type="url"
+                className="ns-input"
+                value={customUpdateBaseUrl}
+                onChange={(e) => setCustomUpdateBaseUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleSaveCustomUrls();
+                }}
+                placeholder="https://dl.example.com/releases（需托管 release-meta.json 与安装包）"
+              />
+            </div>
+
+            <div className="ns-field">
+              <label className="ns-field-label" htmlFor="ns-custom-mirror-prefix">
+                自定义镜像前缀（HTTPS，可选）
+              </label>
+              <div className="ns-field-input-row">
+                <input
+                  id="ns-custom-mirror-prefix"
+                  type="url"
+                  className="ns-input"
+                  value={customMirrorPrefix}
+                  onChange={(e) => setCustomMirrorPrefix(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleSaveCustomUrls();
+                  }}
+                  placeholder="https://ghfast.top/（仅在智能加速模式下作为优先镜像）"
+                />
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-primary ns-btn-compact"
+                  disabled={savingSource}
+                  onClick={() => void handleSaveCustomUrls()}
+                >
+                  {savingSource ? <Loader2 size={12} className="ns-spin" /> : null}
+                  <span>保存源配置</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {sourceFeedback && (
+          <div
+            className={`ns-test-feedback ${sourceFeedback.ok ? "is-ok" : "is-error"}`}
+            role={sourceFeedback.ok ? "status" : "alert"}
+          >
+            {sourceFeedback.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+            <span>{sourceFeedback.text}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="ns-settings-form-card">
+        <div className="ns-settings-toolbar">
+          <div>
             <h4>软件版本与自动更新</h4>
             <p>
-              每次向 GitHub 仓库发布新版本标签后，点击检查更新即可获取最新安装包并在软件内完成升级。
+              每次发布新版本后，点击检查更新即可按所选加速策略拉取清单并在校验通过后完成升级。
               {checkedAtLabel ? `（上次检查：${checkedAtLabel}）` : ""}
             </p>
           </div>
@@ -166,7 +375,10 @@ export function AboutUpdateTab() {
         {status === "not-available" && (
           <div className="ns-test-feedback is-ok" role="status">
             <CheckCircle2 size={14} />
-            <span>当前已是最新版本（v{currentVersion}）。</span>
+            <span>
+              当前已是最新版本（v{currentVersion}）
+              {updateState?.activeSourceLabel ? ` · 来源：${updateState.activeSourceLabel}` : ""}。
+            </span>
           </div>
         )}
 
@@ -181,13 +393,28 @@ export function AboutUpdateTab() {
           <div className="ns-updater-status-box is-available">
             <div className="ns-updater-status-head">
               <div className="ns-updater-status-title">
-                <Sparkles size={14} />
+                {isMirrorUnverified ? <ShieldAlert size={14} /> : <Sparkles size={14} />}
                 <span>
                   发现新版本 <strong>v{updateState.availableVersion}</strong>
                 </span>
+                {updateState.activeSourceLabel && (
+                  <span className={`ns-badge ${isMirrorUnverified ? "is-warning" : "is-accent"}`}>
+                    {updateState.activeSourceLabel}
+                  </span>
+                )}
                 {releaseDateLabel && <span className="ns-updater-date">{releaseDateLabel}</span>}
               </div>
-              {supportMode === "native" ? (
+
+              {isMirrorUnverified ? (
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-primary ns-btn-compact"
+                  onClick={() => void openDownloadUrl()}
+                >
+                  <ExternalLink size={12} />
+                  <span>前往下载页手动更新</span>
+                </button>
+              ) : supportMode === "native" ? (
                 <button
                   type="button"
                   className="ns-btn ns-btn-primary ns-btn-compact"
@@ -200,17 +427,19 @@ export function AboutUpdateTab() {
                 <button
                   type="button"
                   className="ns-btn ns-btn-primary ns-btn-compact"
-                  onClick={() => void openReleasePage()}
+                  onClick={() => void openDownloadUrl()}
                 >
                   <ExternalLink size={12} />
-                  <span>前往 GitHub 下载新版</span>
+                  <span>高速下载新版</span>
                 </button>
               )}
             </div>
             <p className="ns-updater-status-desc">
-              {supportMode === "native"
-                ? "更新包将从 GitHub Releases 后台下载并进行 SHA-512 完整性校验，下载期间你可以继续写作，不会强制重启。"
-                : "点击按钮打开对应版本的 GitHub Release 页面下载安装包覆盖安装即可（所有本地书库与配置会自动保留）。"}
+              {isMirrorUnverified
+                ? "已通过加速节点发现新版，当前网络未完成官方哈希直连核验，出于安全考虑已禁用应用内静默安装，请点击前往下载页手动更新。"
+                : supportMode === "native"
+                  ? "更新包将按已选通道后台下载并与权威清单 SHA-512 严格比对，下载期间你可以继续写作，不会强制重启。"
+                  : "点击按钮打开对应高速下载通道或发布页面下载安装包覆盖安装即可（所有本地书库与配置会自动保留）。"}
             </p>
           </div>
         )}
@@ -224,6 +453,7 @@ export function AboutUpdateTab() {
                   正在下载更新包
                   {updateState?.availableVersion ? ` v${updateState.availableVersion}` : ""}…
                 </span>
+                {activeSourceLabel && <span className="ns-badge is-accent">{activeSourceLabel}</span>}
               </div>
               <span className="ns-updater-progress-num">{progressPercent.toFixed(1)}%</span>
             </div>
@@ -263,23 +493,37 @@ export function AboutUpdateTab() {
                   新版本{" "}
                   <strong>v{updateState?.availableVersion ?? ""}</strong> 已下载并通过校验
                 </span>
-              </div>
-              <button
-                type="button"
-                className="ns-btn ns-btn-primary ns-btn-compact"
-                disabled={savingBeforeInstall}
-                onClick={() => void installUpdate()}
-              >
-                {savingBeforeInstall ? (
-                  <Loader2 size={12} className="ns-spin" />
-                ) : (
-                  <RotateCw size={12} />
+                {updateState?.activeSourceLabel && (
+                  <span className="ns-badge is-success">{updateState.activeSourceLabel}</span>
                 )}
-                <span>{savingBeforeInstall ? "正在保存草稿…" : "保存并重启安装"}</span>
-              </button>
+              </div>
+              {isMirrorUnverified ? (
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-primary ns-btn-compact"
+                  onClick={() => void openDownloadUrl()}
+                >
+                  <ExternalLink size={12} />
+                  <span>前往下载页手动更新</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-primary ns-btn-compact"
+                  disabled={savingBeforeInstall}
+                  onClick={() => void installUpdate()}
+                >
+                  {savingBeforeInstall ? (
+                    <Loader2 size={12} className="ns-spin" />
+                  ) : (
+                    <RotateCw size={12} />
+                  )}
+                  <span>{savingBeforeInstall ? "正在保存草稿…" : "保存并重启安装"}</span>
+                </button>
+              )}
             </div>
             <p className="ns-updater-status-desc">
-              点击重启前会自动保存当前所有未保存草稿并安全关闭本地数据库，随后静默覆盖安装并自动重启（无需再走安装向导）；如果暂时不想重启，下次退出软件时也会自动完成安装。
+              点击重启前会自动保存当前所有未保存草稿并安全关闭本地数据库，随后静默覆盖安装并自动重启（无需再走安装向导）。
             </p>
           </div>
         )}
@@ -301,7 +545,7 @@ export function AboutUpdateTab() {
             checked={autoCheckUpdates}
             onChange={(checked) => void setAutoCheckUpdates(checked)}
             label="启动时自动检查新版本"
-            description="打开应用几秒后静默检查 GitHub Releases，有新版本时仅在顶栏温和提示，绝不打断写作或自动重启。"
+            description="打开应用 2.5 秒后静默检查更新，有新版本时在书架主页与顶栏温和提示，绝不打断写作或自动重启。"
           />
         </div>
       </div>

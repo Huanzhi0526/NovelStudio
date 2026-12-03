@@ -18,6 +18,11 @@ import {
   type WorkspaceMode
 } from "../../shared/types";
 import {
+  assertValidHttpsUpdateUrl,
+  normalizeUpdateChannelMode,
+  sanitizeCustomUpdateUrl
+} from "../updater/update-source-resolver";
+import {
   deriveLegacyChannelTarget,
   isValidProviderId,
   normalizeHarnessId,
@@ -60,6 +65,7 @@ function createDefaultSettings(): AppSettings {
     customClis: [],
     webSearchEnabled: true,
     autoCheckUpdates: true,
+    updateChannelMode: "auto",
     autoSaveEnabled: true,
     exportTitleMode: "smart_dedupe",
     kbPriorityEnabled: true
@@ -139,6 +145,13 @@ export class AppSettingsStore {
     const customClis = sanitizeCustomClis(raw.customClis);
     const expansionPrefs = sanitizeExpansionPrefs(raw.expansionPrefs);
     const standaloneBookPaths = sanitizeStandaloneBookPaths(raw.standaloneBookPaths);
+    const updateChannelMode = normalizeUpdateChannelMode(raw.updateChannelMode);
+    const customUpdateBaseUrl = sanitizeCustomUpdateUrl(raw.customUpdateBaseUrl, {
+      trailingSlash: false
+    });
+    const customMirrorPrefix = sanitizeCustomUpdateUrl(raw.customMirrorPrefix, {
+      trailingSlash: true
+    });
 
     const rawSchemaVersion =
       typeof raw.settingsSchemaVersion === "number" && Number.isFinite(raw.settingsSchemaVersion)
@@ -179,6 +192,9 @@ export class AppSettingsStore {
       customClis,
       webSearchEnabled: typeof raw.webSearchEnabled === "boolean" ? raw.webSearchEnabled : true,
       autoCheckUpdates: typeof raw.autoCheckUpdates === "boolean" ? raw.autoCheckUpdates : true,
+      updateChannelMode,
+      ...(customUpdateBaseUrl ? { customUpdateBaseUrl } : {}),
+      ...(customMirrorPrefix ? { customMirrorPrefix } : {}),
       autoSaveEnabled,
       exportTitleMode: isValidExportTitleMode(raw.exportTitleMode)
         ? raw.exportTitleMode
@@ -244,9 +260,27 @@ export class AppSettingsStore {
 
   update(patch: Partial<AppSettings>): AppSettings {
     const current = this.load();
+    const nextPatch: Partial<AppSettings> = { ...patch };
+    if (typeof patch.customUpdateBaseUrl === "string") {
+      nextPatch.customUpdateBaseUrl = assertValidHttpsUpdateUrl(
+        patch.customUpdateBaseUrl,
+        "自有官网更新源",
+        false
+      );
+    }
+    if (typeof patch.customMirrorPrefix === "string") {
+      nextPatch.customMirrorPrefix = assertValidHttpsUpdateUrl(
+        patch.customMirrorPrefix,
+        "自定义镜像前缀",
+        true
+      );
+    }
+    if (patch.updateChannelMode !== undefined) {
+      nextPatch.updateChannelMode = normalizeUpdateChannelMode(patch.updateChannelMode);
+    }
     return this.save({
       ...current,
-      ...patch,
+      ...nextPatch,
       providerConfigs: patch.providerConfigs
         ? { ...current.providerConfigs, ...patch.providerConfigs }
         : current.providerConfigs,

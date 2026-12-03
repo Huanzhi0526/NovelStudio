@@ -27,6 +27,7 @@ import type { HarnessRegistry } from "../agent/harness-registry";
 import type { SkillsManager } from "../agent/skills-manager";
 import type { ApiConnectionManager } from "../llm/api-connection-manager";
 import type { ProviderManager } from "../llm/provider-presets";
+import { assertValidHttpsUpdateUrl } from "../updater/update-source-resolver";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
@@ -40,6 +41,7 @@ export interface SettingsIpcDeps {
   getMainWindow: () => BrowserWindow | null;
   onConfigChanged?: () => Promise<void> | void;
   onThemeChanged?: (theme: ThemeMode) => void;
+  onUpdaterConfigChanged?: (settings: AppSettings) => void;
 }
 
 function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
@@ -83,6 +85,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const safePatch: Partial<AppSettings> = {};
+        let updaterConfigTouched = false;
         if (patch && typeof patch === "object") {
           if (patch.theme !== undefined) safePatch.theme = patch.theme;
           if (patch.activeProviderId !== undefined) safePatch.activeProviderId = patch.activeProviderId;
@@ -91,6 +94,39 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
           if (patch.webSearchEnabled !== undefined) safePatch.webSearchEnabled = patch.webSearchEnabled;
           if (typeof patch.autoCheckUpdates === "boolean") {
             safePatch.autoCheckUpdates = patch.autoCheckUpdates;
+          }
+          if (patch.updateChannelMode !== undefined) {
+            if (
+              patch.updateChannelMode !== "auto" &&
+              patch.updateChannelMode !== "official-custom" &&
+              patch.updateChannelMode !== "github-direct"
+            ) {
+              throw new Error("无效的更新下载源模式");
+            }
+            safePatch.updateChannelMode = patch.updateChannelMode;
+            updaterConfigTouched = true;
+          }
+          if (patch.customUpdateBaseUrl !== undefined) {
+            if (typeof patch.customUpdateBaseUrl !== "string") {
+              throw new Error("自有官网更新源必须为字符串");
+            }
+            safePatch.customUpdateBaseUrl = assertValidHttpsUpdateUrl(
+              patch.customUpdateBaseUrl,
+              "自有官网更新源",
+              false
+            );
+            updaterConfigTouched = true;
+          }
+          if (patch.customMirrorPrefix !== undefined) {
+            if (typeof patch.customMirrorPrefix !== "string") {
+              throw new Error("自定义镜像前缀必须为字符串");
+            }
+            safePatch.customMirrorPrefix = assertValidHttpsUpdateUrl(
+              patch.customMirrorPrefix,
+              "自定义镜像前缀",
+              true
+            );
+            updaterConfigTouched = true;
           }
           if (typeof patch.autoSaveEnabled === "boolean") {
             safePatch.autoSaveEnabled = patch.autoSaveEnabled;
@@ -110,6 +146,9 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
         const updated = deps.settingsStore.update(safePatch);
         if (safePatch.theme !== undefined) {
           deps.onThemeChanged?.(updated.theme);
+        }
+        if (updaterConfigTouched) {
+          deps.onUpdaterConfigChanged?.(updated);
         }
         return updated;
       })

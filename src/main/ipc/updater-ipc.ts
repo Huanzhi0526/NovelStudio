@@ -53,4 +53,11 @@ export function registerUpdaterIpcHandlers(updaterService: AppUpdaterService): v
       return updaterService.openReleasePage();
     })
   );
+
+  ipcMain.handle("updater:openDownloadUrl", (event): Promise<IpcResult<{ url: string }>> =>
+    wrapIpc(() => {
+      assertTrustedIpcSender(event);
+      return updaterService.openDownloadUrl();
+    })
+  );
 }

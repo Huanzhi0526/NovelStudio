@@ -1,0 +1,202 @@
+/* HomeUpdateBanner — Bookshelf Home Update Notification & Progress Strip
+ * Strictly uses CSS custom properties from tokens.css (zero hardcoded colors).
+ */
+
+.ns-home-update-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-primary);
+  background: linear-gradient(135deg, var(--accent-soft), var(--bg-surface) 62%);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+}
+
+.ns-home-update-banner.is-downloaded {
+  border-color: var(--color-success);
+  background: linear-gradient(135deg, var(--color-success-soft), var(--bg-surface) 62%);
+}
+
+.ns-home-update-banner.is-unverified {
+  border-color: var(--color-warning);
+  background: linear-gradient(135deg, var(--color-warning-soft), var(--bg-surface) 62%);
+}
+
+.ns-home-update-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ns-home-update-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.ns-home-update-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.ns-home-update-banner.is-downloaded .ns-home-update-icon {
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ns-home-update-banner.is-unverified .ns-home-update-icon {
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.ns-home-update-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ns-home-update-headline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-home-update-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+}
+
+.ns-home-update-banner.is-downloaded .ns-home-update-version {
+  background-color: var(--color-success);
+}
+
+.ns-home-update-banner.is-unverified .ns-home-update-version {
+  background-color: var(--color-warning);
+}
+
+.ns-home-update-source-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+}
+
+.ns-home-update-summary {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-home-update-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.ns-home-update-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-home-update-dismiss:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ns-home-update-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ns-home-update-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--border-subtle);
+  overflow: hidden;
+}
+
+.ns-home-update-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-primary);
+  transition: width 140ms ease;
+}
+
+.ns-home-update-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--fs-2xs);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.ns-home-update-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--fs-xs);
+}
+
+.ns-home-update-error-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}

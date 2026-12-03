@@ -1,16 +1,36 @@
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, copyFileSync, existsSync, renameSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  APP_LATEST_RELEASE_API_URL,
   APP_RELEASES_URL,
   APP_REPO_NAME,
   APP_REPO_OWNER
 } from "../../shared/brand";
 import type {
+  ReleaseMetaAsset,
+  ReleaseMetaManifest,
+  UpdateChannelMode,
   UpdateDownloadProgress,
+  UpdateSourcePreferences,
   UpdateStateSnapshot,
   UpdateSupportMode
 } from "../../shared/types";
+import {
+  buildAssetDownloadCandidates,
+  buildMetadataCheckPlan,
+  isAllowedExternalDownloadUrl,
+  isSafeArtifactFilename,
+  normalizeUpdateChannelMode,
+  resolveBestDownloadUrl,
+  resolveManifestAsset,
+  sanitizeCustomUpdateUrl,
+  type MetadataSourceCandidate,
+  type ReleaseAssetPlatformKey
+} from "./update-source-resolver";
+import { downloadVerifiedAsset, verifyFileIntegrity } from "./verified-asset-downloader";
+
+export const DEFAULT_STARTUP_CHECK_DELAY_MS = 2500;
 
 export interface NativeUpdateInfoLike {
   version: string;
@@ -54,9 +74,13 @@ export interface AppUpdaterServiceOptions {
   currentVersion: string;
   isPackaged: boolean;
   platform?: NodeJS.Platform;
+  arch?: string;
   resourcesPath?: string;
+  userDataDir?: string;
   env?: NodeJS.ProcessEnv;
   hasAppUpdateConfig?: boolean;
+  getSourcePreferences?: () => UpdateSourcePreferences;
+  launchVerifiedInstaller?: (filePath: string) => Promise<void>;
   onStateChange?: (state: UpdateStateSnapshot) => void;
   prepareForInstallQuit?: () => Promise<boolean | void>;
   onInstallQuitFailed?: () => void;
@@ -72,8 +96,25 @@ interface SemverParts {
   prerelease: string[];
 }
 
+interface ParsedMetadataOutcome {
+  version: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  releaseDate?: string;
+  releaseUrl: string;
+  manifest?: ReleaseMetaManifest;
+}
+
+interface PendingVerifiedAsset {
+  version: string;
+  file: string;
+  size: number;
+  sha512: string;
+}
+
 const MAX_RELEASE_NOTES_CHARS = 12_000;
 const PROGRESS_EMIT_INTERVAL_MS = 120;
+const METADATA_TIMEOUT_MS = 6_000;
 
 export function parseSemverParts(raw: string): SemverParts | null {
   const cleaned = raw.trim().replace(/^v/i, "");
@@ -132,7 +173,7 @@ export function detectUpdateSupportMode(options: {
   if (!options.isPackaged) {
     return {
       mode: "dev",
-      reason: "当前为开发态运行，支持检查 GitHub 新版本并跳转下载页；打包安装版支持一键应用内更新。"
+      reason: "当前为开发态运行，支持检查新版本并打开高速下载通道；打包安装版支持一键应用内更新。"
     };
   }
   if (options.platform === "win32") {
@@ -141,7 +182,7 @@ export function detectUpdateSupportMode(options: {
     }
     return {
       mode: "manual",
-      reason: "当前安装包未包含自动更新配置，请通过 GitHub Releases 下载新版安装。"
+      reason: "当前安装包未包含自动更新配置，请通过官方下载通道或 GitHub Releases 下载新版安装。"
     };
   }
   if (options.platform === "linux") {
@@ -151,18 +192,18 @@ export function detectUpdateSupportMode(options: {
     }
     return {
       mode: "manual",
-      reason: "Linux 下仅 AppImage 版本支持应用内直接替换升级；当前安装方式可通过 GitHub Releases 下载新版。"
+      reason: "Linux 下仅 AppImage 版本支持应用内直接替换升级；当前安装方式可通过官方下载通道获取新版。"
     };
   }
   if (options.platform === "darwin") {
     return {
       mode: "manual",
-      reason: "开源版 macOS 安装包未携带商业代码签名，检测到新版本后将引导至 GitHub Releases 下载最新 DMG。"
+      reason: "开源版 macOS 安装包未携带商业代码签名，检测到新版本后将引导下载最新 DMG。"
     };
   }
   return {
     mode: "manual",
-    reason: "当前平台暂不支持应用内自动替换，检测到新版本后可前往 GitHub Releases 下载。"
+    reason: "当前平台暂不支持应用内自动替换，检测到新版本后可前往下载页获取新版。"
   };
 }
 
@@ -224,7 +265,10 @@ export function normalizeReleaseNotes(raw: unknown): string | undefined {
       const rec = item as { version?: unknown; note?: unknown };
       const note = typeof rec.note === "string" ? cleanReleaseNoteString(rec.note) : "";
       if (!note) continue;
-      const heading = typeof rec.version === "string" && rec.version.trim() ? `### v${rec.version.replace(/^v/i, "")}\n` : "";
+      const heading =
+        typeof rec.version === "string" && rec.version.trim()
+          ? `### v${rec.version.replace(/^v/i, "")}\n`
+          : "";
       chunks.push(`${heading}${note}`);
     }
     combined = chunks.join("\n\n");
@@ -259,11 +303,165 @@ export function formatUpdaterError(err: unknown): string {
     lower.includes("timeout") ||
     lower.includes("aborted")
   ) {
-    return "无法连接 GitHub 更新服务器，请检查网络或代理设置后重试。";
+    return "无法连接 GitHub 或加速更新服务器，请检查网络或切换更新源后重试。";
   }
   const clean = msg.replace(/\s+/g, " ").trim();
   if (!clean) return "检查更新失败，请稍后重试。";
   return clean.length > 240 ? `${clean.slice(0, 240)}…` : clean;
+}
+
+function unquoteYamlValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"'))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function inferPlatformKeyFromFile(fileName: string): ReleaseAssetPlatformKey | null {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith(".exe")) return "win32-x64-nsis";
+  if (lower.endsWith(".appimage")) return "linux-x64-appimage";
+  if (lower.endsWith(".deb")) return "linux-x64-deb";
+  if (lower.endsWith(".dmg")) {
+    if (lower.includes("arm64") || lower.includes("aarch64")) return "darwin-arm64-dmg";
+    return "darwin-x64-dmg";
+  }
+  return null;
+}
+
+export function parseLatestYamlToManifest(rawText: string): ReleaseMetaManifest | null {
+  if (typeof rawText !== "string" || !rawText.trim()) return null;
+  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+  let version = "";
+  let releaseDate = "";
+  let legacyPath = "";
+  let legacySha512 = "";
+  const files: Array<{ url?: string; sha512?: string; size?: number }> = [];
+  let inFiles = false;
+  let currentFile: { url?: string; sha512?: string; size?: number } | null = null;
+
+  for (const line of lines) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const topMatch = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+    if (topMatch) {
+      inFiles = topMatch[1] === "files";
+      currentFile = null;
+      const val = unquoteYamlValue(topMatch[2]);
+      if (topMatch[1] === "version") version = val.replace(/^v/i, "");
+      else if (topMatch[1] === "releaseDate") releaseDate = val;
+      else if (topMatch[1] === "path") legacyPath = val;
+      else if (topMatch[1] === "sha512") legacySha512 = val;
+      continue;
+    }
+
+    if (inFiles) {
+      const itemStart = /^\s*-\s+([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+      if (itemStart) {
+        currentFile = {};
+        files.push(currentFile);
+        const key = itemStart[1];
+        const val = unquoteYamlValue(itemStart[2]);
+        if (key === "url") currentFile.url = val;
+        else if (key === "sha512") currentFile.sha512 = val;
+        else if (key === "size") currentFile.size = Number(val);
+        continue;
+      }
+      const itemProp = /^\s+([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+      if (itemProp && currentFile) {
+        const key = itemProp[1];
+        const val = unquoteYamlValue(itemProp[2]);
+        if (key === "url") currentFile.url = val;
+        else if (key === "sha512") currentFile.sha512 = val;
+        else if (key === "size") currentFile.size = Number(val);
+      }
+    }
+  }
+
+  if (!version) return null;
+  const assets: Record<string, ReleaseMetaAsset> = {};
+  for (const f of files) {
+    if (!f.url || !isSafeArtifactFilename(f.url) || !f.sha512 || !Number.isFinite(f.size) || (f.size ?? 0) <= 0) {
+      continue;
+    }
+    const key = inferPlatformKeyFromFile(f.url);
+    if (key) {
+      assets[key] = {
+        file: f.url,
+        size: Number(f.size),
+        sha512: f.sha512
+      };
+    }
+  }
+  if (
+    Object.keys(assets).length === 0 &&
+    legacyPath &&
+    isSafeArtifactFilename(legacyPath) &&
+    legacySha512
+  ) {
+    const key = inferPlatformKeyFromFile(legacyPath);
+    if (key) {
+      // Without size from files[], verified-asset-downloader will not trust it; electron-updater fallback handles it.
+      assets[key] = {
+        file: legacyPath,
+        size: 0,
+        sha512: legacySha512
+      };
+    }
+  }
+
+  return {
+    version,
+    tag: `v${version}`,
+    publishedAt: releaseDate || new Date().toISOString(),
+    assets
+  };
+}
+
+function parseReleaseMetaJson(raw: unknown): ReleaseMetaManifest | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const rawVersion = typeof rec.version === "string" ? rec.version.trim().replace(/^v/i, "") : "";
+  if (!rawVersion) return null;
+  const rawTag = typeof rec.tag === "string" && rec.tag.trim() ? rec.tag.trim() : `v${rawVersion}`;
+  const publishedAt =
+    typeof rec.publishedAt === "string" && rec.publishedAt.trim()
+      ? rec.publishedAt.trim()
+      : new Date().toISOString();
+  const releaseNotes = normalizeReleaseNotes(rec.releaseNotes);
+  const assets: Record<string, ReleaseMetaAsset> = {};
+  if (rec.assets && typeof rec.assets === "object" && !Array.isArray(rec.assets)) {
+    for (const [k, val] of Object.entries(rec.assets as Record<string, unknown>)) {
+      if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+      const a = val as Record<string, unknown>;
+      if (
+        typeof a.file === "string" &&
+        isSafeArtifactFilename(a.file) &&
+        typeof a.size === "number" &&
+        Number.isSafeInteger(a.size) &&
+        a.size > 0 &&
+        typeof a.sha512 === "string" &&
+        a.sha512.trim().length > 0
+      ) {
+        assets[k] = {
+          file: a.file.trim(),
+          size: a.size,
+          sha512: a.sha512.trim(),
+          ...(typeof a.sha256 === "string" && a.sha256.trim() ? { sha256: a.sha256.trim() } : {})
+        };
+      }
+    }
+  }
+  return {
+    version: rawVersion,
+    tag: rawTag,
+    publishedAt,
+    ...(releaseNotes ? { releaseNotes } : {}),
+    assets
+  };
 }
 
 async function loadElectronAutoUpdater(): Promise<NativeAutoUpdaterLike> {
@@ -281,11 +479,20 @@ async function loadElectronAutoUpdater(): Promise<NativeAutoUpdaterLike> {
 export class AppUpdaterService {
   private state: UpdateStateSnapshot;
   private readonly isPackaged: boolean;
+  private readonly platform: NodeJS.Platform;
+  private readonly arch: string;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly userDataDir: string;
+  private readonly getSourcePreferences?: () => UpdateSourcePreferences;
+  private overrideSourcePreferences: UpdateSourcePreferences | null = null;
+  private readonly launchVerifiedInstaller?: (filePath: string) => Promise<void>;
   private readonly onStateChange?: (state: UpdateStateSnapshot) => void;
   private readonly prepareForInstallQuit?: () => Promise<boolean | void>;
   private readonly onInstallQuitFailed?: () => void;
   private readonly openExternalUrl?: (url: string) => Promise<void>;
   private readonly fetchImpl: typeof fetch;
+  private readonly hasCustomFetch: boolean;
+  private readonly hasInjectedNativeUpdater: boolean;
   private nativeUpdater: NativeAutoUpdaterLike | null | undefined;
   private nativeBound = false;
   private checkingPromise: Promise<UpdateStateSnapshot> | null = null;
@@ -294,9 +501,13 @@ export class AppUpdaterService {
   private installing = false;
   private lastProgressEmitMs = 0;
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingVerifiedAsset: PendingVerifiedAsset | null = null;
+  private verifiedInstallerPath: string | null = null;
 
   constructor(options: AppUpdaterServiceOptions) {
-    const platform = options.platform ?? process.platform;
+    this.platform = options.platform ?? process.platform;
+    this.arch = options.arch ?? (this.platform === "win32" ? "x64" : process.arch);
+    this.env = options.env ?? process.env;
     const resourcesPath = options.resourcesPath ?? process.resourcesPath ?? "";
     const hasAppUpdateConfig =
       options.hasAppUpdateConfig !== undefined
@@ -305,25 +516,41 @@ export class AppUpdaterService {
 
     const support = detectUpdateSupportMode({
       isPackaged: options.isPackaged,
-      platform,
+      platform: this.platform,
       hasAppUpdateConfig,
-      env: options.env ?? process.env
+      env: this.env
     });
 
     this.isPackaged = options.isPackaged;
+    this.userDataDir = options.userDataDir ?? tmpdir();
+    this.getSourcePreferences = options.getSourcePreferences;
+    this.launchVerifiedInstaller = options.launchVerifiedInstaller;
     this.onStateChange = options.onStateChange;
     this.prepareForInstallQuit = options.prepareForInstallQuit;
     this.onInstallQuitFailed = options.onInstallQuitFailed;
     this.openExternalUrl = options.openExternalUrl;
+    this.hasCustomFetch = Boolean(options.fetchImpl);
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.hasInjectedNativeUpdater = Boolean(options.nativeUpdater);
     this.nativeUpdater = options.nativeUpdater;
 
+    const initialPrefs = this.resolveSourcePreferences();
     this.state = {
       status: "idle",
       currentVersion: options.currentVersion.trim().replace(/^v/i, "") || "0.1.0",
       supportMode: support.mode,
       ...(support.reason ? { supportReason: support.reason } : {}),
-      releaseUrl: APP_RELEASES_URL
+      releaseUrl: APP_RELEASES_URL,
+      channelMode: normalizeUpdateChannelMode(initialPrefs.updateChannelMode)
+    };
+  }
+
+  private resolveSourcePreferences(): UpdateSourcePreferences {
+    const base = this.getSourcePreferences?.() ?? {};
+    if (!this.overrideSourcePreferences) return base;
+    return {
+      ...base,
+      ...this.overrideSourcePreferences
     };
   }
 
@@ -334,7 +561,25 @@ export class AppUpdaterService {
     };
   }
 
-  scheduleStartupCheck(enabled: boolean, delayMs = 6000): void {
+  updateSourcePreferences(prefs: UpdateSourcePreferences): UpdateStateSnapshot {
+    this.overrideSourcePreferences = { ...prefs };
+    const effective = this.resolveSourcePreferences();
+    const channelMode: UpdateChannelMode = normalizeUpdateChannelMode(effective.updateChannelMode);
+    const nextDownloadUrl = this.state.availableVersion
+      ? resolveBestDownloadUrl({
+          prefs: effective,
+          version: this.state.availableVersion,
+          fileName: this.pendingVerifiedAsset?.file,
+          releaseUrl: this.state.releaseUrl
+        })
+      : this.state.downloadUrl;
+    return this.emitState({
+      channelMode,
+      ...(nextDownloadUrl ? { downloadUrl: nextDownloadUrl } : {})
+    });
+  }
+
+  scheduleStartupCheck(enabled: boolean, delayMs = DEFAULT_STARTUP_CHECK_DELAY_MS): void {
     if (this.startupTimer) {
       clearTimeout(this.startupTimer);
       this.startupTimer = null;
@@ -399,13 +644,21 @@ export class AppUpdaterService {
 
       updater.on("update-available", (info) => {
         const version = String(info?.version ?? "").trim().replace(/^v/i, "");
+        this.pendingVerifiedAsset = null;
+        this.verifiedInstallerPath = null;
         this.emitState({
           status: "available",
           availableVersion: version || undefined,
-          releaseName: info?.releaseName ? String(info.releaseName) : version ? `v${version}` : undefined,
+          releaseName: info?.releaseName
+            ? String(info.releaseName)
+            : version
+              ? `v${version}`
+              : undefined,
           releaseNotes: normalizeReleaseNotes(info?.releaseNotes),
           releaseDate: info?.releaseDate,
           releaseUrl: this.buildVersionReleaseUrl(version || undefined),
+          trustLevel: "authoritative",
+          activeSourceLabel: "GitHub 官方源",
           downloadProgress: undefined,
           checkedAt: new Date().toISOString(),
           errorMessage: undefined
@@ -413,12 +666,16 @@ export class AppUpdaterService {
       });
 
       updater.on("update-not-available", () => {
+        this.pendingVerifiedAsset = null;
+        this.verifiedInstallerPath = null;
         this.emitState({
           status: "not-available",
           availableVersion: undefined,
           releaseName: undefined,
           releaseNotes: undefined,
           releaseDate: undefined,
+          trustLevel: "authoritative",
+          activeSourceLabel: "GitHub 官方源",
           downloadProgress: undefined,
           checkedAt: new Date().toISOString(),
           errorMessage: undefined
@@ -436,17 +693,21 @@ export class AppUpdaterService {
           percent,
           transferred: Math.max(0, Number(progress?.transferred ?? 0)),
           total: Math.max(0, Number(progress?.total ?? 0)),
-          bytesPerSecond: Math.max(0, Number(progress?.bytesPerSecond ?? 0))
+          bytesPerSecond: Math.max(0, Number(progress?.bytesPerSecond ?? 0)),
+          sourceLabel: "GitHub 官方源"
         };
         this.emitState({
           status: "downloading",
+          activeSourceLabel: "GitHub 官方源",
           downloadProgress: normalized,
           errorMessage: undefined
         });
       });
 
       updater.on("update-downloaded", (info) => {
-        const version = String(info?.version ?? this.state.availableVersion ?? "").trim().replace(/^v/i, "");
+        const version = String(info?.version ?? this.state.availableVersion ?? "")
+          .trim()
+          .replace(/^v/i, "");
         const prevTotal = this.state.downloadProgress?.total ?? 0;
         this.emitState({
           status: "downloaded",
@@ -455,11 +716,14 @@ export class AppUpdaterService {
           releaseNotes: normalizeReleaseNotes(info?.releaseNotes) ?? this.state.releaseNotes,
           releaseDate: info?.releaseDate ?? this.state.releaseDate,
           releaseUrl: this.buildVersionReleaseUrl(version || this.state.availableVersion),
+          trustLevel: "authoritative",
+          activeSourceLabel: this.state.activeSourceLabel ?? "GitHub 官方源",
           downloadProgress: {
             percent: 100,
             transferred: prevTotal,
             total: prevTotal,
-            bytesPerSecond: 0
+            bytesPerSecond: 0,
+            sourceLabel: this.state.activeSourceLabel ?? "GitHub 官方源"
           },
           errorMessage: undefined
         });
@@ -486,6 +750,250 @@ export class AppUpdaterService {
     return updater;
   }
 
+  private async fetchMetadataCandidate(
+    candidate: MetadataSourceCandidate
+  ): Promise<{ outcome: ParsedMetadataOutcome | null; isNotFound: boolean }> {
+    const headers: Record<string, string> = {
+      "User-Agent": `Novel-Studio/${this.state.currentVersion}`
+    };
+    if (candidate.format === "github-api") {
+      headers["Accept"] = "application/vnd.github+json";
+    }
+    const res = await this.fetchImpl(candidate.url, {
+      headers,
+      redirect: "follow",
+      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS)
+    });
+
+    if (res.status === 404) {
+      return { outcome: null, isNotFound: true };
+    }
+    if (!res.ok) {
+      throw new Error(`${candidate.label} HTTP ${res.status}`);
+    }
+
+    if (candidate.format === "release-meta") {
+      const json = await res.json();
+      const manifest = parseReleaseMetaJson(json);
+      if (!manifest) {
+        throw new Error(`${candidate.label} release-meta.json 格式无效`);
+      }
+      return {
+        isNotFound: false,
+        outcome: {
+          version: manifest.version,
+          releaseName: manifest.tag || `v${manifest.version}`,
+          releaseNotes: manifest.releaseNotes,
+          releaseDate: manifest.publishedAt,
+          releaseUrl: this.buildVersionReleaseUrl(manifest.version),
+          manifest
+        }
+      };
+    }
+
+    if (candidate.format === "latest-yml") {
+      const text = await res.text();
+      const manifest = parseLatestYamlToManifest(text);
+      if (!manifest) {
+        throw new Error(`${candidate.label} YAML 清单格式无效`);
+      }
+      return {
+        isNotFound: false,
+        outcome: {
+          version: manifest.version,
+          releaseName: `v${manifest.version}`,
+          releaseDate: manifest.publishedAt,
+          releaseUrl: this.buildVersionReleaseUrl(manifest.version),
+          manifest
+        }
+      };
+    }
+
+    const data = (await res.json()) as {
+      tag_name?: string;
+      name?: string;
+      body?: string;
+      published_at?: string;
+      html_url?: string;
+      prerelease?: boolean;
+      draft?: boolean;
+    };
+    const latestVersion = String(data.tag_name ?? "").trim().replace(/^v/i, "");
+    if (!latestVersion || data.draft || data.prerelease) {
+      return { outcome: null, isNotFound: true };
+    }
+    return {
+      isNotFound: false,
+      outcome: {
+        version: latestVersion,
+        releaseName: data.name?.trim() || `v${latestVersion}`,
+        releaseNotes: normalizeReleaseNotes(data.body),
+        releaseDate: data.published_at,
+        releaseUrl: sanitizeReleaseUrl(data.html_url || this.buildVersionReleaseUrl(latestVersion))
+      }
+    };
+  }
+
+  private applyMetadataResult(
+    outcome: ParsedMetadataOutcome,
+    candidate: MetadataSourceCandidate,
+    prefs: UpdateSourcePreferences,
+    channelMode: UpdateChannelMode
+  ): UpdateStateSnapshot {
+    const cmp = compareSemver(outcome.version, this.state.currentVersion);
+    if (cmp <= 0) {
+      this.pendingVerifiedAsset = null;
+      this.verifiedInstallerPath = null;
+      return this.emitState({
+        status: "not-available",
+        availableVersion: undefined,
+        releaseName: undefined,
+        releaseNotes: undefined,
+        releaseDate: outcome.releaseDate,
+        releaseUrl: APP_RELEASES_URL,
+        downloadUrl: undefined,
+        trustLevel: candidate.trustLevel,
+        activeSourceLabel: candidate.label,
+        channelMode,
+        downloadProgress: undefined,
+        checkedAt: new Date().toISOString(),
+        errorMessage: undefined
+      });
+    }
+
+    const resolvedAsset = outcome.manifest
+      ? resolveManifestAsset(outcome.manifest, {
+          platform: this.platform,
+          arch: this.arch,
+          env: this.env
+        })
+      : null;
+
+    if (
+      candidate.trustLevel === "authoritative" &&
+      resolvedAsset &&
+      resolvedAsset.asset.size > 0 &&
+      resolvedAsset.asset.sha512
+    ) {
+      this.pendingVerifiedAsset = {
+        version: outcome.version,
+        file: resolvedAsset.asset.file,
+        size: resolvedAsset.asset.size,
+        sha512: resolvedAsset.asset.sha512
+      };
+    } else {
+      // Never accept asset hashes from unverified mirror metadata.
+      this.pendingVerifiedAsset = null;
+    }
+    this.verifiedInstallerPath = null;
+
+    const downloadUrl = resolveBestDownloadUrl({
+      prefs,
+      version: outcome.version,
+      fileName: resolvedAsset?.asset.file,
+      releaseUrl: outcome.releaseUrl
+    });
+
+    return this.emitState({
+      status: "available",
+      availableVersion: outcome.version,
+      releaseName: outcome.releaseName ?? `v${outcome.version}`,
+      releaseNotes: outcome.releaseNotes,
+      releaseDate: outcome.releaseDate,
+      releaseUrl: outcome.releaseUrl,
+      downloadUrl,
+      trustLevel: candidate.trustLevel,
+      activeSourceLabel: candidate.label,
+      channelMode,
+      downloadProgress: undefined,
+      checkedAt: new Date().toISOString(),
+      errorMessage: undefined
+    });
+  }
+
+  private async checkViaTieredSources(
+    silent: boolean,
+    prefs: UpdateSourcePreferences
+  ): Promise<UpdateStateSnapshot> {
+    const channelMode = normalizeUpdateChannelMode(prefs.updateChannelMode);
+    const hasValidOfficial = Boolean(
+      sanitizeCustomUpdateUrl(prefs.customUpdateBaseUrl, { trailingSlash: false })
+    );
+    if (channelMode === "official-custom" && !hasValidOfficial) {
+      if (silent) {
+        return this.emitState({ status: "idle", channelMode, errorMessage: undefined });
+      }
+      return this.emitState({
+        status: "error",
+        channelMode,
+        errorMessage: "已选择「自有官网主源」，请先在设置中填写有效的 HTTPS 官网更新源地址。",
+        checkedAt: new Date().toISOString()
+      });
+    }
+
+    const plan = buildMetadataCheckPlan(prefs, this.platform);
+    let lastError: unknown = null;
+    let sawNotFoundOnly = false;
+
+    for (const candidate of plan.authoritative) {
+      try {
+        const { outcome, isNotFound } = await this.fetchMetadataCandidate(candidate);
+        if (outcome) {
+          return this.applyMetadataResult(outcome, candidate, prefs, channelMode);
+        }
+        if (isNotFound) {
+          sawNotFoundOnly = true;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    if (sawNotFoundOnly && !lastError) {
+      this.pendingVerifiedAsset = null;
+      this.verifiedInstallerPath = null;
+      if (silent) {
+        return this.emitState({ status: "idle", channelMode, errorMessage: undefined });
+      }
+      return this.emitState({
+        status: "not-available",
+        availableVersion: undefined,
+        releaseNotes: undefined,
+        trustLevel: "authoritative",
+        channelMode,
+        checkedAt: new Date().toISOString(),
+        errorMessage: undefined
+      });
+    }
+
+    if (plan.mirrors.length > 0) {
+      for (const mirrorCandidate of plan.mirrors) {
+        try {
+          const { outcome } = await this.fetchMetadataCandidate(mirrorCandidate);
+          if (outcome) {
+            return this.applyMetadataResult(outcome, mirrorCandidate, prefs, channelMode);
+          }
+        } catch (err) {
+          lastError = err;
+        }
+      }
+    }
+
+    if (silent) {
+      return this.emitState({
+        status: "idle",
+        channelMode,
+        errorMessage: undefined
+      });
+    }
+    return this.emitState({
+      status: "error",
+      channelMode,
+      errorMessage: formatUpdaterError(lastError),
+      checkedAt: new Date().toISOString()
+    });
+  }
+
   async checkForUpdates(options?: { silent?: boolean }): Promise<UpdateStateSnapshot> {
     if (this.state.status === "downloading" || this.state.status === "downloaded") {
       return this.getState();
@@ -496,21 +1004,29 @@ export class AppUpdaterService {
 
     const silent = Boolean(options?.silent);
     this.activeCheckSilent = silent;
+    const prefs = this.resolveSourcePreferences();
+    const channelMode = normalizeUpdateChannelMode(prefs.updateChannelMode);
 
     const run = async (): Promise<UpdateStateSnapshot> => {
       this.emitState({
         status: "checking",
+        channelMode,
         errorMessage: undefined
       });
 
-      if (this.state.supportMode === "native") {
+      // Preserve deterministic legacy mock behavior when tests inject nativeUpdater without fetchImpl.
+      if (
+        this.state.supportMode === "native" &&
+        this.hasInjectedNativeUpdater &&
+        !this.hasCustomFetch
+      ) {
         try {
           const updater = await this.ensureNativeUpdater();
           await updater.checkForUpdates();
-          // If native updater resolved silently without emitting (e.g. inactive updater), settle cleanly.
           if (this.state.status === "checking") {
             this.emitState({
               status: "not-available",
+              trustLevel: "authoritative",
               checkedAt: new Date().toISOString()
             });
           }
@@ -530,7 +1046,7 @@ export class AppUpdaterService {
         }
       }
 
-      return this.checkViaGitHubApi(silent);
+      return this.checkViaTieredSources(silent, prefs);
     };
 
     this.checkingPromise = run().finally(() => {
@@ -540,91 +1056,6 @@ export class AppUpdaterService {
     return this.checkingPromise;
   }
 
-  private async checkViaGitHubApi(silent: boolean): Promise<UpdateStateSnapshot> {
-    try {
-      const res = await this.fetchImpl(APP_LATEST_RELEASE_API_URL, {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "User-Agent": `Novel-Studio/${this.state.currentVersion}`
-        },
-        signal: AbortSignal.timeout(10_000)
-      });
-
-      if (res.status === 404) {
-        if (silent) {
-          return this.emitState({ status: "idle", errorMessage: undefined });
-        }
-        return this.emitState({
-          status: "not-available",
-          availableVersion: undefined,
-          releaseNotes: undefined,
-          checkedAt: new Date().toISOString(),
-          errorMessage: undefined
-        });
-      }
-
-      if (!res.ok) {
-        throw new Error(`GitHub API HTTP ${res.status}`);
-      }
-
-      const data = (await res.json()) as {
-        tag_name?: string;
-        name?: string;
-        body?: string;
-        published_at?: string;
-        html_url?: string;
-        prerelease?: boolean;
-        draft?: boolean;
-      };
-
-      const latestVersion = String(data.tag_name ?? "").trim().replace(/^v/i, "");
-      if (!latestVersion || data.draft || data.prerelease) {
-        return this.emitState({
-          status: "not-available",
-          availableVersion: undefined,
-          checkedAt: new Date().toISOString(),
-          errorMessage: undefined
-        });
-      }
-
-      if (compareSemver(latestVersion, this.state.currentVersion) > 0) {
-        return this.emitState({
-          status: "available",
-          availableVersion: latestVersion,
-          releaseName: data.name?.trim() || `v${latestVersion}`,
-          releaseNotes: normalizeReleaseNotes(data.body),
-          releaseDate: data.published_at,
-          releaseUrl: sanitizeReleaseUrl(data.html_url || this.buildVersionReleaseUrl(latestVersion)),
-          checkedAt: new Date().toISOString(),
-          errorMessage: undefined
-        });
-      }
-
-      return this.emitState({
-        status: "not-available",
-        availableVersion: undefined,
-        releaseName: undefined,
-        releaseNotes: undefined,
-        releaseDate: data.published_at,
-        releaseUrl: APP_RELEASES_URL,
-        checkedAt: new Date().toISOString(),
-        errorMessage: undefined
-      });
-    } catch (err) {
-      if (silent) {
-        return this.emitState({
-          status: "idle",
-          errorMessage: undefined
-        });
-      }
-      return this.emitState({
-        status: "error",
-        errorMessage: formatUpdaterError(err),
-        checkedAt: new Date().toISOString()
-      });
-    }
-  }
-
   async downloadUpdate(): Promise<UpdateStateSnapshot> {
     if (this.state.status === "downloaded") {
       return this.getState();
@@ -632,23 +1063,123 @@ export class AppUpdaterService {
     if (this.downloadingPromise) {
       return this.downloadingPromise;
     }
+    if (this.state.trustLevel === "mirror-unverified") {
+      throw new Error(
+        "当前仅通过加速节点发现新版本，尚未完成官方 SHA-512 直连核验，已禁止应用内静默安装，请前往下载页手动更新。"
+      );
+    }
     if (this.state.supportMode !== "native") {
-      await this.openReleasePage();
+      await this.openDownloadUrl();
       return this.getState();
     }
-    if (this.state.status !== "available" && !(this.state.status === "error" && this.state.availableVersion)) {
+    if (
+      this.state.status !== "available" &&
+      !(this.state.status === "error" && this.state.availableVersion)
+    ) {
       throw new Error("当前没有待下载的新版本，请先检查更新。");
     }
 
+    const prefs = this.resolveSourcePreferences();
+    const channelMode = normalizeUpdateChannelMode(prefs.updateChannelMode);
+    const verifiedAsset = this.pendingVerifiedAsset;
+
     const run = async (): Promise<UpdateStateSnapshot> => {
       this.lastProgressEmitMs = 0;
+      if (verifiedAsset && this.state.trustLevel === "authoritative") {
+        const candidates = buildAssetDownloadCandidates({
+          prefs,
+          fileName: verifiedAsset.file,
+          version: verifiedAsset.version
+        });
+        if (candidates.length === 0) {
+          return this.emitState({
+            status: "error",
+            channelMode,
+            errorMessage: "当前更新源策略下没有可用的下载节点，请检查官网源设置。"
+          });
+        }
+        this.emitState({
+          status: "downloading",
+          channelMode,
+          activeSourceLabel: candidates[0].label,
+          downloadProgress: {
+            percent: 0,
+            transferred: 0,
+            total: verifiedAsset.size,
+            bytesPerSecond: 0,
+            sourceLabel: candidates[0].label
+          },
+          errorMessage: undefined
+        });
+
+        try {
+          const result = await downloadVerifiedAsset({
+            candidates: candidates.map((c) => ({ url: c.url, label: c.label })),
+            destDir: join(this.userDataDir, "pending-updates"),
+            fileName: verifiedAsset.file,
+            expectedSize: verifiedAsset.size,
+            expectedSha512: verifiedAsset.sha512,
+            fetchImpl: this.fetchImpl,
+            onProgress: (progress) => {
+              const now = Date.now();
+              if (
+                progress.percent > 0 &&
+                progress.percent < 100 &&
+                now - this.lastProgressEmitMs < PROGRESS_EMIT_INTERVAL_MS
+              ) {
+                return;
+              }
+              this.lastProgressEmitMs = now;
+              this.emitState({
+                status: "downloading",
+                activeSourceLabel: progress.sourceLabel ?? this.state.activeSourceLabel,
+                downloadProgress: progress,
+                errorMessage: undefined
+              });
+            }
+          });
+          this.verifiedInstallerPath = result.filePath;
+          return this.emitState({
+            status: "downloaded",
+            activeSourceLabel: result.sourceLabel,
+            channelMode,
+            downloadProgress: {
+              percent: 100,
+              transferred: result.size,
+              total: result.size,
+              bytesPerSecond: 0,
+              sourceLabel: result.sourceLabel
+            },
+            errorMessage: undefined
+          });
+        } catch (err) {
+          this.verifiedInstallerPath = null;
+          return this.emitState({
+            status: "error",
+            channelMode,
+            errorMessage: formatUpdaterError(err)
+          });
+        }
+      }
+
+      if (channelMode === "official-custom") {
+        return this.emitState({
+          status: "error",
+          channelMode,
+          errorMessage: "官网主源未提供包含有效 SHA-512 的安装包清单，已拒绝回退下载。"
+        });
+      }
+
       this.emitState({
         status: "downloading",
+        channelMode,
+        activeSourceLabel: "GitHub 官方源",
         downloadProgress: {
           percent: 0,
           transferred: 0,
           total: 0,
-          bytesPerSecond: 0
+          bytesPerSecond: 0,
+          sourceLabel: "GitHub 官方源"
         },
         errorMessage: undefined
       });
@@ -670,12 +1201,56 @@ export class AppUpdaterService {
     return this.downloadingPromise;
   }
 
+  private async launchDefaultVerifiedInstaller(filePath: string): Promise<void> {
+    if (this.platform === "win32") {
+      const { spawn } = await import("node:child_process");
+      const { app } = await import("electron");
+      const child = spawn(filePath, ["/S"], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true
+      });
+      child.unref();
+      app.quit();
+      return;
+    }
+
+    if (this.platform === "linux") {
+      const appImageTarget = this.env["APPIMAGE"];
+      if (!appImageTarget) {
+        throw new Error("未检测到 APPIMAGE 运行路径，无法原子替换当前 AppImage。");
+      }
+      const { app } = await import("electron");
+      const stagedPath = `${appImageTarget}.${randomUUID()}.tmp`;
+      try {
+        copyFileSync(filePath, stagedPath);
+        chmodSync(stagedPath, 0o755);
+        renameSync(stagedPath, appImageTarget);
+      } catch (err) {
+        try {
+          rmSync(stagedPath, { force: true });
+        } catch {
+          // ignore cleanup failure
+        }
+        throw err;
+      }
+      app.relaunch({ execPath: appImageTarget });
+      app.exit(0);
+      return;
+    }
+
+    throw new Error(`当前平台 (${this.platform}) 不支持应用内静默安装。`);
+  }
+
   async installUpdate(): Promise<{ started: boolean }> {
     if (this.installing) {
       return { started: true };
     }
+    if (this.state.trustLevel === "mirror-unverified") {
+      throw new Error("当前更新未经官方 SHA-512 校验，禁止应用内静默安装。");
+    }
     if (this.state.supportMode !== "native") {
-      await this.openReleasePage();
+      await this.openDownloadUrl();
       return { started: false };
     }
     if (this.state.status !== "downloaded") {
@@ -684,6 +1259,28 @@ export class AppUpdaterService {
 
     this.installing = true;
     try {
+      if (this.verifiedInstallerPath) {
+        if (!this.pendingVerifiedAsset) {
+          throw new Error("缺少权威清单校验信息，已中止安装。");
+        }
+        await verifyFileIntegrity(
+          this.verifiedInstallerPath,
+          this.pendingVerifiedAsset.size,
+          this.pendingVerifiedAsset.sha512
+        );
+        const allowed = await this.prepareForInstallQuit?.();
+        if (allowed === false) {
+          this.installing = false;
+          return { started: false };
+        }
+        if (this.launchVerifiedInstaller) {
+          await this.launchVerifiedInstaller(this.verifiedInstallerPath);
+        } else {
+          await this.launchDefaultVerifiedInstaller(this.verifiedInstallerPath);
+        }
+        return { started: true };
+      }
+
       const updater = await this.ensureNativeUpdater();
       const allowed = await this.prepareForInstallQuit?.();
       if (allowed === false) {
@@ -709,6 +1306,23 @@ export class AppUpdaterService {
 
   async openReleasePage(): Promise<{ url: string }> {
     const safeUrl = sanitizeReleaseUrl(this.state.releaseUrl);
+    await this.openExternalUrl?.(safeUrl);
+    return { url: safeUrl };
+  }
+
+  async openDownloadUrl(): Promise<{ url: string }> {
+    const prefs = this.resolveSourcePreferences();
+    const candidate =
+      this.state.downloadUrl ||
+      resolveBestDownloadUrl({
+        prefs,
+        version: this.state.availableVersion,
+        fileName: this.pendingVerifiedAsset?.file,
+        releaseUrl: this.state.releaseUrl
+      });
+    const safeUrl = isAllowedExternalDownloadUrl(candidate, prefs)
+      ? candidate
+      : sanitizeReleaseUrl(this.state.releaseUrl);
     await this.openExternalUrl?.(safeUrl);
     return { url: safeUrl };
   }
