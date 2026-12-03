@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync
 } from "node:fs";
@@ -573,13 +574,15 @@ describe("v0.7.0 Stage 2 Review Regressions", () => {
       mkdirSync(kbDir, { recursive: true });
       writeFileSync(join(kbDir, "lore.md"), "# 设定\n内容", "utf8");
 
+      const canonicalBookA = realpathSync(bookA);
+
       // Bound popout defaults null/"__global__" to bookA and rejects sibling bookB
       expect(
         resolveAuthorizedKbBookKey(() => vault, null, { boundBookRoot: bookA })
-      ).toBe(bookA);
+      ).toBe(canonicalBookA);
       expect(
         resolveAuthorizedKbBookKey(() => vault, "__global__", { boundBookRoot: bookA })
-      ).toBe(bookA);
+      ).toBe(canonicalBookA);
       expect(() =>
         resolveAuthorizedKbBookKey(() => vault, bookB, { boundBookRoot: bookA })
       ).toThrow(/副窗口仅允许访问所属作品/);
