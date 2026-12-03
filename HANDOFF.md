@@ -3,8 +3,9 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
+- **`v0.7.0` 需求归档与架构规划已完成（2026-12-04，待进入 Stage 1 研发施工）**：已整理归档 [v0.6.0 使用反馈](docs/feedback/v0.6.0.md)，并通过 `/grill-me` 逐分支敲定 [v0.7.0 开发方案](docs/plans/v0.7.0.md) 与 [ADR 0007](docs/adr/0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md)（涵盖三级多源安全更新底座与书架主页更新横幅、白板卡片原位直编 + 展开大弹窗与双通道可选目录导出、画框拖拽失效根治、回收站分级防误删删书、全局资源池 + 单书多入口显式勾选挂载知识库、新建作品人物子目录正名、编辑器空行缩进光标与行内高亮对齐、CodeBuddy / Qoder CLI 内置接入，以及设置中心「外观与通用」全量覆盖）。
 - **`v0.6.0` 已于 2026-12-03 正式发布**，注解标签指向 `564cea0c4db9cb9503bda8e415c3e44d76591024`。三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.6.0) · [CI #47081047416](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081047416) · [Release #47081053953](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081053953) · [发布记录](docs/releases/v0.6.0.md)
-- 本版需求、方案与架构决策见 [v0.5.0 使用反馈](docs/feedback/v0.5.0.md) · [v0.6.0 开发方案](docs/plans/v0.6.0.md) · [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
+- `v0.6.0` 需求、方案与架构决策见 [v0.5.0 使用反馈](docs/feedback/v0.5.0.md) · [v0.6.0 开发方案](docs/plans/v0.6.0.md) · [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
 - **`v0.5.0` 已于 2026-12-03 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.5.0) · [发布记录](docs/releases/v0.5.0.md)
 - **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
 - 历史需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。

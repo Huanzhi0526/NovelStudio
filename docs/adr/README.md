@@ -43,4 +43,5 @@
 | [`0003`](./0003-writer-first-editor-and-decoupled-feature-modules.md) | 无源码感写作编辑器、通用 API 连接池与功能模块插件化解耦 | Accepted | `v0.3.0` |
 | [`0004`](./0004-agent-driven-kb-connector-and-unified-storyline-canvas.md) | Agent 自适应外部知识库连接器、同画布递归故事线白板与一体化桌面壳层 | Partially superseded by [`0005`](./0005-bookshelf-home-first-class-cards-and-right-utility-rail.md) | `v0.4.0` |
 | [`0005`](./0005-bookshelf-home-first-class-cards-and-right-utility-rail.md) | 书架主页、一等公民「卡片盒」体系、故事线白板 v3 与右侧多功能侧栏架构 | Partially superseded by [`0006`](./0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md) | `v0.5.0` |
-| [`0006`](./0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md) | 顶栏多书标签单书隔离工作台、看板/白板合一、独立文档标题栏与无侵入首现自动双链 | Accepted | `v0.6.0` |
+| [`0006`](./0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md) | 顶栏多书标签单书隔离工作台、看板/白板合一、独立文档标题栏与无侵入首现自动双链 | Extended by [`0007`](./0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) | `v0.6.0` |
+| [`0007`](./0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) | 三级多源安全更新底座、白板原位双层直编、单书显式挂载知识库与全覆盖设置中心 | Accepted | `v0.7.0` |
