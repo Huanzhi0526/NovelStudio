@@ -3,13 +3,30 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **`v0.7.0` 需求归档与架构规划已完成（2026-12-04，待进入 Stage 1 研发施工）**：已整理归档 [v0.6.0 使用反馈](docs/feedback/v0.6.0.md)，并通过 `/grill-me` 逐分支敲定 [v0.7.0 开发方案](docs/plans/v0.7.0.md) 与 [ADR 0007](docs/adr/0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md)（涵盖三级多源安全更新底座与书架主页更新横幅、白板卡片原位直编 + 展开大弹窗与双通道可选目录导出、画框拖拽失效根治、回收站分级防误删删书、全局资源池 + 单书多入口显式勾选挂载知识库、新建作品人物子目录正名、编辑器空行缩进光标与行内高亮对齐、CodeBuddy / Qoder CLI 内置接入，以及设置中心「外观与通用」全量覆盖）。
+- **`v0.7.0` Stage 1–3 全量研发、跨模型审阅与本地门禁已完工（2026-12-04，待进入 Stage 4 跨平台发版验收）**：已基于 [v0.6.0 使用反馈](docs/feedback/v0.6.0.md)、[v0.7.0 开发方案](docs/plans/v0.7.0.md) 与 [ADR 0007](docs/adr/0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) 完成 M1–M4 全部功能研发、主进程集成、GPT 6.2 Sol (`high`) 独立系统与安全审阅 + Lead Gemini 4 Neon (`xhigh`) 前端交互自审，并由主控亲自完成全部 P0–P3 及 UX 问题加固与 51 套（257 用例）本地门禁验证。
 - **`v0.6.0` 已于 2026-12-03 正式发布**，注解标签指向 `564cea0c4db9cb9503bda8e415c3e44d76591024`。三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.6.0) · [CI #47081047416](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081047416) · [Release #47081053953](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081053953) · [发布记录](docs/releases/v0.6.0.md)
 - `v0.6.0` 需求、方案与架构决策见 [v0.5.0 使用反馈](docs/feedback/v0.5.0.md) · [v0.6.0 开发方案](docs/plans/v0.6.0.md) · [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
 - **`v0.5.0` 已于 2026-12-03 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.5.0) · [发布记录](docs/releases/v0.5.0.md)
 - **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
 - 历史需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
-- **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性。
+- **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包，以 `--strict` 校验并生成 `release-meta.json` 与 `latest.yml` / `latest-linux.yml` 及 `.blockmap` 完整性。
+
+## v0.7.0 里程碑交付记录（2026-12-04）
+
+### v0.7.0 Stage 1（Milestone 1–4 研发与主进程集成落地）
+- **M1 三级多源安全自动更新与书架主页横幅**：新增 `update-source-resolver.ts`、`verified-asset-downloader.ts` 与升级 `app-updater.ts`，实现「官网主源 → 国内加速镜像 → GitHub 官方源」阶梯拉取、连接超时与低速熔断切源及权威清单 SHA-512 流式校验；新增 `scripts/generate-release-meta.mjs` 并接入 `.github/workflows/release.yml`；落地书架主页顶部可折叠 `HomeUpdateBanner.tsx` 及设置中心「关于与更新」源策略配置。
+- **M2 统一白板原位直编、双通道导出与画框拖拽根治**：重构 `StickyStoryCardNode.tsx` 支持双击原位直编并彻底退役底部拥挤编辑条，新增 `CardDetailEditorModal.tsx` 展开精修弹窗与 `ExportCardToDocModal.tsx` 自由目录（含新建子目录）导出弹窗；扩充 `storyline-card-exporter.ts` 与 `card-store.ts` 支持单卡回绑来源与白板多卡批量导出；根治 `StoryFrameNode` 拖拽失效（顶栏整体 + 四条加宽内侧边带 `.ns-story-frame-drag-zone` 稳定拖拽且不冲突 `NodeResizer`）。
+- **M3 书架安全回收站删书、单书知识库挂载勾选与人物子目录正名**：`workspace-scope.ts` 将新书人物预设子目录由 `主角`/`配角` 正名为 `主要人物`/`次要人物`；`bookshelf-catalog.ts` 与 `DeleteBookConfirmModal.tsx` 落地强制走系统回收站（零 `rmSync` 回退）的分级防误删删书；将设置中心确立为全局知识库/参考书架资源池（新库默认 `enabledByDefault: false`），并落地跨书架菜单/新建弹窗/右侧栏/助手输入栏四入口复用的 `BookKbMountPopover.tsx`。
+- **M4 编辑器排版打磨、CodeBuddy/Qoder CLI 内置与设置中心全量覆盖**：`novel-formatting.ts` 与 `editor.css` 修复空行首行两格缩进光标对齐及行内荧光高亮呼吸感内边距；`cli-registry.ts` / `acp-generic-driver.ts` / `harness-registry.ts` 原生内置腾讯云 `CodeBuddy CLI` 与 `Qoder CLI`（ACP 协议 + `正文/` 只读守卫）；新增 `AppearanceGeneralTab.tsx` 组成 7 标签完整设置中心。
+
+### v0.7.0 Stage 2 & Stage 3：跨模型独立审阅与主控全量收口加固
+- **GPT 6.2 Sol (`high`) 系统与安全审阅修复（1 P0 / 7 P1 / 6 P2 / 1 P3 全收口）**：
+  - **M1 更新信任根与网络安全**：用户 `customUpdateBaseUrl` 严格降级为传输加速节点与未核验元数据镜像，绝不作为独立静默安装信任根；新增 `sourceEpoch` 机制在切换更新源时中止旧下载并清除/删除待装缓存；`settings:updateApp`（更新源字段）与 `updater:download`/`updater:install` 强制 `requireMainWindow: true`；元数据与二进制下载全面切换至逐跳防 SSRF 重定向校验（`fetchWithSafeRedirects` + DNS 私有 IP 拦截，兼容 GitHub 302 签名下载参数）；未核验镜像强制将外部打开 URL 锁定为 `APP_RELEASES_URL`；权威清单缺失当前平台 SHA-512 时继续顺延扫描 `latest*.yml` 且绝不误调未初始化的 `electron-updater.downloadUpdate()`；Windows NSIS 补齐 `["/S", "--updated", "--force-run"]` 并等待 `spawn`/`error` 后再退出，Linux AppImage 强化绝对路径与非符号链接检查、同目录 `COPYFILE_EXCL` 暂存、权限保留、暂存二次哈希复检、`dev:ino` 防 TOCTOU 及 `app.quit()` 优雅退出；`generate-release-meta.mjs` 新增 `--strict` 模式校验全部 5 端资产与 `latest*.yml` 哈希一致性并在 Release workflow 强制启用。
+  - **M2 卡片导出并发安全与预算**：多卡直接导出放宽至 `500,000` 字显式报错（杜绝静默 `.slice(0, 100_000)` 截断）；导出建档采用 `flag: "wx"` 排他创建与序号重试防并发覆盖；`bindOrigin` 改为重读 `cards.json` 后仅更新 `origin` 字段（保留并发精修的标题与正文）。
+  - **M3 删书防线与副窗口 KB 隔离**：`bookshelf-catalog.ts` 补齐系统/配置目录及其祖先目录黑名单、删除前 `dev:ino` 目录身份复检，以及主进程侧非空作品 `expectedTitle` 强制书名核验；拆分可逆句柄释放 `beforeDeleteBook`（含暂停多书库 watcher 与 `kbStore.stopWatchersUnder`）与删后清理 `afterDeleteBook`，失败时自动恢复 watcher 且不关闭前端标签或销毁草稿；副窗口 KB 请求按 `getBoundBookRootForSender` 精确锁死单书并剥离响应中的 `bookScopes` 映射；拆分为 `kbMountsScopeMigrated` / `kbConnectorsScopeMigrated` 双存储独立迁移并覆盖 `recentWorkspaces` 多书库展开。
+  - **M4 CLI 统一解析与安全守卫**：统一 `HarnessRegistry` 与 `CliRegistry` 共用 `resolveCommandBinary`，显式 `NOVEL_STUDIO_*_BIN` 无效时禁止静默回退 PATH 并输出清晰提示；`AcpGenericDriver` 探测与扩写阶段全量拒绝权限请求（`selectRejectOutcome`）；按检测到的 `qoder` / `qodercli` 精确生成登录提示。
+- **Lead Gemini 4 Neon (`xhigh`) 前端架构与 UX 自审修复（5 项全收口）**：修复 `StickyStoryCardNode` `useEffect` 依赖 `commitAndExit` 导致原位输入被重渲染清空的问题；打通原位直编点击展开大弹窗时的 `initialDraft` 传递消除竞态丢字；将画框顶栏拖曳热区 `.ns-story-frame-hit-top` 扩宽至 `36px` 并对标题添加 `user-select: none`；`BookKbMountPopover` 勾选切换后联动刷新空闲助手状态；依据 Modern Web Guidance 为 `dialog.ns-dialog:modal` 与 `::backdrop` 补充 `overscroll-behavior: contain` 防止弹窗滚动穿透。
+- **全量回归验证**：新增 `tests/updater-tiered-sources.test.ts`、`tests/board-v07-card-frame.test.ts`、`tests/bookshelf-delete-and-book-kb.test.ts`、`tests/editor-formatting-v07.test.ts`、`tests/cli-drivers-domestic.test.ts` 与 `tests/v07-review-regressions.test.ts`，本地门禁全绿（`check-licenses` 693 包 0 违规、`typecheck` 0 errors、`vitest` 51/51 套件 257/257 用例全绿、`electron-vite build` 与 `npm run package:dir` 通过）。
 
 ## v0.6.0 里程碑交付记录（2026-12-03）
 
