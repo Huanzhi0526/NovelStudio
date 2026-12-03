@@ -3,7 +3,7 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **`v0.7.0` Stage 1–3 全量研发、跨模型审阅与本地门禁已完工（2026-12-04，待进入 Stage 4 跨平台发版验收）**：已基于 [v0.6.0 使用反馈](docs/feedback/v0.6.0.md)、[v0.7.0 开发方案](docs/plans/v0.7.0.md) 与 [ADR 0007](docs/adr/0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) 完成 M1–M4 全部功能研发、主进程集成、GPT 6.2 Sol (`high`) 独立系统与安全审阅 + Lead Gemini 4 Neon (`xhigh`) 前端交互自审，并由主控亲自完成全部 P0–P3 及 UX 问题加固与 51 套（257 用例）本地门禁验证。
+- **`v0.7.0` 已于 2026-12-04 正式发布**，注解标签指向 `099822384ea868d26def0d8b50bc5747de7c06b6`。三端 CI、四目标打包和发布任务通过，11 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.7.0) · [CI #47175771880](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175771880) · [Release #47175779582](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175779582) · [发布记录](docs/releases/v0.7.0.md)
 - **`v0.6.0` 已于 2026-12-03 正式发布**，注解标签指向 `564cea0c4db9cb9503bda8e415c3e44d76591024`。三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.6.0) · [CI #47081047416](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081047416) · [Release #47081053953](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081053953) · [发布记录](docs/releases/v0.6.0.md)
 - `v0.6.0` 需求、方案与架构决策见 [v0.5.0 使用反馈](docs/feedback/v0.5.0.md) · [v0.6.0 开发方案](docs/plans/v0.6.0.md) · [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
 - **`v0.5.0` 已于 2026-12-03 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.5.0) · [发布记录](docs/releases/v0.5.0.md)
@@ -27,6 +27,13 @@
   - **M4 CLI 统一解析与安全守卫**：统一 `HarnessRegistry` 与 `CliRegistry` 共用 `resolveCommandBinary`，显式 `NOVEL_STUDIO_*_BIN` 无效时禁止静默回退 PATH 并输出清晰提示；`AcpGenericDriver` 探测与扩写阶段全量拒绝权限请求（`selectRejectOutcome`）；按检测到的 `qoder` / `qodercli` 精确生成登录提示。
 - **Lead Gemini 4 Neon (`xhigh`) 前端架构与 UX 自审修复（5 项全收口）**：修复 `StickyStoryCardNode` `useEffect` 依赖 `commitAndExit` 导致原位输入被重渲染清空的问题；打通原位直编点击展开大弹窗时的 `initialDraft` 传递消除竞态丢字；将画框顶栏拖曳热区 `.ns-story-frame-hit-top` 扩宽至 `36px` 并对标题添加 `user-select: none`；`BookKbMountPopover` 勾选切换后联动刷新空闲助手状态；依据 Modern Web Guidance 为 `dialog.ns-dialog:modal` 与 `::backdrop` 补充 `overscroll-behavior: contain` 防止弹窗滚动穿透。
 - **全量回归验证**：新增 `tests/updater-tiered-sources.test.ts`、`tests/board-v07-card-frame.test.ts`、`tests/bookshelf-delete-and-book-kb.test.ts`、`tests/editor-formatting-v07.test.ts`、`tests/cli-drivers-domestic.test.ts` 与 `tests/v07-review-regressions.test.ts`，本地门禁全绿（`check-licenses` 693 包 0 违规、`typecheck` 0 errors、`vitest` 51/51 套件 257/257 用例全绿、`electron-vite build` 与 `npm run package:dir` 通过）。
+
+### v0.7.0 Stage 4 跨平台发版验收
+
+- 版本号升级至 `0.7.0`。许可证扫描、类型检查、51 套测试（257 项用例）、生产构建、Linux x64 AppImage 和 deb 打包均通过。本地更新清单校验与发布元数据试运行通过。
+- Ubuntu、Windows、macOS CI 通过。Linux x64、Windows x64、macOS arm64、macOS x64 打包通过，发布任务已通过 `--strict` 校验。 [CI #47175771880](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175771880) · [Release #47175779582](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175779582)
+- 首轮依赖下载连接重置，macOS 的副窗口知识库测试也因临时目录别名断言失败。提交 `0998223` 改用 npm 官方下载地址并按规范路径断言。修复后的 macOS CI 首次因托管 runner 容量不足被取消，原提交单独重跑后通过。 [首轮 CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47173739972) · [首轮 Release](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47173745326)
+- 11 项资产的下载字节数与 SHA-256 均与 GitHub 一致。已核验 `latest.yml`、`latest-linux.yml` 的安装包大小和 SHA-512，以及 `release-meta.json` 五项安装包的大小、双哈希和标签内发布说明。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.7.0) · [发布记录](docs/releases/v0.7.0.md)
 
 ## v0.6.0 里程碑交付记录（2026-12-03）
 
