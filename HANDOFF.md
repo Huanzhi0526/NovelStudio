@@ -3,10 +3,13 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
+- **`v0.6.0` 立项与架构方案已完成（待进入 Milestone 1–6 开发实施）**：
+  - 已完成 `v0.5.0` 实机试用 14 项图文反馈整理归档（[v0.5.0 使用反馈](docs/feedback/v0.5.0.md)），并通过 `/grill-me` 逐项敲定全部核心决策，落盘 [v0.6.0 开发方案](docs/plans/v0.6.0.md) 与 [ADR 0006（顶栏多书标签单书隔离工作台、看板/白板合一、独立文档标题栏与无侵入首现自动双链）](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
+  - **下一步交接入口**：按 [`docs/plans/v0.6.0.md`](docs/plans/v0.6.0.md) 依次推进 Milestone 1（P0 进程单例唤醒锁、窗口显示看门狗、退出防残留与升级缓存迁移）→ Milestone 2（顶栏多书标签与单书目录树重构）→ Milestone 3（顶部独立文档标题栏、留白稿纸横线、双栏减法与边界限位）→ Milestone 4（统一白板引擎、新鼠标手势与新书主线引导模板）→ Milestone 5（单篇首现自动双链与出入链面板、知识库/参考书架正名并列、现代海报默认封面与 Codex 风助手 + 双模型交叉审阅）→ Milestone 6（三端打包发版）。
 - **`v0.5.0` 已于 2026-12-03 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.5.0) · [发布记录](docs/releases/v0.5.0.md)
 - 本地全量工程门禁均已通过：`check-licenses`（693 包 0 违规）、`typecheck`（0 errors）、`vitest`（40 套件 191 用例全绿）、`electron-vite build` 全通过、全渲染端零原生 `<select>`、零样式硬编码色值（`tokens.css` 以外）。
 - **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
-- 需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
+- 历史需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性。
 
 ## v0.5.0 里程碑交付记录（2026-12-03）
