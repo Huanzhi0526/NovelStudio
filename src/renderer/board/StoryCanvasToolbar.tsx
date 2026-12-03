@@ -1,23 +1,17 @@
 import {
   BezierCurve,
-  Cursor,
   Export,
   FrameCorners,
-  HandGrabbing,
   LineSegment,
   Plus,
   TreeStructure
 } from "@phosphor-icons/react";
 import type { StoryCanvasPage } from "../../shared/types";
 
-export type BoardToolMode = "select" | "pan";
-
 export interface StoryCanvasToolbarProps {
   page: StoryCanvasPage;
-  toolMode: BoardToolMode;
   selectedPlacementCount: number;
   importingOutline?: boolean;
-  onChangeToolMode: (mode: BoardToolMode) => void;
   onAddCard: () => void;
   onAddFrame: () => void;
   onToggleEdgeStyle: () => void;
@@ -28,10 +22,8 @@ export interface StoryCanvasToolbarProps {
 
 export function StoryCanvasToolbar({
   page,
-  toolMode,
   selectedPlacementCount,
   importingOutline = false,
-  onChangeToolMode,
   onAddCard,
   onAddFrame,
   onToggleEdgeStyle,
@@ -43,31 +35,6 @@ export function StoryCanvasToolbar({
 
   return (
     <div className="ns-board-toolbar">
-      <div className="ns-tool-segmented" role="group" aria-label="画布指针模式">
-        <button
-          type="button"
-          className={`ns-tool-seg-btn ${toolMode === "select" ? "is-active" : ""}`}
-          title="选择 / 左键拉框多选 (V) · 按住空格可临时拖动画布"
-          aria-pressed={toolMode === "select"}
-          onClick={() => onChangeToolMode("select")}
-        >
-          <Cursor size={14} weight={toolMode === "select" ? "fill" : "regular"} />
-          <span>选择</span>
-        </button>
-        <button
-          type="button"
-          className={`ns-tool-seg-btn ${toolMode === "pan" ? "is-active" : ""}`}
-          title="抓手拖动画布 (H)"
-          aria-pressed={toolMode === "pan"}
-          onClick={() => onChangeToolMode("pan")}
-        >
-          <HandGrabbing size={14} weight={toolMode === "pan" ? "fill" : "regular"} />
-          <span>抓手</span>
-        </button>
-      </div>
-
-      <span className="ns-toolbar-divider" aria-hidden="true" />
-
       <button
         type="button"
         className="ns-btn ns-btn-compact ns-btn-primary"
@@ -137,7 +104,7 @@ export function StoryCanvasToolbar({
       <div className="ns-flex-spacer" />
 
       <span className="ns-board-hint">
-        V 选择 · H 抓手 · 空格临时平移 · Ctrl/Cmd+滚轮缩放
+        滚轮缩放 · 左键点选/框选 · 中键平移 · 右键菜单
       </span>
     </div>
   );

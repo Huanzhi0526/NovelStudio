@@ -21,6 +21,12 @@ import type {
 
 export type AppViewMode = "home" | "workbench";
 
+export interface OpenBookTab {
+  bookRoot: string;
+  title: string;
+  coverColorIndex?: number;
+}
+
 export type RightRailTab =
   | "assistant"
   | "cards"
@@ -63,6 +69,8 @@ export type UnsavedChangesAction =
   | { kind: "create-demo" }
   | { kind: "close-workspace" }
   | { kind: "open-bookshelf-book"; entry: BookshelfBookEntry }
+  | { kind: "switch-book-tab"; bookRoot: string }
+  | { kind: "close-book-tab"; bookRoot: string }
   | { kind: "close-book-to-home" }
   | { kind: "close-window"; requestId: string; reason: "close" | "quit" };
 
@@ -133,6 +141,7 @@ export interface WorkspaceState {
   compareRelPath: string | null;
   bookshelfCatalog: BookshelfCatalogState | null;
   bookshelfLoading: boolean;
+  openBookTabs: OpenBookTab[];
   pendingEditorJump: PendingEditorJump | null;
   theme: ThemeMode;
   settings: AppSettings | null;
@@ -174,6 +183,8 @@ export interface WorkspaceState {
   enterHomeView(): void;
   returnToActiveBook(): void;
   openBookFromBookshelf(entry: BookshelfBookEntry): Promise<boolean>;
+  switchBookTab(bookRoot: string): Promise<boolean>;
+  closeBookTab(bookRoot: string, options?: { confirmUnsaved?: boolean }): Promise<void>;
   closeActiveBookToHome(options?: { confirmUnsaved?: boolean }): Promise<void>;
   setRightRailTab(tab: RightRailTab): void;
   openRightRailTab(tab: RightRailTab): void;

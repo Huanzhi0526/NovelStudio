@@ -1,4 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
+import { existsSync, lstatSync } from "node:fs";
+import { resolve } from "node:path";
 import type {
   IpcResult,
   KbDocKind,
@@ -10,14 +12,14 @@ import type {
   KbSearchResult,
   KbTreeResult
 } from "../../shared/types";
-import { isSameOrInside, SandboxError } from "../book/book-sandbox-fs";
+import { assertSafePathInput, isSameOrInside, SandboxError } from "../book/book-sandbox-fs";
 import { resolveExistingDir } from "../book/workspace-scope";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
 import { wrapIpc } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface KbIpcDeps {
-  kbStore: KnowledgeBaseStore;
+  kbStore: KnowledgeBaseStore | null;
   getMainWindow: () => BrowserWindow | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
   onKbChanged?: () => Promise<void> | void;
@@ -66,6 +68,16 @@ function assertValidId(raw: unknown, label: string): string {
 }
 
 export function registerKbIpcHandlers(deps: KbIpcDeps): void {
+  const requireKbStore = (): KnowledgeBaseStore => {
+    if (!deps.kbStore) {
+      throw new SandboxError(
+        "SERVICE_UNAVAILABLE",
+        "本地参考书架索引库初始化失败，请检查数据目录权限后重启应用"
+      );
+    }
+    return deps.kbStore;
+  };
+
   const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null =>
     resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey);
 
@@ -74,7 +86,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     (event, bookKey?: string | null): Promise<IpcResult<KbOverview>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return deps.kbStore.getOverview(resolveBookForSender(event.sender.id, bookKey));
+        return requireKbStore().getOverview(resolveBookForSender(event.sender.id, bookKey));
       })
   );
 
@@ -82,30 +94,74 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     "kb:pickAndAddMount",
     (
       event,
-      payload?: { bookKey?: string | null; name?: string; enabledByDefault?: boolean }
+      payload?: {
+        bookKey?: string | null;
+        rootPath?: string;
+        name?: string;
+        enabledByDefault?: boolean;
+      }
     ): Promise<IpcResult<KbPickMountResult>> =>
       wrapIpc(async () => {
         assertTrustedIpcSender(event, {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const kbStore = requireKbStore();
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const parent = deps.getMainWindow();
-        const opts: Electron.OpenDialogOptions = {
-          title: "挂载本地知识库文件夹（只读，不改动原目录）",
-          properties: ["openDirectory"]
-        };
-        const picked = parent
-          ? await dialog.showOpenDialog(parent, opts)
-          : await dialog.showOpenDialog(opts);
+        let chosenPath = "";
 
-        if (picked.canceled || picked.filePaths.length === 0) {
-          return { canceled: true, overview: deps.kbStore.getOverview(bookKey) };
+        if (typeof payload?.rootPath === "string" && payload.rootPath.trim()) {
+          const rawDropped = payload.rootPath.trim();
+          assertSafePathInput(rawDropped, "本地参考书架目录");
+          const resolvedDropped = resolve(rawDropped);
+          if (!existsSync(resolvedDropped)) {
+            throw new SandboxError("DIR_NOT_FOUND", `找不到拖入目录：${rawDropped}`);
+          }
+          const isSymlink = lstatSync(resolvedDropped).isSymbolicLink();
+          const canonicalPath = resolveExistingDir(resolvedDropped, "本地参考书架目录");
+          const redirected =
+            isSymlink ||
+            (process.platform === "win32"
+              ? canonicalPath.toLowerCase() !== resolvedDropped.toLowerCase()
+              : canonicalPath !== resolvedDropped);
+
+          const confirmOpts: Electron.MessageBoxOptions = {
+            type: "question",
+            title: "确认挂载参考书架目录",
+            message: "确定将此本地文件夹以只读方式挂载到参考书架吗？",
+            detail: redirected
+              ? `实际目标目录（已解析符号链接/挂载点）：\n${canonicalPath}\n\n仅建立本地只读速查索引，绝不改动原目录内任何文件。`
+              : `目标目录：\n${canonicalPath}\n\n仅建立本地只读速查索引，绝不改动原目录内任何文件。`,
+            buttons: ["取消", "确认挂载"],
+            defaultId: 1,
+            cancelId: 0
+          };
+          const confirmed = parent
+            ? await dialog.showMessageBox(parent, confirmOpts)
+            : await dialog.showMessageBox(confirmOpts);
+          if (confirmed.response !== 1) {
+            return { canceled: true, overview: kbStore.getOverview(bookKey) };
+          }
+          chosenPath = canonicalPath;
+        } else {
+          const opts: Electron.OpenDialogOptions = {
+            title: "挂载本地参考书架文件夹（只读，不改动原目录）",
+            properties: ["openDirectory"]
+          };
+          const picked = parent
+            ? await dialog.showOpenDialog(parent, opts)
+            : await dialog.showOpenDialog(opts);
+
+          if (picked.canceled || picked.filePaths.length === 0) {
+            return { canceled: true, overview: kbStore.getOverview(bookKey) };
+          }
+          chosenPath = picked.filePaths[0];
         }
 
-        const mount = await deps.kbStore.addMount(
+        const mount = await kbStore.addMount(
           {
-            rootPath: picked.filePaths[0],
+            rootPath: chosenPath,
             name: typeof payload?.name === "string" ? payload.name.trim() || undefined : undefined,
             enabledByDefault:
               typeof payload?.enabledByDefault === "boolean" ? payload.enabledByDefault : true
@@ -116,7 +172,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
         return {
           canceled: false,
           mount,
-          overview: deps.kbStore.getOverview(bookKey)
+          overview: kbStore.getOverview(bookKey)
         };
       })
   );
@@ -129,11 +185,12 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     ): Promise<IpcResult<KbOverview>> =>
       wrapIpc(async () => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const mountId = assertValidId(payload?.mountId, "mountId");
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        await deps.kbStore.removeMount(mountId);
+        await kbStore.removeMount(mountId);
         await deps.onKbChanged?.();
-        return deps.kbStore.getOverview(bookKey);
+        return kbStore.getOverview(bookKey);
       })
   );
 
@@ -151,6 +208,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     ): Promise<IpcResult<KbOverview>> =>
       wrapIpc(async () => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const mountId = assertValidId(payload?.mountId, "mountId");
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const bookEnabled =
@@ -159,7 +217,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
             : typeof payload?.bookEnabled === "boolean"
               ? payload.bookEnabled
               : undefined;
-        deps.kbStore.updateMountScope({
+        kbStore.updateMountScope({
           mountId,
           enabledByDefault:
             typeof payload?.enabledByDefault === "boolean" ? payload.enabledByDefault : undefined,
@@ -168,7 +226,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
           name: typeof payload?.name === "string" ? payload.name : undefined
         });
         await deps.onKbChanged?.();
-        return deps.kbStore.getOverview(bookKey);
+        return kbStore.getOverview(bookKey);
       })
   );
 
@@ -180,9 +238,10 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     ): Promise<IpcResult<KbMountStatus>> =>
       wrapIpc(async () => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const mountId = assertValidId(payload?.mountId, "mountId");
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        const status = await deps.kbStore.syncMount(mountId, bookKey);
+        const status = await kbStore.syncMount(mountId, bookKey);
         await deps.onKbChanged?.();
         return status;
       })
@@ -193,8 +252,9 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     (event, bookKey?: string | null): Promise<IpcResult<KbOverview>> =>
       wrapIpc(async () => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const authorizedBookKey = resolveBookForSender(event.sender.id, bookKey);
-        const overview = await deps.kbStore.syncAll(authorizedBookKey);
+        const overview = await kbStore.syncAll(authorizedBookKey);
         await deps.onKbChanged?.();
         return overview;
       })
@@ -214,8 +274,9 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     ): Promise<IpcResult<KbTreeResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        return deps.kbStore.listTree({
+        return kbStore.listTree({
           bookKey,
           mountId:
             typeof payload?.mountId === "string" && payload.mountId.trim()
@@ -246,12 +307,13 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     ): Promise<IpcResult<KbSearchResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const query = typeof payload?.query === "string" ? payload.query.trim() : "";
         if (query.length > 1000) {
           throw new SandboxError("INVALID_ARGUMENT", "检索词过长");
         }
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        return deps.kbStore.search(query, {
+        return kbStore.search(query, {
           bookKey,
           mountId:
             typeof payload?.mountId === "string" && payload.mountId.trim()
@@ -275,11 +337,12 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     ): Promise<IpcResult<KbReadDocResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const rawDocId = typeof payload === "string" ? payload : payload?.docId;
         const rawBookKey = typeof payload === "string" ? null : payload?.bookKey;
         const docId = assertValidId(rawDocId, "docId");
         const bookKey = resolveBookForSender(event.sender.id, rawBookKey);
-        return deps.kbStore.readDoc(docId, {
+        return kbStore.readDoc(docId, {
           bookKey,
           enforceBookScope: true
         });
@@ -301,9 +364,10 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     ): Promise<IpcResult<KbReadRangeResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const kbStore = requireKbStore();
         const docId = assertValidId(payload?.docId, "docId");
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        return deps.kbStore.readRange(
+        return kbStore.readRange(
           docId,
           typeof payload?.startIdx === "number" && Number.isFinite(payload.startIdx)
             ? Math.max(1, Math.trunc(payload.startIdx))

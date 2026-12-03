@@ -3,14 +3,32 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **`v0.6.0` 立项与架构方案已完成（待进入 Milestone 1–6 开发实施）**：
-  - 已完成 `v0.5.0` 实机试用 14 项图文反馈整理归档（[v0.5.0 使用反馈](docs/feedback/v0.5.0.md)），并通过 `/grill-me` 逐项敲定全部核心决策，落盘 [v0.6.0 开发方案](docs/plans/v0.6.0.md) 与 [ADR 0006（顶栏多书标签单书隔离工作台、看板/白板合一、独立文档标题栏与无侵入首现自动双链）](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
-  - **下一步交接入口**：按 [`docs/plans/v0.6.0.md`](docs/plans/v0.6.0.md) 依次推进 Milestone 1（P0 进程单例唤醒锁、窗口显示看门狗、退出防残留与升级缓存迁移）→ Milestone 2（顶栏多书标签与单书目录树重构）→ Milestone 3（顶部独立文档标题栏、留白稿纸横线、双栏减法与边界限位）→ Milestone 4（统一白板引擎、新鼠标手势与新书主线引导模板）→ Milestone 5（单篇首现自动双链与出入链面板、知识库/参考书架正名并列、现代海报默认封面与 Codex 风助手 + 双模型交叉审阅）→ Milestone 6（三端打包发版）。
+- **`v0.6.0` Stage 1–3（全部里程碑实施、跨模型审阅、主控收口修复与本地全量门禁）已完成，即将进入 Stage 4 跨平台构建与上线发布**：
+  - 已完成 `v0.5.0` 实机试用 14 项反馈归档（[v0.5.0 使用反馈](docs/feedback/v0.5.0.md)）、[v0.6.0 开发方案](docs/plans/v0.6.0.md) 与 [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
+  - 本地全量工程门禁全部通过：`check-licenses`（693 包 0 违规）、`typecheck`（0 errors）、`vitest`（45 套件 219 用例全绿）、`electron-vite build` 全通过、`electron-builder --dir` 离线解包验证通过（`release/linux-unpacked/resources/app.asar`）、`tokens.css` 之外零硬编码色值。
+  - **下一步交接入口**：进入 Stage 4（由 GPT Sol 执行版本号升至 `0.6.0`、推送 `main` 与注解标签 `v0.6.0`、全程盯守三端 CI 与四目标 GitHub Release、核验 10 项资产与 SHA-256，并归档 `docs/releases/v0.6.0.md` 与最终交接摘要）。
 - **`v0.5.0` 已于 2026-12-03 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.5.0) · [发布记录](docs/releases/v0.5.0.md)
-- 本地全量工程门禁均已通过：`check-licenses`（693 包 0 违规）、`typecheck`（0 errors）、`vitest`（40 套件 191 用例全绿）、`electron-vite build` 全通过、全渲染端零原生 `<select>`、零样式硬编码色值（`tokens.css` 以外）。
 - **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
 - 历史需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包并校验 `latest.yml` / `latest-linux.yml` 与 `.blockmap` 完整性。
+
+## v0.6.0 里程碑交付记录（2026-12-03）
+
+### v0.6.0 Stage 1（Milestone 1–5B 研发落地）
+- **M1 P0 进程单例锁与缓存迁移**：新增 `src/main/single-instance.ts`，实现进程单例唤醒锁、1.8s 窗口显示看门狗、辅助 SQLite 容错隔离及 1.5s 硬退出看门狗；`AppSettingsStore` 与 `editor-prefs-store.ts` 实施 schema v1 → v2 一次性无损迁移（恢复默认自动保存与思源黑体）。
+- **M2 顶栏多书标签与纯单书隔离工作台**：书架点击任意作品统一直接打开其单书目录，顶栏支持 `[书架] | [多书标签]` 自由切换并支持拖拽窗口留白区；写作区左侧目录树重构为纯单书目录（支持预置二级分组与可见 `AGENTS.md`）、清理未用筛选器并修正侧栏动态限位与最小宽度。
+- **M3 编辑器排版、独立文档标题栏与双栏精简**：新增 `DocumentTitleHeader.tsx`（顶部大标题输入框与文件名同步，防 IME 误提交，回车/下键跳入正文）；移除首开黄色提示条；稿纸横线提升对比度并做两侧留白与 H1/H2 遮罩防横穿；双栏对照与侧栏停靠副编辑器采用精简轻栏；放大 Dockview 标签关闭按钮并彻底退役独立 `.canvas` 编辑器标签。
+- **M4 统一白板引擎（`Alt+B`）**：新增 `board-starter-template.ts` 为新书预置「主线白板」开篇三步引导模板；在 `board-migration.ts` 中落地旧版 `白板/*.canvas` 无损兼容自动导入（不删原文件）；重写白板手势（滚轮直接缩放、中键/空格平移、左键直接框选）、支持卡片四角调大与右键快捷菜单、画框居中标题与内嵌卡片联动拖拽。
+- **M5A 单篇首现自动双链（零原稿污染）**：新增前后端共享 `src/shared/entity-matcher.ts`，全书正文/大纲/人物/设定无需手打 `[[双链]]` 即可对实体/别名首次出现自动高亮并生成悬停卡片与跳转；`book-index.ts` 与 `entity-graph.ts` 同步生成 `outgoingBySource`、自动 `backlinksByTarget` 与自然提及图谱边；`BacklinksPanel.tsx` 升级为「本文关联 / 提及本文」双栏面板。
+- **M5B 现代海报默认封面、「知识库/参考书架」正名与 Codex 风助手**：生成并内置 8 款高质感 WebP 默认海报封面（`poster-01..08.webp`）及卡片换肤弹窗；全局理顺「知识库（外部连接器）」与「参考书架（本地资料检索）」并列关系；右侧创作助手全面焕新为极简高信噪比 Codex 风格文档流、单行折叠思考/工具轨迹与融合扁平输入卡。
+
+### v0.6.0 Stage 2 & Stage 3：跨模型独立审阅与主控全量收口加固
+- **GPT 6.2 Sol (`high`) 系统与安全审阅修复（14 项全收口）**：
+  - **P0 切书数据一致性与按根锁死写操作**：主进程与渲染端双侧串行化工作区切换队列，渲染端引入提交锁（`committingTransition`）阻断切书异步窗口内击键丢稿；`file:create/createFolder/rename/delete` 全部透传并强制校验 `workspaceRoot`，杜绝慢请求误改另一本书；关闭活动书签仅在替换书目成功打开后再改写 `openBookTabs`（支持失效路径顺延）。
+  - **P1 安全与数据完整性防线**：参考书架拖拽挂载改由主进程解析规范化真实路径、识别符号链接并弹出原生确认框显式核准后再挂载；`setBookCoverPreset` 严格校验内置预设白名单且先原子提交 `book.json` 再清除自定义封面；新增 `DraftRecoveryStore.migrateVaultBookDraftsToBookRoot` 与 `WorkspaceSessionStore.migrateVaultBookSessionToBookRoot`，打开旧多书库中的单书时自动无损迁移对应草稿与会话且不干扰兄弟作品；旧版 `.canvas` 导入增设 4MB/400节点/50文件/10,000卡片硬预算与 SHA-256 确定性卡片 ID（中断重试零重复），`readBoard()` 容错包裹防止单文件异常阻断已有白板；`seedStarterWhiteboardIfEmpty` 失败自动回滚 `cards.json`；`prepareForInstallQuit` 移除提前销毁服务（移至 `will-quit` 有界 1.5s 清理），确保安装启动失败时应用完整可用。
+  - **P2/P3 性能、容错与隔离加固**：辅助 SQLite 服务初始化失败时仍注册全套 IPC 并按服务粒度返回结构化 `SERVICE_UNAVAILABLE`，不影响导出等独立能力；`AppSettings` 新增显式 `primaryVaultPath` 绑定保护主书库；`editor-prefs-store.ts` 改用规范化 `bookRoot` 作为多书单书工作区缓存键并加单调序号防旧书晚到响应覆盖新书设置，同时用 `try/catch` 保护 `localStorage` 访问与快捷动作校验；`entity-matcher.ts` 升级为预编译 Trie 线性匹配器、`expansion-selection.ts` 消除嵌套括号二次扫描并将已配置 `expansionPrefs` 透传至 `book-index.ts` 与 `entity-graph.ts` 保证前后端 100% 一致；`AppSettingsStore.load()` 首次迁移 v1 → v2 即原子落盘，macOS `activate` 统一经由 `SingleInstanceController`。
+- **Lead Gemini 4 Neon (`xhigh`) 前端架构与 UX 自审修复（6 项全收口）**：清理 `workbench.css` 与 `home-cards.css` 顶栏多书标签重复样式并补齐溢出缩略；`WhiteboardContextMenu` 改用 `createPortal(..., document.body)` 避免视口裁剪；为 `StoryFrameNode` 与 `AssistantComposer` 补齐中文 IME `isComposing` 守卫与画框色板外部点击/Esc 关闭；精简助手 Markdown 引用块为编辑部轻竖线风格；从书架移出独立单书时同步关闭其顶栏标签。
+- **全量回归验证**：新增 `tests/single-instance-lifecycle.test.ts`、`tests/board-v06-whiteboard.test.ts`、`tests/auto-bidirectional-links.test.ts`、`tests/v06-integration.test.ts`、`tests/v06-review-regressions.test.ts`，本地门禁全绿（`check-licenses` 693 包 0 违规、`typecheck` 0 errors、`vitest` 45/45 套件 219/219 用例全绿、`electron-vite build` 与 `electron-builder --dir` 通过）。
 
 ## v0.5.0 里程碑交付记录（2026-12-03）
 

@@ -1,11 +1,18 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import type {
+  EntityDictionaryItem,
   EntityGraphData,
   EntityGraphLink,
   EntityGraphNode,
+  ExpansionSyntaxOptions,
   WorkspaceMode
 } from "../../shared/types";
+import {
+  compileEntityMatcher,
+  findFirstEntityOccurrencesInText,
+  isGenericEntityTerm
+} from "../../shared/entity-matcher";
 import {
   cleanMarkdownForPrompt,
   parseFrontmatterAliases,
@@ -260,7 +267,7 @@ export function buildBookEntityGraph(
   bookRoot: string,
   _mode: WorkspaceMode,
   bookId: string,
-  opts: { includeOutline?: boolean } = {}
+  opts: { includeOutline?: boolean; expansionOptions?: ExpansionSyntaxOptions } = {}
 ): EntityGraphData {
   const realWorkspaceRoot = resolveExistingDir(workspaceRoot, "工作区根目录");
   const realBookRoot = resolveExistingDir(bookRoot, "作品根目录");
@@ -350,6 +357,31 @@ export function buildBookEntityGraph(
     }
   };
 
+  const byEntityTermLower = new Map<string, EntityDictionaryItem>();
+  for (const item of parsedFiles) {
+    const candidates = [item.name, item.node.title, ...item.node.aliases];
+    for (const rawTerm of candidates) {
+      const term = rawTerm.trim();
+      if (term.length < 2 || isGenericEntityTerm(term)) continue;
+      const key = term.toLowerCase();
+      if (!byEntityTermLower.has(key)) {
+        byEntityTermLower.set(key, {
+          term,
+          relPath: item.node.id,
+          bookRelPath: item.node.bookRelPath,
+          title: item.node.title,
+          kind: item.node.kind,
+          summary: item.node.summary,
+          aliases: item.node.aliases
+        });
+      }
+    }
+  }
+  const graphEntities = Array.from(byEntityTermLower.values()).sort(
+    (a, b) => b.term.length - a.term.length || a.term.localeCompare(b.term, "zh-CN")
+  );
+  const compiledMatcher = compileEntityMatcher(graphEntities);
+
   for (const item of parsedFiles) {
     const yamlRelations = parseYamlFrontmatterRelations(item.raw);
     for (const rel of yamlRelations) {
@@ -363,6 +395,15 @@ export function buildBookEntityGraph(
       for (const targetNode of resolveTargets(rel.target)) {
         recordEdge(item.node.id, targetNode.id, "wikilink", rel.label);
       }
+    }
+
+    const autoMentions = findFirstEntityOccurrencesInText(item.raw, graphEntities, {
+      selfRelPath: item.node.id,
+      compiledMatcher,
+      expansionOptions: opts.expansionOptions
+    });
+    for (const mention of autoMentions) {
+      recordEdge(item.node.id, mention.entity.relPath, "wikilink");
     }
   }
 

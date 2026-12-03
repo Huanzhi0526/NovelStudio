@@ -28,6 +28,18 @@ export interface BacklinkHit {
   sourceTitle: string;
   lineNumber: number;
   snippet: string;
+  source?: "wikilink" | "auto";
+}
+
+export interface OutgoingLinkHit {
+  targetRelPath: string;
+  targetBookRelPath: string;
+  targetTitle: string;
+  targetKind: BookNoteKind;
+  term: string;
+  lineNumber: number;
+  snippet: string;
+  source: "wikilink" | "auto";
 }
 
 export interface BookIndexData {
@@ -35,6 +47,7 @@ export interface BookIndexData {
   notes: BookNoteIndexItem[];
   entities: EntityDictionaryItem[];
   backlinksByTarget: Record<string, BacklinkHit[]>;
+  outgoingBySource?: Record<string, OutgoingLinkHit[]>;
 }
 
 export interface BookWritingStats {

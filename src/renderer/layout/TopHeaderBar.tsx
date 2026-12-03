@@ -25,6 +25,7 @@ import { formatShortcut } from "../../shared/shortcut-label";
 import { CentaureaLogo } from "../components/CentaureaLogo";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
+import { sameWorkspacePath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openEntityGraphTab } from "./dockview-bridge";
 import { getThemeCardSpec, THEME_CATALOG } from "./theme-catalog";
@@ -34,6 +35,7 @@ export function TopHeaderBar() {
   const theme = useWorkspaceStore((s) => s.theme);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
+  const openBookTabs = useWorkspaceStore((s) => s.openBookTabs);
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const bottomDrawerOpen = useWorkspaceStore((s) => s.bottomDrawerOpen);
@@ -42,6 +44,8 @@ export function TopHeaderBar() {
   const setTheme = useWorkspaceStore((s) => s.setTheme);
   const enterHomeView = useWorkspaceStore((s) => s.enterHomeView);
   const returnToActiveBook = useWorkspaceStore((s) => s.returnToActiveBook);
+  const switchBookTab = useWorkspaceStore((s) => s.switchBookTab);
+  const closeBookTab = useWorkspaceStore((s) => s.closeBookTab);
   const closeActiveBookToHome = useWorkspaceStore((s) => s.closeActiveBookToHome);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
   const toggleLeftSidebar = useWorkspaceStore((s) => s.toggleLeftSidebar);
@@ -55,6 +59,7 @@ export function TopHeaderBar() {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [windowMaximized, setWindowMaximized] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
+  const activeBookTabRef = useRef<HTMLDivElement | null>(null);
 
   const platform: NodeJS.Platform =
     window.novelApi?.platform ??
@@ -109,6 +114,20 @@ export function TopHeaderBar() {
   const cmdShortcut = formatShortcut("Mod+P");
   const focusShortcutLabel = `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`;
 
+  const renderedBookTabs =
+    openBookTabs.length > 0
+      ? openBookTabs
+      : snapshot && activeBook
+        ? [{ bookRoot: snapshot.workspaceRoot, title: activeBook.title }]
+        : [];
+
+  useEffect(() => {
+    activeBookTabRef.current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest"
+    });
+  }, [snapshot?.workspaceRoot, viewMode, openBookTabs.length]);
+
   const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLElement>) => {
     if (platform !== "linux") return;
     const target = e.target as HTMLElement | null;
@@ -139,54 +158,75 @@ export function TopHeaderBar() {
             <span>书架</span>
           </button>
 
-          {snapshot && activeBook && (
-            <div
-              className={`ns-header-book-tab ${viewMode === "workbench" ? "is-active" : ""}`}
-            >
-              <button
-                type="button"
-                className="ns-header-book-tab-main"
-                onClick={returnToActiveBook}
-                title={`切换到《${activeBook.title}》写作工作台`}
-              >
-                <BookOpenText size={14} weight={viewMode === "workbench" ? "duotone" : "regular"} />
-                <span className="ns-header-book-tab-title">《{activeBook.title}》</span>
-              </button>
-              <button
-                type="button"
-                className="ns-header-book-tab-close"
-                aria-label={`关闭《${activeBook.title}》并返回书架`}
-                title="关闭作品并返回书架"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void closeActiveBookToHome({ confirmUnsaved: true });
-                }}
-              >
-                <X size={11} weight="bold" />
-              </button>
+          {renderedBookTabs.length > 0 && (
+            <div className="ns-header-book-tabs-strip" role="tablist" aria-label="已打开作品标签">
+              {renderedBookTabs.map((tab) => {
+                const isCurrentRoot = Boolean(
+                  snapshot && sameWorkspacePath(snapshot.workspaceRoot, tab.bookRoot, platform)
+                );
+                const isActiveTab = viewMode === "workbench" && isCurrentRoot;
+                return (
+                  <div
+                    key={tab.bookRoot}
+                    ref={isActiveTab ? activeBookTabRef : undefined}
+                    className={`ns-header-book-tab ${isActiveTab ? "is-active" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isActiveTab}
+                      className="ns-header-book-tab-main"
+                      onClick={() => {
+                        if (isCurrentRoot) {
+                          returnToActiveBook();
+                        } else {
+                          void switchBookTab(tab.bookRoot);
+                        }
+                      }}
+                      title={`切换到《${tab.title}》写作工作台`}
+                    >
+                      <BookOpenText size={14} weight={isActiveTab ? "duotone" : "regular"} />
+                      <span className="ns-header-book-tab-title">{tab.title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ns-header-book-tab-close"
+                      aria-label={`关闭《${tab.title}》`}
+                      title={`关闭《${tab.title}》`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (openBookTabs.length > 0) {
+                          void closeBookTab(tab.bookRoot, { confirmUnsaved: true });
+                        } else {
+                          void closeActiveBookToHome({ confirmUnsaved: true });
+                        }
+                      }}
+                    >
+                      <X size={13} weight="bold" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </nav>
       </div>
 
-      <div className="ns-topbar-center">
+      <div className="ns-topbar-drag-spacer" aria-hidden="true" />
+
+      <div className="ns-topbar-group">
         {inWorkbench && (
           <button
             type="button"
-            className="ns-cmd-trigger"
+            className="ns-icon-btn"
             onClick={() => setCommandPaletteOpen(true)}
-            title={`打开命令与跳转面板 (${cmdShortcut})`}
+            title={`快速跳转与命令面板 (${cmdShortcut})`}
+            aria-label={`快速跳转与命令面板 (${cmdShortcut})`}
           >
-            <span className="ns-cmd-trigger-main">
-              <Command size={13} />
-              <span>搜索章节、设定或指令…</span>
-            </span>
-            <kbd>{cmdShortcut}</kbd>
+            <Command size={15} />
           </button>
         )}
-      </div>
 
-      <div className="ns-topbar-group">
         {inWorkbench && (
           <button
             type="button"
@@ -215,10 +255,10 @@ export function TopHeaderBar() {
           type="button"
           className="ns-btn ns-btn-compact"
           onClick={() => void openSettingsModal("reference")}
-          title="管理本地知识库与参考书架"
+          title="管理外部知识库直连与参考书架"
         >
           <Books size={14} />
-          <span className="ns-btn-label">参考书架</span>
+          <span className="ns-btn-label">知识库</span>
         </button>
 
         <div className="ns-theme-menu-wrap" ref={themeMenuRef}>
@@ -280,7 +320,7 @@ export function TopHeaderBar() {
                 type="button"
                 className={`ns-icon-btn ${bottomDrawerOpen && !focusMode ? "is-active" : ""}`}
                 onClick={toggleBottomDrawer}
-                title={`切换底部故事看板 (${formatShortcut("Alt+B")})`}
+                title={`切换底部白板 (${formatShortcut("Alt+B")})`}
               >
                 <Rows size={15} />
               </button>

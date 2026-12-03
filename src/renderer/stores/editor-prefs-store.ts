@@ -47,8 +47,54 @@ export {
 };
 
 const PREFS_STORAGE_KEY = "novel-studio:editor-prefs:v1";
+const CURRENT_PREFS_SCHEMA_VERSION = 2;
+
+/**
+ * Computes a canonical cache key for per-book editor metadata (`bookIndexById`,
+ * `writingStatsById`, `bookPrefsById`). Prefers the normalized `bookRoot` so two
+ * single-book workspaces (both having `bookId === "."`) never collide.
+ */
+export function normalizeBookCacheKey(
+  bookId: string | null | undefined,
+  bookRoot?: string | null
+): string {
+  const trimmedRoot = bookRoot?.trim();
+  if (trimmedRoot) {
+    const unified = trimmedRoot.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+    return /^[a-z]:/i.test(unified) ? unified.toLowerCase() : unified;
+  }
+  return bookId?.trim() || "";
+}
+
+function isValidSelectionQuickAction(item: unknown): item is SelectionQuickAction {
+  if (!item || typeof item !== "object") return false;
+  const rec = item as Record<string, unknown>;
+  return (
+    typeof rec.id === "string" &&
+    rec.id.trim().length > 0 &&
+    typeof rec.label === "string" &&
+    rec.label.trim().length > 0 &&
+    typeof rec.prompt === "string" &&
+    rec.prompt.trim().length > 0
+  );
+}
+
+function sanitizeSelectionQuickActions(raw: unknown): SelectionQuickAction[] | null {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  if (!raw.every(isValidSelectionQuickAction)) return null;
+  return raw.map((item) => ({
+    id: item.id.trim(),
+    label: item.label.trim(),
+    prompt: item.prompt.trim()
+  }));
+}
+
+let bookContextLoadSeq = 0;
+const indexLoadSeqByKey = new Map<string, number>();
+const statsLoadSeqByKey = new Map<string, number>();
 
 interface PersistedGlobalPrefs {
+  prefsSchemaVersion?: number;
   livePreview: boolean;
   editorComfort: EditorComfortPreset;
   editorWidthPreset: EditorWidthPreset;
@@ -70,6 +116,7 @@ interface PersistedGlobalPrefs {
 
 function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
   const fallback: PersistedGlobalPrefs = {
+    prefsSchemaVersion: CURRENT_PREFS_SCHEMA_VERSION,
     livePreview: true,
     editorComfort: "standard",
     editorWidthPreset: "wide",
@@ -88,11 +135,18 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
     autoIncludeMaterials: true,
     selectionQuickActions: DEFAULT_SELECTION_QUICK_ACTIONS
   };
-  if (typeof window === "undefined" || !window.localStorage) return fallback;
+  if (typeof window === "undefined") return fallback;
   try {
-    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    const storage = window.localStorage;
+    if (!storage) return fallback;
+    const raw = storage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedGlobalPrefs>;
+    if (!parsed || typeof parsed !== "object") return fallback;
+    const rawSchemaVersion =
+      typeof parsed.prefsSchemaVersion === "number" && Number.isFinite(parsed.prefsSchemaVersion)
+        ? Math.floor(parsed.prefsSchemaVersion)
+        : 1;
     const editorComfort: EditorComfortPreset =
       parsed.editorComfort === "compact" ||
       parsed.editorComfort === "standard" ||
@@ -108,17 +162,29 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
     const comfortDefaults = COMFORT_TO_METRICS[editorComfort];
     const widthDefaultPx = WIDTH_PRESET_TO_PX[editorWidthPreset];
 
-    return {
+    // v0.6.0 migration: v0.4.0 persisted "noto-serif" as the implicit default.
+    // Migrate legacy schema v1 "noto-serif" once to crisp sans-serif ("sans"),
+    // while honoring any explicit choice saved under schema >= 2.
+    const rawFontPreset =
+      parsed.editorFontPreset === "noto-serif" ||
+      parsed.editorFontPreset === "lxgw-wenkai" ||
+      parsed.editorFontPreset === "sans" ||
+      parsed.editorFontPreset === "custom"
+        ? parsed.editorFontPreset
+        : fallback.editorFontPreset;
+    const editorFontPreset: EditorFontPreset =
+      rawSchemaVersion < CURRENT_PREFS_SCHEMA_VERSION && rawFontPreset === "noto-serif"
+        ? "sans"
+        : rawFontPreset;
+
+    const validatedQuickActions = sanitizeSelectionQuickActions(parsed.selectionQuickActions);
+
+    const migrated: PersistedGlobalPrefs = {
+      prefsSchemaVersion: CURRENT_PREFS_SCHEMA_VERSION,
       livePreview: typeof parsed.livePreview === "boolean" ? parsed.livePreview : fallback.livePreview,
       editorComfort,
       editorWidthPreset,
-      editorFontPreset:
-        parsed.editorFontPreset === "noto-serif" ||
-        parsed.editorFontPreset === "lxgw-wenkai" ||
-        parsed.editorFontPreset === "sans" ||
-        parsed.editorFontPreset === "custom"
-          ? parsed.editorFontPreset
-          : fallback.editorFontPreset,
+      editorFontPreset,
       customEditorFont:
         typeof parsed.customEditorFont === "string"
           ? parsed.customEditorFont
@@ -172,22 +238,25 @@ function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
         typeof parsed.autoIncludeMaterials === "boolean"
           ? parsed.autoIncludeMaterials
           : fallback.autoIncludeMaterials,
-      selectionQuickActions:
-        Array.isArray(parsed.selectionQuickActions) && parsed.selectionQuickActions.length === 4
-          ? parsed.selectionQuickActions
-          : fallback.selectionQuickActions
+      selectionQuickActions: validatedQuickActions ?? fallback.selectionQuickActions
     };
+    if (rawSchemaVersion < CURRENT_PREFS_SCHEMA_VERSION) {
+      savePersistedGlobalPrefs(migrated);
+    }
+    return migrated;
   } catch {
     return fallback;
   }
 }
 
 function savePersistedGlobalPrefs(prefs: PersistedGlobalPrefs): void {
-  if (typeof window === "undefined" || !window.localStorage) return;
+  if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    const storage = window.localStorage;
+    if (!storage) return;
+    storage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {
-    // ignore storage quota failures
+    // ignore storage quota or security restriction failures
   }
 }
 
@@ -212,6 +281,7 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
   typewriterMode: boolean;
   dailyWordGoal: number;
   lastLostDraft: string | null;
+  activeBookCacheKey: string | null;
   bookIndexById: Record<string, BookIndexData>;
   writingStatsById: Record<string, BookWritingStats>;
   bookPrefsById: Record<string, BookPreferences>;
@@ -285,6 +355,7 @@ function syncTypographyFromState(s: Pick<
 
 function persistFromState(s: EditorPrefsState): void {
   savePersistedGlobalPrefs({
+    prefsSchemaVersion: CURRENT_PREFS_SCHEMA_VERSION,
     livePreview: s.livePreview,
     editorComfort: s.editorComfort,
     editorWidthPreset: s.editorWidthPreset,
@@ -335,13 +406,22 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
   typewriterMode: false,
   dailyWordGoal: 4000,
   lastLostDraft: null,
+  activeBookCacheKey: null,
   bookIndexById: {},
   writingStatsById: {},
   bookPrefsById: {},
 
   loadBookContextData: async (bookId, bookRoot) => {
     const api = getApi();
-    if (!api || !bookId) return;
+    const cacheKey = normalizeBookCacheKey(bookId, bookRoot);
+    if (!api || !bookId || !cacheKey) return;
+
+    const seq = ++bookContextLoadSeq;
+    const indexSeq = (indexLoadSeqByKey.get(cacheKey) ?? 0) + 1;
+    const statsSeq = (statsLoadSeqByKey.get(cacheKey) ?? 0) + 1;
+    indexLoadSeqByKey.set(cacheKey, indexSeq);
+    statsLoadSeqByKey.set(cacheKey, statsSeq);
+    set({ activeBookCacheKey: cacheKey });
 
     const [prefsRes, indexRes, statsRes] = await Promise.all([
       api.book.getPrefs({ bookId, bookRoot }),
@@ -351,18 +431,21 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
 
     set((state) => {
       const next: Partial<EditorPrefsState> = {};
+      const isCurrentActive = seq === bookContextLoadSeq && state.activeBookCacheKey === cacheKey;
       if (prefsRes.ok) {
-        next.firstLineIndent = prefsRes.data.firstLineIndent;
-        next.entityHighlightEnabled = prefsRes.data.entityHighlightEnabled;
-        next.typewriterMode = prefsRes.data.typewriterMode;
-        next.dailyWordGoal = prefsRes.data.dailyWordGoal;
-        next.bookPrefsById = { ...state.bookPrefsById, [bookId]: prefsRes.data };
+        if (isCurrentActive) {
+          next.firstLineIndent = prefsRes.data.firstLineIndent;
+          next.entityHighlightEnabled = prefsRes.data.entityHighlightEnabled;
+          next.typewriterMode = prefsRes.data.typewriterMode;
+          next.dailyWordGoal = prefsRes.data.dailyWordGoal;
+        }
+        next.bookPrefsById = { ...state.bookPrefsById, [cacheKey]: prefsRes.data };
       }
-      if (indexRes.ok) {
-        next.bookIndexById = { ...state.bookIndexById, [bookId]: indexRes.data };
+      if (indexRes.ok && indexLoadSeqByKey.get(cacheKey) === indexSeq) {
+        next.bookIndexById = { ...state.bookIndexById, [cacheKey]: indexRes.data };
       }
-      if (statsRes.ok) {
-        next.writingStatsById = { ...state.writingStatsById, [bookId]: statsRes.data };
+      if (statsRes.ok && statsLoadSeqByKey.get(cacheKey) === statsSeq) {
+        next.writingStatsById = { ...state.writingStatsById, [cacheKey]: statsRes.data };
       }
       return next;
     });
@@ -370,22 +453,28 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
 
   refreshBookIndex: async (bookId, bookRoot) => {
     const api = getApi();
-    if (!api || !bookId) return;
+    const cacheKey = normalizeBookCacheKey(bookId, bookRoot);
+    if (!api || !bookId || !cacheKey) return;
+    const seq = (indexLoadSeqByKey.get(cacheKey) ?? 0) + 1;
+    indexLoadSeqByKey.set(cacheKey, seq);
     const res = await api.book.getIndex({ bookId, bookRoot });
-    if (res.ok) {
+    if (res.ok && indexLoadSeqByKey.get(cacheKey) === seq) {
       set((state) => ({
-        bookIndexById: { ...state.bookIndexById, [bookId]: res.data }
+        bookIndexById: { ...state.bookIndexById, [cacheKey]: res.data }
       }));
     }
   },
 
   refreshWritingStats: async (bookId, bookRoot) => {
     const api = getApi();
-    if (!api || !bookId) return;
+    const cacheKey = normalizeBookCacheKey(bookId, bookRoot);
+    if (!api || !bookId || !cacheKey) return;
+    const seq = (statsLoadSeqByKey.get(cacheKey) ?? 0) + 1;
+    statsLoadSeqByKey.set(cacheKey, seq);
     const res = await api.book.getWritingStats({ bookId, bookRoot });
-    if (res.ok) {
+    if (res.ok && statsLoadSeqByKey.get(cacheKey) === seq) {
       set((state) => ({
-        writingStatsById: { ...state.writingStatsById, [bookId]: res.data }
+        writingStatsById: { ...state.writingStatsById, [cacheKey]: res.data }
       }));
     }
   },
@@ -510,8 +599,9 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
 
   toggleFirstLineIndent: async (bookId, bookRoot) => {
     const cur = get();
+    const cacheKey = normalizeBookCacheKey(bookId, bookRoot);
     const nextVal = !cur.firstLineIndent;
-    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+    const existing = (cacheKey && cur.bookPrefsById[cacheKey]) || {
       version: 1 as const,
       dailyWordGoal: cur.dailyWordGoal,
       firstLineIndent: cur.firstLineIndent,
@@ -521,15 +611,16 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     const updated: BookPreferences = { ...existing, firstLineIndent: nextVal };
     set((s) => ({
       firstLineIndent: nextVal,
-      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+      ...(cacheKey ? { bookPrefsById: { ...s.bookPrefsById, [cacheKey]: updated } } : {})
     }));
     await persistBookPrefs(bookId, bookRoot, updated);
   },
 
   toggleEntityHighlight: async (bookId, bookRoot) => {
     const cur = get();
+    const cacheKey = normalizeBookCacheKey(bookId, bookRoot);
     const nextVal = !cur.entityHighlightEnabled;
-    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+    const existing = (cacheKey && cur.bookPrefsById[cacheKey]) || {
       version: 1 as const,
       dailyWordGoal: cur.dailyWordGoal,
       firstLineIndent: cur.firstLineIndent,
@@ -539,15 +630,16 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     const updated: BookPreferences = { ...existing, entityHighlightEnabled: nextVal };
     set((s) => ({
       entityHighlightEnabled: nextVal,
-      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+      ...(cacheKey ? { bookPrefsById: { ...s.bookPrefsById, [cacheKey]: updated } } : {})
     }));
     await persistBookPrefs(bookId, bookRoot, updated);
   },
 
   toggleTypewriterMode: async (bookId, bookRoot) => {
     const cur = get();
+    const cacheKey = normalizeBookCacheKey(bookId, bookRoot);
     const nextVal = !cur.typewriterMode;
-    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+    const existing = (cacheKey && cur.bookPrefsById[cacheKey]) || {
       version: 1 as const,
       dailyWordGoal: cur.dailyWordGoal,
       firstLineIndent: cur.firstLineIndent,
@@ -557,7 +649,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     const updated: BookPreferences = { ...existing, typewriterMode: nextVal };
     set((s) => ({
       typewriterMode: nextVal,
-      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+      ...(cacheKey ? { bookPrefsById: { ...s.bookPrefsById, [cacheKey]: updated } } : {})
     }));
     await persistBookPrefs(bookId, bookRoot, updated);
   },
@@ -604,7 +696,8 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
   setDailyWordGoal: async (goal, bookId, bookRoot) => {
     const safeGoal = Math.max(100, Math.min(200_000, Math.round(goal)));
     const cur = get();
-    const existing = (bookId && cur.bookPrefsById[bookId]) || {
+    const cacheKey = normalizeBookCacheKey(bookId, bookRoot);
+    const existing = (cacheKey && cur.bookPrefsById[cacheKey]) || {
       version: 1 as const,
       dailyWordGoal: cur.dailyWordGoal,
       firstLineIndent: cur.firstLineIndent,
@@ -614,7 +707,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     const updated: BookPreferences = { ...existing, dailyWordGoal: safeGoal };
     set((s) => ({
       dailyWordGoal: safeGoal,
-      ...(bookId ? { bookPrefsById: { ...s.bookPrefsById, [bookId]: updated } } : {})
+      ...(cacheKey ? { bookPrefsById: { ...s.bookPrefsById, [cacheKey]: updated } } : {})
     }));
     await persistBookPrefs(bookId, bookRoot, updated);
     if (bookId) {
@@ -636,6 +729,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
   syncFromAppSettings: (ep) => {
     if (!ep) return;
     set((s) => {
+      const sanitizedActions = sanitizeSelectionQuickActions(ep.selectionQuickActions);
       const next: EditorPrefsState = {
         ...s,
         expansionSyntax: ep.syntax,
@@ -643,12 +737,10 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
         expansionQuickMode: ep.quickMode,
         expansionDefaultLength: ep.defaultLength,
         autoIncludeMaterials: ep.autoIncludeMaterials,
-        selectionQuickActions:
-          ep.selectionQuickActions && ep.selectionQuickActions.length === 4
-            ? ep.selectionQuickActions
-            : s.selectionQuickActions
+        selectionQuickActions: sanitizedActions ?? s.selectionQuickActions
       };
       savePersistedGlobalPrefs({
+        prefsSchemaVersion: CURRENT_PREFS_SCHEMA_VERSION,
         livePreview: next.livePreview,
         editorComfort: next.editorComfort,
         editorWidthPreset: next.editorWidthPreset,
@@ -678,10 +770,15 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     });
   },
 
-  clearBookCaches: () =>
+  clearBookCaches: () => {
+    bookContextLoadSeq += 1;
+    indexLoadSeqByKey.clear();
+    statsLoadSeqByKey.clear();
     set({
+      activeBookCacheKey: null,
       bookIndexById: {},
       writingStatsById: {},
       bookPrefsById: {}
-    })
+    });
+  }
 }));

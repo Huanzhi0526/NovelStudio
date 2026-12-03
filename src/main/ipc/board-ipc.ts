@@ -7,6 +7,7 @@ import type {
   BoardPatchOp,
   BookVisualBoard,
   EntityGraphData,
+  ExpansionSyntaxOptions,
   IpcResult,
   OutlinePresetData
 } from "../../shared/types";
@@ -15,6 +16,7 @@ import { buildBookEntityGraph } from "../book/entity-graph";
 import { scanBookAutoOutline, scanOutlinePresetData } from "../book/outline-scanner";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
 import { resolveExistingDir } from "../book/workspace-scope";
+import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { resolveScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
@@ -31,6 +33,7 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
 export interface BoardIpcDeps {
   getActiveRoot: () => string | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
+  settingsStore?: AppSettingsStore;
   broadcastBoardChanged: (event: BoardChangedEvent) => void;
   openBoardPopoutWindow: (payload?: {
     workspaceRoot?: string;
@@ -216,8 +219,13 @@ export function registerBoardIpcHandlers(deps: BoardIpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const ep = deps.settingsStore?.load().expansionPrefs;
+        const expansionOptions: ExpansionSyntaxOptions = ep
+          ? { syntax: ep.syntax, prefix: ep.prefix }
+          : { syntax: "double", prefix: "AI" };
         return buildBookEntityGraph(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId, {
-          includeOutline: payload?.includeOutline
+          includeOutline: payload?.includeOutline,
+          expansionOptions
         });
       })
   );

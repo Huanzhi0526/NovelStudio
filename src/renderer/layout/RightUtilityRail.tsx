@@ -46,8 +46,8 @@ const CORE_RAIL_ITEMS: readonly RailItemSpec[] = [
   },
   {
     id: "kb",
-    label: "知识库",
-    title: "外部知识库与参考摘录",
+    label: "参考书架",
+    title: "参考书架与本地资料检索",
     icon: (active) => <Books size={17} weight={active ? "fill" : "regular"} />
   },
   {

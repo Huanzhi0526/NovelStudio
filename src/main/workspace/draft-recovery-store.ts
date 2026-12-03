@@ -181,6 +181,56 @@ export class DraftRecoveryStore {
     return results;
   }
 
+  /**
+   * Migrates legacy v0.5 vault-scoped crash-recovery drafts for a single book
+   * (`vaultRoot` + `<bookFolder>/<relPath>`) into `bookRoot`-scoped records.
+   * Persists each rebased draft durably BEFORE removing the legacy vault record.
+   */
+  migrateVaultBookDraftsToBookRoot(
+    vaultRoot: string,
+    bookFolderName: string,
+    bookRoot: string
+  ): number {
+    if (!existsSync(this.storageDir) || !bookFolderName.trim()) return 0;
+    const prefix = `${bookFolderName.replace(/\\/g, "/")}/`;
+    const legacyDrafts = this.listForWorkspace(vaultRoot, { pruneMatchingDisk: false });
+    if (legacyDrafts.length === 0) return 0;
+
+    const existingBookDrafts = new Map(
+      this.listForWorkspace(bookRoot, { pruneMatchingDisk: false }).map((d) => [d.relPath, d])
+    );
+
+    let migrated = 0;
+    for (const draft of legacyDrafts) {
+      if (!draft.relPath.startsWith(prefix)) continue;
+      const bookRelPath = draft.relPath.slice(prefix.length);
+      if (!bookRelPath) continue;
+
+      const existingTarget = existingBookDrafts.get(bookRelPath);
+      if (existingTarget && existingTarget.updatedAt >= draft.updatedAt) {
+        continue;
+      }
+
+      try {
+        const { filePath: newPath } = this.getDraftFilePath(bookRoot, bookRelPath);
+        writeAtomicJson(newPath, {
+          workspaceRoot: canonicalizeRoot(bookRoot),
+          relPath: normalizeRelPath(bookRelPath),
+          ...(draft.baseContentHash ? { baseContentHash: draft.baseContentHash } : {}),
+          content: draft.content,
+          updatedAt: draft.updatedAt
+        } satisfies DraftRecoveryEntry);
+        if (existsSync(newPath)) {
+          this.clearDraft(vaultRoot, draft.relPath);
+          migrated += 1;
+        }
+      } catch {
+        // Keep legacy draft untouched if rebase fails
+      }
+    }
+    return migrated;
+  }
+
   migrateRelPaths(workspaceRoot: string, pairs: readonly WorkspaceRenamedPair[]): number {
     if (pairs.length === 0 || !existsSync(this.storageDir)) return 0;
     const existing = this.listForWorkspace(workspaceRoot, { pruneMatchingDisk: false });

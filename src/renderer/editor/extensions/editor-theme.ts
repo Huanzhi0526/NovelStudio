@@ -24,9 +24,10 @@ const novelEditorBaseTheme = EditorView.theme({
     width: "var(--editor-page-width, min(88%, 900px))",
     maxWidth: "100%",
     margin: "0 auto",
-    padding: "44px var(--editor-page-pad-x, clamp(24px, 4.5vw, 56px)) 40vh",
+    padding: "14px var(--editor-page-pad-x, clamp(24px, 4.5vw, 56px)) 160px",
     caretColor: "var(--accent-primary)",
-    minHeight: "100%"
+    minHeight: "100%",
+    boxSizing: "border-box"
   },
   ".cm-line": {
     padding: "0 2px",

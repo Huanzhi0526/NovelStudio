@@ -2,14 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactM
 import { createPortal } from "react-dom";
 import {
   ArrowCounterClockwise,
+  Check,
   DotsThree,
   DownloadSimple,
   FolderOpen,
   Image,
-  Trash
+  Trash,
+  UploadSimple
 } from "@phosphor-icons/react";
 import type { BookshelfBookEntry, BookshelfCatalogState } from "../../shared/types";
+import { ModalShell } from "../layout/ModalShell";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { DEFAULT_COVER_PRESETS, resolveDefaultCoverPreset } from "./default-cover-presets";
 
 export interface BookCoverCardProps {
   entry: BookshelfBookEntry;
@@ -36,6 +40,8 @@ export function BookCoverCard({
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [savingCover, setSavingCover] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -92,38 +98,67 @@ export function BookCoverCard({
     setMenuOpen((v) => !v);
   };
 
+  const handleOpenCoverPicker = () => {
+    setMenuOpen(false);
+    setCoverPickerOpen(true);
+  };
+
+  const handleSelectPresetCover = async (presetId: string, label: string) => {
+    const api = window.novelApi;
+    if (!api?.bookshelf || savingCover) return;
+    setSavingCover(true);
+    const res = await api.bookshelf.setCoverPreset({
+      bookRoot: entry.bookRoot,
+      presetId
+    });
+    setSavingCover(false);
+    if (!res.ok) {
+      flashStatus(`更换封面失败：${res.error}`);
+      return;
+    }
+    onCatalogUpdated(res.data);
+    setCoverPickerOpen(false);
+    flashStatus(`已将《${entry.title}》封面设为「${label}」`);
+  };
+
   const handlePickAndSetCover = async () => {
     setMenuOpen(false);
     const api = window.novelApi;
-    if (!api?.bookshelf) return;
+    if (!api?.bookshelf || savingCover) return;
     const picked = await api.bookshelf.pickCoverImage();
     if (!picked.ok) {
       flashStatus(`选择封面失败：${picked.error}`);
       return;
     }
     if (picked.data.canceled || !picked.data.path) return;
+    setSavingCover(true);
     const res = await api.bookshelf.setCover({
       bookRoot: entry.bookRoot,
       imagePath: picked.data.path
     });
+    setSavingCover(false);
     if (!res.ok) {
       flashStatus(`更换封面失败：${res.error}`);
       return;
     }
     onCatalogUpdated(res.data);
+    setCoverPickerOpen(false);
     flashStatus(`已更新《${entry.title}》封面`);
   };
 
   const handleClearCover = async () => {
     setMenuOpen(false);
     const api = window.novelApi;
-    if (!api?.bookshelf) return;
+    if (!api?.bookshelf || savingCover) return;
+    setSavingCover(true);
     const res = await api.bookshelf.clearCover({ bookRoot: entry.bookRoot });
+    setSavingCover(false);
     if (!res.ok) {
       flashStatus(`恢复封面失败：${res.error}`);
       return;
     }
     onCatalogUpdated(res.data);
+    setCoverPickerOpen(false);
     flashStatus(`已恢复《${entry.title}》默认封面`);
   };
 
@@ -147,10 +182,12 @@ export function BookCoverCard({
       return;
     }
     onCatalogUpdated(res.data);
+    void useWorkspaceStore.getState().closeBookTab(entry.bookRoot, { confirmUnsaved: false });
     flashStatus(`已从书架移除《${entry.title}》（本地文件保留未删）`);
   };
 
-  const coverIndex = ((entry.coverColorIndex % 6) + 6) % 6;
+  const defaultPreset = resolveDefaultCoverPreset(entry.coverPresetId, entry.coverColorIndex);
+  const coverSrc = entry.coverDataUrl || defaultPreset.src;
 
   return (
     <article className={`ns-book-card ${isActiveBook ? "is-active-book" : ""}`}>
@@ -162,23 +199,12 @@ export function BookCoverCard({
       >
         <div className="ns-book-cover-frame">
           <span className="ns-book-cover-spine" aria-hidden="true" />
-          {entry.coverDataUrl ? (
-            <img
-              src={entry.coverDataUrl}
-              alt={entry.title}
-              className="ns-book-cover-img"
-              draggable={false}
-            />
-          ) : (
-            <div className={`ns-book-cover-art is-cover-${coverIndex}`}>
-              <div className="ns-book-cover-band" aria-hidden="true" />
-              <div className="ns-book-cover-title-art">{entry.title}</div>
-              <div className="ns-book-cover-subtitle-art">
-                {entry.chapterCount > 0 ? `${entry.chapterCount} 章` : "新作品"}
-              </div>
-            </div>
-          )}
-          {isActiveBook && <span className="ns-book-active-badge">写作中</span>}
+          <img
+            src={coverSrc}
+            alt={entry.title}
+            className="ns-book-cover-img"
+            draggable={false}
+          />
         </div>
       </button>
 
@@ -193,7 +219,10 @@ export function BookCoverCard({
         </button>
 
         <div className="ns-book-card-meta-row">
-          <span className="ns-book-card-words">{formatNetWordCount(entry.wordCount)}</span>
+          <span className="ns-book-card-words">
+            {formatNetWordCount(entry.wordCount)}
+            {isActiveBook && <span className="ns-book-active-inline"> · 写作中</span>}
+          </span>
           <button
             ref={menuBtnRef}
             type="button"
@@ -222,7 +251,7 @@ export function BookCoverCard({
               type="button"
               role="menuitem"
               className="ns-book-menu-item"
-              onClick={() => void handlePickAndSetCover()}
+              onClick={handleOpenCoverPicker}
             >
               <Image size={14} />
               <span>更换封面</span>
@@ -277,6 +306,78 @@ export function BookCoverCard({
           </div>,
           document.body
         )}
+
+      <ModalShell
+        open={coverPickerOpen}
+        onClose={() => {
+          if (!savingCover) setCoverPickerOpen(false);
+        }}
+        title="更换封面"
+        subtitle={`为《${entry.title}》挑选海报封面或上传本地图片`}
+        icon={<Image size={16} weight="duotone" style={{ color: "var(--accent-primary)" }} />}
+        size="sm"
+        footer={
+          <div className="ns-cover-picker-footer">
+            <div className="ns-cover-picker-footer-left">
+              <button
+                type="button"
+                className="ns-btn ns-btn-compact"
+                onClick={() => void handlePickAndSetCover()}
+                disabled={savingCover}
+              >
+                <UploadSimple size={13} />
+                <span>上传本地图片</span>
+              </button>
+              {entry.coverDataUrl && (
+                <button
+                  type="button"
+                  className="ns-btn ns-btn-compact ns-btn-ghost"
+                  onClick={() => void handleClearCover()}
+                  disabled={savingCover}
+                >
+                  <ArrowCounterClockwise size={13} />
+                  <span>恢复默认</span>
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact"
+              onClick={() => setCoverPickerOpen(false)}
+              disabled={savingCover}
+            >
+              关闭
+            </button>
+          </div>
+        }
+      >
+        <div className="ns-cover-preset-grid" role="group" aria-label="内置海报封面列表">
+          {DEFAULT_COVER_PRESETS.map((preset) => {
+            const isSelected = !entry.coverDataUrl && defaultPreset.id === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className={`ns-cover-preset-item ${isSelected ? "is-selected" : ""}`}
+                aria-pressed={isSelected}
+                title={preset.label}
+                disabled={savingCover}
+                onClick={() => void handleSelectPresetCover(preset.id, preset.label)}
+              >
+                <span className="ns-cover-preset-thumb">
+                  <img src={preset.src} alt={preset.label} draggable={false} />
+                  {isSelected && (
+                    <span className="ns-cover-preset-check" aria-hidden="true">
+                      <Check size={11} weight="bold" />
+                    </span>
+                  )}
+                </span>
+                <span className="ns-cover-preset-label">{preset.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </ModalShell>
     </article>
   );
 }

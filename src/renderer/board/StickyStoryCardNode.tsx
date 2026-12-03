@@ -6,27 +6,23 @@ import {
   Warning,
   X
 } from "@phosphor-icons/react";
-import { Handle, Position, useViewport, type Node, type NodeProps } from "@xyflow/react";
-import type { BookCard } from "../../shared/types";
+import {
+  Handle,
+  NodeResizer,
+  Position,
+  useViewport,
+  type NodeProps,
+  type ResizeDragEvent,
+  type ResizeParams
+} from "@xyflow/react";
 import { PathToken } from "../components/ui";
 import { useCardStore } from "../stores/card-store";
+import type {
+  StickyStoryCardFlowNode,
+  StickyStoryCardNodeData
+} from "./board-flow-builder";
 
-export interface StickyStoryCardNodeData extends Record<string, unknown> {
-  placementId: string;
-  cardId: string;
-  card: BookCard | null;
-  docPreview?: string;
-  isBrokenLink?: boolean;
-  isActiveFile: boolean;
-  isPopout?: boolean;
-  onOpenFile: (bookRelPath: string) => void;
-  onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
-  onEditPlacement: (placementId: string) => void;
-  onPinCard: (cardId: string) => void;
-  onRemovePlacement: (placementId: string) => void;
-}
-
-export type StickyStoryCardFlowNode = Node<StickyStoryCardNodeData, "stickyCard">;
+export type { StickyStoryCardFlowNode, StickyStoryCardNodeData };
 
 function projectSparklinePoints(
   points: ReadonlyArray<{ x: number; y: number }>
@@ -59,41 +55,74 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
   const card = data.card;
   const color = card?.color ?? "yellow";
 
+  const resizer = (
+    <NodeResizer
+      isVisible={Boolean(selected)}
+      minWidth={150}
+      minHeight={120}
+      maxWidth={480}
+      maxHeight={420}
+      lineClassName="ns-card-resize-line"
+      handleClassName="ns-card-resize-handle"
+      onResize={(_event: ResizeDragEvent, params: ResizeParams) => {
+        data.onResizeCardLive(
+          data.placementId,
+          Math.round(params.width),
+          Math.round(params.height),
+          Math.round(params.x),
+          Math.round(params.y)
+        );
+      }}
+      onResizeEnd={(_event: ResizeDragEvent, params: ResizeParams) => {
+        data.onResizeCardEnd(
+          data.placementId,
+          Math.round(params.width),
+          Math.round(params.height),
+          Math.round(params.x),
+          Math.round(params.y)
+        );
+      }}
+    />
+  );
+
   if (!card) {
     return (
-      <div
-        className={`ns-sticky-card is-missing ${selected ? "is-selected" : ""}`}
-        data-card-color="gray"
-      >
-        <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
-        <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
-        <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
-        <Handle id="left" type="source" position={Position.Left} className="ns-flow-handle" />
+      <>
+        {resizer}
+        <div
+          className={`ns-sticky-card is-missing ${selected ? "is-selected" : ""}`}
+          data-card-color="gray"
+        >
+          <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
+          <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
+          <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
+          <Handle id="left" type="source" position={Position.Left} className="ns-flow-handle" />
 
-        <div className="ns-sticky-card-strip" />
-        <div className="ns-sticky-card-inner">
-          <div className="ns-sticky-card-head">
-            <span className="ns-sticky-card-title">卡片已不在卡片盒</span>
-            <button
-              type="button"
-              className="ns-icon-btn ns-card-mini-btn nodrag"
-              title="从画布移除"
-              aria-label="从画布移除"
-              onClick={(e) => {
-                e.stopPropagation();
-                data.onRemovePlacement(data.placementId);
-              }}
-            >
-              <X size={12} />
-            </button>
+          <div className="ns-sticky-card-strip" />
+          <div className="ns-sticky-card-inner">
+            <div className="ns-sticky-card-head">
+              <span className="ns-sticky-card-title">卡片已不在卡片盒</span>
+              <button
+                type="button"
+                className="ns-icon-btn ns-card-mini-btn nodrag"
+                title="从画布移除"
+                aria-label="从画布移除"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  data.onRemovePlacement(data.placementId);
+                }}
+              >
+                <X size={12} />
+              </button>
+            </div>
+            {showBody && (
+              <p className="ns-sticky-card-body is-placeholder">
+                原卡片可能已被删除，可点击右上角移除此占位节点。
+              </p>
+            )}
           </div>
-          {showBody && (
-            <p className="ns-sticky-card-body is-placeholder">
-              原卡片可能已被删除，可点击右上角移除此占位节点。
-            </p>
-          )}
         </div>
-      </div>
+      </>
     );
   }
 
@@ -115,25 +144,27 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
   };
 
   return (
-    <div
-      className={[
-        "ns-sticky-card",
-        selected ? "is-selected" : "",
-        data.isActiveFile ? "is-active-file" : "",
-        !showBody ? "is-zoomed-out" : ""
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      data-card-color={color}
-      onDoubleClick={handleCardDoubleClick}
-      title={
-        isDocOrigin && !data.isBrokenLink
-          ? `双击打开 ${origin.relPath}`
-          : isStoryExport
-            ? `双击跳转到「${origin.pageName}」`
-            : card.title
-      }
-    >
+    <>
+      {resizer}
+      <div
+        className={[
+          "ns-sticky-card",
+          selected ? "is-selected" : "",
+          data.isActiveFile ? "is-active-file" : "",
+          !showBody ? "is-zoomed-out" : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        data-card-color={color}
+        onDoubleClick={handleCardDoubleClick}
+        title={
+          isDocOrigin && !data.isBrokenLink
+            ? `双击打开 ${origin.relPath}`
+            : isStoryExport
+              ? `双击跳转到「${origin.pageName}」`
+              : card.title
+        }
+      >
       <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
       <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
       <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
@@ -274,6 +305,7 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
           </>
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }

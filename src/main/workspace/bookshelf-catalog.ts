@@ -15,13 +15,21 @@ import {
   writeFileSync
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { BOOK_CONFIG_DIR, MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import {
+  BOOK_CONFIG_DIR,
+  BOOK_PREFS_FILENAME,
+  MANUSCRIPT_DIR_NAME
+} from "../../shared/brand";
 import { countNovelNetWords } from "../../shared/markdown-clean";
-import type {
-  AppSettings,
-  BookshelfBookEntry,
-  BookshelfCatalogState
+import {
+  DEFAULT_COVER_PRESET_IDS,
+  type AppSettings,
+  type BookPreferences,
+  type BookshelfBookEntry,
+  type BookshelfCatalogState
 } from "../../shared/types";
+import { createDefaultBookPrefs, validateBookPrefs } from "../book/book-config-schema";
+import { seedStarterWhiteboardIfEmpty } from "../book/board-starter-template";
 import {
   assertNoSymlinkInChain,
   assertSafePathInput,
@@ -40,7 +48,72 @@ import {
 import type { AppSettingsStore } from "./app-settings-store";
 
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
+const MAX_BOOK_PREFS_BYTES = 256 * 1024;
 const COVER_EXTENSIONS = ["png", "jpg", "jpeg", "webp"] as const;
+const VALID_COVER_PRESET_SET = new Set<string>(DEFAULT_COVER_PRESET_IDS);
+
+function validateCoverPresetId(presetId: unknown): string {
+  if (typeof presetId !== "string") {
+    throw new SandboxError("INVALID_COVER_PRESET", "封面预设 ID 格式无效");
+  }
+  const trimmed = presetId.trim();
+  if (!VALID_COVER_PRESET_SET.has(trimmed)) {
+    throw new SandboxError("INVALID_COVER_PRESET", "封面预设 ID 格式无效");
+  }
+  return trimmed;
+}
+
+function readBookCoverPresetId(realBookRoot: string): string | undefined {
+  const prefsPath = join(realBookRoot, BOOK_CONFIG_DIR, BOOK_PREFS_FILENAME);
+  if (!existsSync(prefsPath)) return undefined;
+  try {
+    const lst = lstatSync(prefsPath);
+    if (lst.isSymbolicLink() || !lst.isFile()) return undefined;
+    assertNoSymlinkInChain(realBookRoot, prefsPath);
+    const realTarget = realpathSync(prefsPath);
+    if (!isStrictlyInside(realBookRoot, realTarget)) return undefined;
+    const st = statSync(realTarget);
+    if (!st.isFile() || st.size <= 0 || st.size > MAX_BOOK_PREFS_BYTES) return undefined;
+    const parsed = JSON.parse(readFileSync(realTarget, "utf8")) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    if (typeof parsed.coverPresetId !== "string") return undefined;
+    const trimmed = parsed.coverPresetId.trim();
+    return VALID_COVER_PRESET_SET.has(trimmed) ? trimmed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeBookCoverPreset(realBookRoot: string, presetId: string): void {
+  const validPresetId = validateCoverPresetId(presetId);
+  const prefsPath = join(realBookRoot, BOOK_CONFIG_DIR, BOOK_PREFS_FILENAME);
+  assertNoSymlinkInChain(realBookRoot, prefsPath);
+
+  let basePrefs: BookPreferences = createDefaultBookPrefs();
+  if (existsSync(prefsPath)) {
+    const lst = lstatSync(prefsPath);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new SandboxError("SYMLINK_FORBIDDEN", "禁止操作符号链接配置文件");
+    }
+    const realTarget = realpathSync(prefsPath);
+    if (!isStrictlyInside(realBookRoot, realTarget)) {
+      throw new SandboxError("PATH_TRAVERSAL", "book.json 路径越界");
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(realTarget, "utf8")) as unknown;
+      basePrefs = validateBookPrefs(parsed);
+    } catch {
+      basePrefs = createDefaultBookPrefs();
+    }
+  }
+
+  const nextPrefs = validateBookPrefs({
+    ...basePrefs,
+    version: 1,
+    coverPresetId: validPresetId
+  });
+  atomicWriteInsideRoot(realBookRoot, prefsPath, `${JSON.stringify(nextPrefs, null, 2)}\n`);
+}
 
 interface DetectedImageFormat {
   ext: "png" | "jpg" | "webp";
@@ -329,6 +402,10 @@ function collectBookStats(realBookRoot: string): {
 }
 
 function resolvePrimaryVaultPath(settings: AppSettings): string | null {
+  const explicitReal = tryCanonicalizeExistingDir(settings.primaryVaultPath);
+  if (explicitReal && detectWorkspaceMode(explicitReal) === "vault") {
+    return explicitReal;
+  }
   const lastReal = tryCanonicalizeExistingDir(settings.lastWorkspacePath);
   if (lastReal && detectWorkspaceMode(lastReal) === "vault") {
     return lastReal;
@@ -353,6 +430,7 @@ function buildBookshelfEntry(params: {
 }): BookshelfBookEntry {
   const stats = collectBookStats(params.realBookRoot);
   const coverDataUrl = readBookCoverDataUrl(params.realBookRoot);
+  const coverPresetId = readBookCoverPresetId(params.realBookRoot);
   return {
     id: params.id,
     title: params.title,
@@ -364,6 +442,7 @@ function buildBookshelfEntry(params: {
     chapterCount: stats.chapterCount,
     updatedAt: stats.updatedAt,
     ...(coverDataUrl ? { coverDataUrl } : {}),
+    ...(coverPresetId ? { coverPresetId } : {}),
     coverColorIndex: computeCoverColorIndex(params.title)
   };
 }
@@ -517,6 +596,15 @@ export function clearBookCover(bookRoot: string): { cleared: boolean } {
   return { cleared };
 }
 
+export function setBookCoverPreset(bookRoot: string, presetId: string): void {
+  const validPresetId = validateCoverPresetId(presetId);
+  const realBookRoot = resolveExistingDir(bookRoot, "作品根目录");
+  // Commit authoritative preset selection in book.json BEFORE deleting any custom cover file
+  // so a write error or read-only config never destroys the user's existing custom cover.
+  writeBookCoverPreset(realBookRoot, validPresetId);
+  clearBookCover(realBookRoot);
+}
+
 export function setPrimaryVaultFolder(
   settingsStore: AppSettingsStore,
   vaultPath: string
@@ -528,6 +616,7 @@ export function setPrimaryVaultFolder(
       "所选目录为单部作品目录，请使用「导入本地作品」或选择包含多部作品的总书库目录"
     );
   }
+  settingsStore.update({ primaryVaultPath: realVault });
   settingsStore.recordRecentWorkspace({
     path: realVault,
     name: basename(realVault) || realVault,
@@ -538,7 +627,12 @@ export function setPrimaryVaultFolder(
 
 export function createBookshelfBook(
   settingsStore: AppSettingsStore,
-  payload: { title: string; parentDir?: string; coverImagePath?: string }
+  payload: {
+    title: string;
+    parentDir?: string;
+    coverImagePath?: string;
+    coverPresetId?: string;
+  }
 ): {
   bookRoot: string;
   workspaceRoot: string;
@@ -557,10 +651,14 @@ export function createBookshelfBook(
   }
   assertNotInsideProtectedBookTree(targetParent);
 
-  // Pre-validate cover image before creating any files on disk
+  // Pre-validate cover image and preset ID before creating any files on disk
   const validatedCover = payload.coverImagePath?.trim()
     ? readAndValidateCoverImage(payload.coverImagePath.trim())
     : null;
+  const validatedPresetId =
+    payload.coverPresetId !== undefined && payload.coverPresetId.trim() !== ""
+      ? validateCoverPresetId(payload.coverPresetId)
+      : undefined;
 
   const bookDir = resolve(targetParent, title);
   if (existsSync(bookDir)) {
@@ -575,12 +673,12 @@ export function createBookshelfBook(
       throw new SandboxError("PATH_TRAVERSAL", "新建作品目录越界");
     }
 
-    scaffoldBookFolder(realBook, title);
-    const firstChapterAbs = join(realBook, MANUSCRIPT_DIR_NAME, "第一章.md");
-    if (!existsSync(firstChapterAbs)) {
-      atomicWriteInsideRoot(realBook, firstChapterAbs, "");
-    }
+    scaffoldBookFolder(realBook, title, { includePresetSubfolders: true });
+    seedStarterWhiteboardIfEmpty(realBook);
 
+    if (validatedPresetId) {
+      writeBookCoverPreset(realBook, validatedPresetId);
+    }
     if (validatedCover) {
       writeValidatedCoverToBook(realBook, validatedCover);
     }

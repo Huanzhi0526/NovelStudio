@@ -11,6 +11,7 @@ import {
 } from "../../shared/brand";
 import type { BookContextInfo, WorkspaceMode } from "../../shared/types";
 import { createDefaultBookPrefs } from "./book-config-schema";
+import { seedStarterWhiteboardIfEmpty } from "./board-starter-template";
 import {
   assertSafePathInput,
   atomicWriteInsideRoot,
@@ -19,6 +20,16 @@ import {
 } from "./book-sandbox-fs";
 
 const BOOK_SCAFFOLD_FOLDERS = [MANUSCRIPT_DIR_NAME, "大纲", "人物", "设定"] as const;
+export const NEW_BOOK_PRESET_SUBFOLDERS = [
+  "大纲/卷纲一",
+  "人物/主角",
+  "人物/配角",
+  "设定/世界观",
+  "设定/势力与设定",
+  `${MANUSCRIPT_DIR_NAME}/第一卷`,
+  `${MANUSCRIPT_DIR_NAME}/第二卷`
+] as const;
+export const NEW_BOOK_STARTER_CHAPTER_REL = `${MANUSCRIPT_DIR_NAME}/第一卷/第1章 新章节.md`;
 const TEMPLATE_DIR_NAMES = new Set(["模板", "templates"]);
 const INVALID_TITLE_CHARS_RE = /[<>:"/\\|?*\x00-\x1f]/;
 const PLACEHOLDER_ZH_RE = /^未命名(?:\s*\d+)?$/;
@@ -128,7 +139,8 @@ export function listWorkspaceBooks(workspaceRoot: string): {
  */
 export function scaffoldBookFolder(
   bookDir: string,
-  bookTitle?: string
+  bookTitle?: string,
+  options?: { includePresetSubfolders?: boolean }
 ): { scaffolded: boolean; bookRoot: string } {
   assertSafePathInput(bookDir, "作品目录");
   if (!isAbsolute(bookDir)) {
@@ -149,6 +161,16 @@ export function scaffoldBookFolder(
 
   for (const folder of BOOK_SCAFFOLD_FOLDERS) {
     mkdirSync(join(realBook, folder), { recursive: true });
+  }
+
+  if (options?.includePresetSubfolders) {
+    for (const sub of NEW_BOOK_PRESET_SUBFOLDERS) {
+      mkdirSync(join(realBook, sub), { recursive: true });
+    }
+    const starterChapterAbs = join(realBook, NEW_BOOK_STARTER_CHAPTER_REL);
+    if (!existsSync(starterChapterAbs)) {
+      atomicWriteInsideRoot(realBook, starterChapterAbs, "");
+    }
   }
 
   const agentsPath = join(realBook, AGENTS_FILENAME);
@@ -217,7 +239,8 @@ export function createNewBook(workspaceRoot: string, rawTitle: string): BookCont
   if (!isStrictlyInside(realRoot, realBook)) {
     throw new SandboxError("PATH_TRAVERSAL", "新建作品目录越界");
   }
-  scaffoldBookFolder(realBook, title);
+  scaffoldBookFolder(realBook, title, { includePresetSubfolders: true });
+  seedStarterWhiteboardIfEmpty(realBook);
   return {
     id: title,
     title,

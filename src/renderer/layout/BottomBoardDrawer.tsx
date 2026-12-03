@@ -11,7 +11,7 @@ import { formatShortcut } from "../../shared/shortcut-label";
 import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
 import { BoardPageTabs } from "../board/BoardPageTabs";
 import { useBoardStore } from "../stores/board-store";
-import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { getActiveFileNetWords, useWorkspaceStore } from "../stores/workspace-store";
 
 export function BottomBoardDrawer() {
@@ -43,7 +43,9 @@ export function BottomBoardDrawer() {
     { openFiles, activeRelPath },
     { syntax: expansionSyntax, prefix: expansionPrefix }
   );
-  const activeBookStats = activeBook ? writingStatsById[activeBook.id] : undefined;
+  const activeBookStats = activeBook
+    ? writingStatsById[normalizeBookCacheKey(activeBook.id, activeBook.bookRoot)]
+    : undefined;
 
   const formatBookTotal = (words: number): string => {
     if (words >= 10000) {
@@ -104,7 +106,7 @@ export function BottomBoardDrawer() {
       title: activeBook?.title
     });
     if (!res.ok) {
-      flashStatus(`弹出独立看板失败：${res.error}`);
+      flashStatus(`弹出独立白板失败：${res.error}`);
     }
   };
 
@@ -114,13 +116,13 @@ export function BottomBoardDrawer() {
         <section
           className={`ns-bottom-drawer ${bottomDrawerMaximized ? "is-maximized" : ""}`}
           style={bottomDrawerMaximized ? undefined : { height: `${bottomDrawerHeight}px` }}
-          aria-label="底部图形化故事看板"
+          aria-label="底部白板"
         >
           {!bottomDrawerMaximized && (
             <div
               className="ns-drawer-resizer"
               onPointerDown={handleResizePointerDown}
-              title="上下拖拽调节看板高度"
+              title="上下拖拽调节白板高度"
             />
           )}
 
@@ -141,7 +143,7 @@ export function BottomBoardDrawer() {
                 type="button"
                 className="ns-icon-btn"
                 title="弹出到独立窗口"
-                aria-label="弹出故事看板到独立窗口"
+                aria-label="弹出白板到独立窗口"
                 onClick={() => void handlePopoutBoard()}
               >
                 <ArrowSquareOut size={14} />
@@ -157,7 +159,7 @@ export function BottomBoardDrawer() {
               <button
                 type="button"
                 className="ns-icon-btn"
-                title={`收起故事看板 (${formatShortcut("Alt+B")})`}
+                title={`收起白板 (${formatShortcut("Alt+B")})`}
                 onClick={toggleBottomDrawer}
               >
                 <CaretDown size={15} />
@@ -182,10 +184,10 @@ export function BottomBoardDrawer() {
             type="button"
             className={`ns-board-pill ${bottomDrawerOpen ? "is-active" : ""}`}
             onClick={toggleBottomDrawer}
-            title={`唤起/收起图形化故事看板 (${formatShortcut("Alt+B")})`}
+            title={`唤起/收起白板 (${formatShortcut("Alt+B")})`}
           >
             <ChartBar size={13} />
-            <span>看板</span>
+            <span>白板</span>
           </button>
 
           {activeRelPath && (

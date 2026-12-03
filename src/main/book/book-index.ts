@@ -7,6 +7,11 @@ import {
   MANUSCRIPT_DIR_NAME
 } from "../../shared/brand";
 import {
+  compileEntityMatcher,
+  findFirstEntityOccurrencesInText,
+  isGenericEntityTerm
+} from "../../shared/entity-matcher";
+import {
   cleanMarkdownForPrompt,
   extractWikiLinks,
   parseFrontmatterAliases,
@@ -19,8 +24,10 @@ import type {
   BookNoteIndexItem,
   BookNoteKind,
   EntityDictionaryItem,
+  ExpansionSyntaxOptions,
   MaterialCandidate,
   MaterialKind,
+  OutgoingLinkHit,
   ResolvedMaterial,
   WorkspaceMode
 } from "../../shared/types";
@@ -30,23 +37,6 @@ import { resolveExistingDir } from "./workspace-scope";
 const FORBIDDEN_DIRS = new Set([".git", ".obsidian", ".trash", ".novel-studio", "node_modules"]);
 const ENTITY_SOURCE_FOLDERS = new Set(["人物", "人设", "角色", "设定", "世界观", "资料"]);
 const MATERIAL_FOLDER_SET = new Set<string>(DEFAULT_MATERIAL_FOLDERS);
-const GENERIC_ENTITY_TERMS = new Set([
-  "大纲",
-  "人物",
-  "人设",
-  "角色",
-  "设定",
-  "世界观",
-  "资料",
-  "细纲",
-  "剧情",
-  "索引",
-  "总览",
-  "未命名",
-  "untitled",
-  "agents",
-  "创作日志"
-]);
 
 function toPosixRel(fromDir: string, targetFile: string): string {
   return relative(fromDir, targetFile).split(/[\\/]+/).join("/");
@@ -144,6 +134,43 @@ function extractLineLinkTargets(line: string): string[] {
   return targets;
 }
 
+function formatLineSnippet(line: string): string {
+  const trimmed = line.trim();
+  return trimmed.length > 160 ? `${trimmed.slice(0, 159).trimEnd()}…` : trimmed;
+}
+
+function computeLineStarts(normalizedText: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < normalizedText.length; i++) {
+    if (normalizedText.charCodeAt(i) === 10) {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function offsetToLineNumber(lineStarts: number[], offset: number): number {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid] <= offset) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return Math.max(1, hi + 1);
+}
+
+function normalizeExplicitTerm(rawTarget: string, fallbackTitle: string): string {
+  const withoutHeading = rawTarget.split("#")[0].trim().replace(/\\/g, "/");
+  const noExt = withoutHeading.replace(/\.md$/i, "").replace(/^\/+/, "");
+  const slashIdx = noExt.lastIndexOf("/");
+  const base = (slashIdx >= 0 ? noExt.slice(slashIdx + 1) : noExt).trim();
+  return base || fallbackTitle;
+}
+
 function buildEntityDictionary(
   rawEntries: Array<{ note: BookNoteIndexItem }>
 ): EntityDictionaryItem[] {
@@ -159,7 +186,7 @@ function buildEntityDictionary(
     for (const rawTerm of candidates) {
       const term = rawTerm.trim();
       if (term.length < 2) continue;
-      if (GENERIC_ENTITY_TERMS.has(term.toLowerCase())) continue;
+      if (isGenericEntityTerm(term)) continue;
       const key = term.toLowerCase();
       if (!byTermLower.has(key)) {
         byTermLower.set(key, {
@@ -181,13 +208,14 @@ function buildEntityDictionary(
 }
 
 /**
- * Builds an in-memory note index, anti-eat-book entity dictionary, and backlinks map for one book.
+ * Builds an in-memory note index, anti-eat-book entity dictionary, and bidirectional links map for one book.
  */
 export function buildBookIndex(
   workspaceRoot: string,
   bookRoot: string,
   _mode: WorkspaceMode,
-  bookId: string
+  bookId: string,
+  opts: { expansionOptions?: ExpansionSyntaxOptions } = {}
 ): BookIndexData {
   const realWorkspaceRoot = resolveExistingDir(workspaceRoot, "工作区根目录");
   const realBookRoot = resolveExistingDir(bookRoot, "作品根目录");
@@ -233,8 +261,10 @@ export function buildBookIndex(
 
   const notes = parsedNotes.map((p) => p.note);
   const entities = buildEntityDictionary(parsedNotes);
+  const compiledMatcher = compileEntityMatcher(entities);
 
   // Build target lookup maps for fast backlink resolution
+  const byRelPath = new Map<string, BookNoteIndexItem>();
   const byRelNoExt = new Map<string, BookNoteIndexItem>();
   const byBookRelNoExt = new Map<string, BookNoteIndexItem>();
   const byTerm = new Map<string, BookNoteIndexItem[]>();
@@ -250,6 +280,7 @@ export function buildBookIndex(
   };
 
   for (const note of notes) {
+    byRelPath.set(note.relPath, note);
     byRelNoExt.set(note.relPath.replace(/\.md$/i, "").toLowerCase(), note);
     byBookRelNoExt.set(note.bookRelPath.replace(/\.md$/i, "").toLowerCase(), note);
     pushTerm(note.name, note);
@@ -260,10 +291,14 @@ export function buildBookIndex(
   }
 
   const backlinksByTarget: Record<string, BacklinkHit[]> = {};
+  const outgoingBySource: Record<string, OutgoingLinkHit[]> = {};
 
   for (const { note: sourceNote, raw } of parsedNotes) {
-    const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+    const normalizedRaw = raw.replace(/\r\n?/g, "\n");
+    const lines = normalizedRaw.split("\n");
     const seenPerLine = new Set<string>();
+    const explicitTargetSet = new Set<string>();
+    const outgoingByTarget = new Map<string, OutgoingLinkHit>();
 
     for (let idx = 0; idx < lines.length; idx++) {
       const line = lines[idx];
@@ -287,23 +322,84 @@ export function buildBookIndex(
 
         for (const targetNote of matchedTargets) {
           if (targetNote.relPath === sourceNote.relPath) continue;
+          const snippet = formatLineSnippet(line);
+          explicitTargetSet.add(targetNote.relPath);
+
+          if (!outgoingByTarget.has(targetNote.relPath)) {
+            outgoingByTarget.set(targetNote.relPath, {
+              targetRelPath: targetNote.relPath,
+              targetBookRelPath: targetNote.bookRelPath,
+              targetTitle: targetNote.title,
+              targetKind: targetNote.kind,
+              term: normalizeExplicitTerm(rawTarget, targetNote.title),
+              lineNumber: idx + 1,
+              snippet,
+              source: "wikilink"
+            });
+          }
+
           const dedupeKey = `${targetNote.relPath}::${idx + 1}`;
           if (seenPerLine.has(dedupeKey)) continue;
           seenPerLine.add(dedupeKey);
 
-          const trimmedLine = line.trim();
-          const snippet =
-            trimmedLine.length > 160 ? `${trimmedLine.slice(0, 159).trimEnd()}…` : trimmedLine;
           const list = backlinksByTarget[targetNote.relPath] ?? [];
           list.push({
             sourceRelPath: sourceNote.relPath,
             sourceTitle: sourceNote.title,
             lineNumber: idx + 1,
-            snippet
+            snippet,
+            source: "wikilink"
           });
           backlinksByTarget[targetNote.relPath] = list;
         }
       }
+    }
+
+    const autoMatches = findFirstEntityOccurrencesInText(normalizedRaw, entities, {
+      selfRelPath: sourceNote.relPath,
+      compiledMatcher,
+      expansionOptions: opts.expansionOptions
+    });
+    if (autoMatches.length > 0) {
+      const lineStarts = computeLineStarts(normalizedRaw);
+      for (const match of autoMatches) {
+        const targetNote = byRelPath.get(match.entity.relPath);
+        if (!targetNote || targetNote.relPath === sourceNote.relPath) continue;
+
+        const lineNumber = offsetToLineNumber(lineStarts, match.from);
+        const snippet = formatLineSnippet(lines[lineNumber - 1] ?? "");
+
+        if (!outgoingByTarget.has(targetNote.relPath)) {
+          outgoingByTarget.set(targetNote.relPath, {
+            targetRelPath: targetNote.relPath,
+            targetBookRelPath: targetNote.bookRelPath,
+            targetTitle: targetNote.title,
+            targetKind: targetNote.kind,
+            term: match.entity.term,
+            lineNumber,
+            snippet,
+            source: "auto"
+          });
+        }
+
+        if (!explicitTargetSet.has(targetNote.relPath)) {
+          const list = backlinksByTarget[targetNote.relPath] ?? [];
+          list.push({
+            sourceRelPath: sourceNote.relPath,
+            sourceTitle: sourceNote.title,
+            lineNumber,
+            snippet,
+            source: "auto"
+          });
+          backlinksByTarget[targetNote.relPath] = list;
+        }
+      }
+    }
+
+    if (outgoingByTarget.size > 0) {
+      outgoingBySource[sourceNote.relPath] = Array.from(outgoingByTarget.values()).sort(
+        (a, b) => a.lineNumber - b.lineNumber
+      );
     }
   }
 
@@ -311,7 +407,8 @@ export function buildBookIndex(
     bookId,
     notes,
     entities,
-    backlinksByTarget
+    backlinksByTarget,
+    outgoingBySource
   };
 }
 

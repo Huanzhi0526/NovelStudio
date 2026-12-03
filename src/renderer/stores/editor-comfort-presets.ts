@@ -149,7 +149,7 @@ export function resolveEditorFontFamily(preset: EditorFontPreset, customFont: st
       const primary = hasCommaOrQuote ? cleaned : `"${cleaned}"`;
       return `${primary}, "Noto Sans SC", "PingFang SC", sans-serif`;
     }
-    return EDITOR_FONT_PRESETS["noto-serif"].fontFamily;
+    return EDITOR_FONT_PRESETS["sans"].fontFamily;
   }
   return (EDITOR_FONT_PRESETS[preset] ?? EDITOR_FONT_PRESETS["sans"]).fontFamily;
 }

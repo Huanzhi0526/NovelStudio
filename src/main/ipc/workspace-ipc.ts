@@ -17,7 +17,7 @@ import type {
   WorkspaceSnapshot,
   WriteWorkspaceFileResult
 } from "../../shared/types";
-import { SandboxError } from "../book/book-sandbox-fs";
+import { isStrictlyInside, SandboxError } from "../book/book-sandbox-fs";
 import {
   buildWorkspaceSnapshot,
   createDemoVaultWorkspace,
@@ -41,6 +41,7 @@ import {
   listBookshelfCatalog,
   removeBookFromBookshelf,
   setBookCoverFromFile,
+  setBookCoverPreset,
   setPrimaryVaultFolder
 } from "../workspace/bookshelf-catalog";
 import { WorkspaceFileWatcher } from "../workspace/file-watcher";
@@ -90,11 +91,36 @@ function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
 export class WorkspaceRuntimeController {
   private activeRoot: string | null = null;
   private watcher: WorkspaceFileWatcher | null = null;
+  private transitionQueue: Promise<unknown> = Promise.resolve();
   private readonly recentSelfWrites = new Map<string, { expiresAt: number; contentHash: string }>();
   private readonly deps: WorkspaceIpcControllerDeps;
 
   constructor(deps: WorkspaceIpcControllerDeps) {
     this.deps = deps;
+  }
+
+  private enqueueTransition<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.transitionQueue.then(fn, fn);
+    this.transitionQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  private assertExpectedActiveRoot(expectedWorkspaceRoot?: string): string {
+    const active = this.requireActiveRoot();
+    if (expectedWorkspaceRoot?.trim()) {
+      const reqReal = resolveExistingDir(expectedWorkspaceRoot.trim(), "工作区根目录");
+      const same =
+        process.platform === "win32"
+          ? reqReal.toLowerCase() === active.toLowerCase()
+          : reqReal === active;
+      if (!same) {
+        throw new SandboxError("STALE_WORKSPACE", "工作区已切换，操作已取消");
+      }
+    }
+    return active;
   }
 
   private normalizeSelfWriteKey(workspaceRoot: string, relPath: string): string {
@@ -227,11 +253,39 @@ export class WorkspaceRuntimeController {
       this.watcher.start();
     }
 
-    this.deps.settingsStore.recordRecentWorkspace({
-      path: snapshot.workspaceRoot,
-      name: snapshot.workspaceName,
-      mode: snapshot.mode
-    });
+    // Preserve primary multi-book vault in primaryVaultPath / lastWorkspacePath / recentWorkspaces
+    // whenever opening any child book folder (initialized or uninitialized) strictly inside a known vault.
+    const currentSettings = this.deps.settingsStore.load();
+    const candidateVaults: string[] = [];
+    if (currentSettings.primaryVaultPath) {
+      candidateVaults.push(currentSettings.primaryVaultPath);
+    }
+    if (currentSettings.lastWorkspacePath) {
+      candidateVaults.push(currentSettings.lastWorkspacePath);
+    }
+    for (const recent of currentSettings.recentWorkspaces) {
+      if (recent.mode === "vault") candidateVaults.push(recent.path);
+    }
+    let insideKnownVault = false;
+    for (const vaultCandidate of candidateVaults) {
+      try {
+        const realVault = resolveExistingDir(vaultCandidate, "主书库目录");
+        if (isStrictlyInside(realVault, realRoot)) {
+          insideKnownVault = true;
+          break;
+        }
+      } catch {
+        // ignore stale path
+      }
+    }
+
+    if (!insideKnownVault) {
+      this.deps.settingsStore.recordRecentWorkspace({
+        path: snapshot.workspaceRoot,
+        name: snapshot.workspaceName,
+        mode: snapshot.mode
+      });
+    }
 
     return snapshot;
   }
@@ -305,15 +359,17 @@ export class WorkspaceRuntimeController {
 
           const target = workspaceRoot?.trim() || this.deps.settingsStore.load().lastWorkspacePath;
           if (!target) return null;
-          try {
-            return await this.openWorkspaceInternal(target);
-          } catch (err) {
-            if (!workspaceRoot) {
-              this.deps.settingsStore.setLastWorkspacePath(null);
-              return null;
+          return this.enqueueTransition(async () => {
+            try {
+              return await this.openWorkspaceInternal(target);
+            } catch (err) {
+              if (!workspaceRoot) {
+                this.deps.settingsStore.setLastWorkspacePath(null);
+                return null;
+              }
+              throw err;
             }
-            throw err;
-          }
+          });
         })
     );
 
@@ -340,7 +396,7 @@ export class WorkspaceRuntimeController {
             targetParent = picked.filePaths[0];
           }
           const demoPath = createDemoVaultWorkspace(targetParent);
-          return this.openWorkspaceInternal(demoPath);
+          return this.enqueueTransition(() => this.openWorkspaceInternal(demoPath));
         })
     );
 
@@ -360,12 +416,14 @@ export class WorkspaceRuntimeController {
     );
 
     ipcMain.handle("workspace:close", (event): Promise<IpcResult<null>> =>
-      wrapIpc(async () => {
+      wrapIpc(() => {
         assertTrustedIpcSender(event);
-        await this.stopWatcher();
-        this.activeRoot = null;
-        this.deps.settingsStore.setLastWorkspacePath(null);
-        return null;
+        return this.enqueueTransition(async () => {
+          await this.stopWatcher();
+          this.activeRoot = null;
+          this.deps.settingsStore.setLastWorkspacePath(null);
+          return null;
+        });
       })
     );
 
@@ -510,11 +568,11 @@ export class WorkspaceRuntimeController {
       "file:create",
       (
         event,
-        payload: { relPath: string; content?: string }
+        payload: { relPath: string; content?: string; workspaceRoot?: string }
       ): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>> =>
         wrapIpc(() => {
           assertTrustedIpcSender(event);
-          const root = this.requireActiveRoot();
+          const root = this.assertExpectedActiveRoot(payload?.workspaceRoot);
           const created = createWorkspaceFile(root, payload.relPath, payload.content);
           return { relPath: created.relPath, snapshot: buildWorkspaceSnapshot(root) };
         })
@@ -522,10 +580,17 @@ export class WorkspaceRuntimeController {
 
     ipcMain.handle(
       "file:createFolder",
-      (event, relPath: string): Promise<IpcResult<{ relPath: string; scaffolded: boolean; snapshot: WorkspaceSnapshot }>> =>
+      (
+        event,
+        payloadOrRelPath: string | { relPath: string; workspaceRoot?: string }
+      ): Promise<IpcResult<{ relPath: string; scaffolded: boolean; snapshot: WorkspaceSnapshot }>> =>
         wrapIpc(() => {
           assertTrustedIpcSender(event);
-          const root = this.requireActiveRoot();
+          const relPath =
+            typeof payloadOrRelPath === "string" ? payloadOrRelPath : payloadOrRelPath?.relPath;
+          const reqRoot =
+            typeof payloadOrRelPath === "string" ? undefined : payloadOrRelPath?.workspaceRoot;
+          const root = this.assertExpectedActiveRoot(reqRoot);
           const created = createWorkspaceFolder(root, relPath);
           return { ...created, snapshot: buildWorkspaceSnapshot(root) };
         })
@@ -535,11 +600,28 @@ export class WorkspaceRuntimeController {
       "file:rename",
       (
         event,
-        payload: { relPath: string; newName: string }
+        payload: { relPath: string; newName: string; workspaceRoot?: string }
       ): Promise<IpcResult<RenameWorkspaceEntryResult & { snapshot: WorkspaceSnapshot }>> =>
         wrapIpc(() => {
           assertTrustedIpcSender(event);
-          const root = this.deps.getBoundPopoutRoot?.(event.sender.id) ?? this.requireActiveRoot();
+          const boundPopout = this.deps.getBoundPopoutRoot?.(event.sender.id) ?? null;
+          let root: string;
+          if (boundPopout) {
+            root = boundPopout;
+            if (payload?.workspaceRoot?.trim()) {
+              const realBound = resolveExistingDir(boundPopout, "工作区根目录");
+              const realReq = resolveExistingDir(payload.workspaceRoot.trim(), "工作区根目录");
+              const same =
+                process.platform === "win32"
+                  ? realBound.toLowerCase() === realReq.toLowerCase()
+                  : realBound === realReq;
+              if (!same) {
+                throw new SandboxError("STALE_WORKSPACE", "工作区已切换，操作已取消");
+              }
+            }
+          } else {
+            root = this.assertExpectedActiveRoot(payload?.workspaceRoot);
+          }
           const res = renameWorkspaceEntry(root, payload.relPath, payload.newName);
           this.deps.onEntryRenamed?.({
             workspaceRoot: root,
@@ -558,10 +640,17 @@ export class WorkspaceRuntimeController {
 
     ipcMain.handle(
       "file:delete",
-      (event, relPath: string): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>> =>
+      (
+        event,
+        payloadOrRelPath: string | { relPath: string; workspaceRoot?: string }
+      ): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>> =>
         wrapIpc(() => {
           assertTrustedIpcSender(event);
-          const root = this.requireActiveRoot();
+          const relPath =
+            typeof payloadOrRelPath === "string" ? payloadOrRelPath : payloadOrRelPath?.relPath;
+          const reqRoot =
+            typeof payloadOrRelPath === "string" ? undefined : payloadOrRelPath?.workspaceRoot;
+          const root = this.assertExpectedActiveRoot(reqRoot);
           const res = deleteWorkspaceEntry(root, relPath);
           return { relPath: res.relPath, snapshot: buildWorkspaceSnapshot(root) };
         })
@@ -662,7 +751,7 @@ export class WorkspaceRuntimeController {
       "bookshelf:createBook",
       (
         event,
-        payload: { title: string; parentDir?: string; coverImagePath?: string }
+        payload: { title: string; parentDir?: string; coverImagePath?: string; coverPresetId?: string }
       ): Promise<
         IpcResult<{
           bookRoot: string;
@@ -720,6 +809,23 @@ export class WorkspaceRuntimeController {
           });
           const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
           setBookCoverFromFile(realBook, payload.imagePath);
+          return listBookshelfCatalog(this.deps.settingsStore);
+        })
+    );
+
+    ipcMain.handle(
+      "bookshelf:setCoverPreset",
+      (
+        event,
+        payload: { bookRoot: string; presetId: string }
+      ): Promise<IpcResult<BookshelfCatalogState>> =>
+        wrapIpc(() => {
+          assertTrustedIpcSender(event, {
+            requireMainWindow: true,
+            mainWindow: this.deps.getMainWindow()
+          });
+          const realBook = assertRegisteredBookshelfBook(this.deps.settingsStore, payload.bookRoot);
+          setBookCoverPreset(realBook, payload.presetId);
           return listBookshelfCatalog(this.deps.settingsStore);
         })
     );

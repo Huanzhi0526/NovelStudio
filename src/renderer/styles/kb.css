@@ -150,6 +150,24 @@
   max-width: none;
 }
 
+.ns-kb-results-dropzone.ns-ui-dropzone {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  border: 2px dashed transparent;
+  background: transparent;
+  align-items: stretch;
+  justify-content: flex-start;
+  color: var(--text-primary);
+}
+
+.ns-kb-results-dropzone.ns-ui-dropzone.is-drag-over {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent-soft);
+}
+
 .ns-kb-results {
   flex: 1;
   min-height: 0;
@@ -342,70 +360,20 @@
   transition: width var(--duration-fast) var(--ease-standard);
 }
 
-.ns-kb-legacy-details {
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  padding: 8px 12px;
+.ns-kb-settings-pane {
+  gap: 18px;
 }
 
-.ns-kb-legacy-summary {
-  cursor: pointer;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.ns-kb-legacy-body {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ns-kb-disclosure {
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  overflow: hidden;
-}
-
-.ns-kb-disclosure-trigger {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
+.ns-kb-peer-divider {
   border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: var(--fs-md);
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.ns-kb-disclosure-trigger:hover {
-  background-color: var(--bg-hover);
-}
-
-.ns-kb-disclosure-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.ns-kb-disclosure-body {
-  padding: 12px 14px 14px;
   border-top: 1px solid var(--border-subtle);
+  margin: 2px 0;
+}
+
+.ns-kb-shelf-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .ns-kb-local-dropzone {

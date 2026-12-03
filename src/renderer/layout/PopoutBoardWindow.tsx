@@ -135,7 +135,7 @@ export function PopoutBoardWindow({
       <header className="ns-popout-header">
         <div className="ns-popout-title-group">
           <BookOpenText size={14} weight="duotone" style={{ color: "var(--accent-primary)" }} />
-          <span className="ns-brand-name">故事看板</span>
+          <span className="ns-brand-name">白板</span>
           {bookOptions.length > 0 && (
             <FlatSelect
               compact

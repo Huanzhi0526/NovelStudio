@@ -146,6 +146,7 @@ export interface NovelBridgeApi {
       title: string;
       parentDir?: string;
       coverImagePath?: string;
+      coverPresetId?: string;
     }): Promise<
       IpcResult<{
         bookRoot: string;
@@ -158,6 +159,10 @@ export interface NovelBridgeApi {
     setCover(payload: {
       bookRoot: string;
       imagePath: string;
+    }): Promise<IpcResult<BookshelfCatalogState>>;
+    setCoverPreset(payload: {
+      bookRoot: string;
+      presetId: string;
     }): Promise<IpcResult<BookshelfCatalogState>>;
     clearCover(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
     removeFromShelf(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
@@ -197,15 +202,21 @@ export interface NovelBridgeApi {
     create(payload: {
       relPath: string;
       content?: string;
+      workspaceRoot?: string;
     }): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>>;
     createFolder(
-      relPath: string
+      relPath: string,
+      workspaceRoot?: string
     ): Promise<IpcResult<{ relPath: string; scaffolded: boolean; snapshot: WorkspaceSnapshot }>>;
     rename(payload: {
       relPath: string;
       newName: string;
+      workspaceRoot?: string;
     }): Promise<IpcResult<RenameWorkspaceEntryResult & { snapshot: WorkspaceSnapshot }>>;
-    delete(relPath: string): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>>;
+    delete(
+      relPath: string,
+      workspaceRoot?: string
+    ): Promise<IpcResult<{ relPath: string; snapshot: WorkspaceSnapshot }>>;
     readImageDataUrl(payload: {
       relPath: string;
       bookRoot?: string;
@@ -433,6 +444,7 @@ export interface NovelBridgeApi {
     getOverview(bookKey?: string | null): Promise<IpcResult<KbOverview>>;
     pickAndAddMount(payload?: {
       bookKey?: string | null;
+      rootPath?: string;
       name?: string;
       enabledByDefault?: boolean;
     }): Promise<IpcResult<KbPickMountResult>>;
@@ -616,6 +628,7 @@ const novelApi: NovelBridgeApi = {
     createBook: (payload) => ipcRenderer.invoke("bookshelf:createBook", payload),
     pickCoverImage: () => ipcRenderer.invoke("bookshelf:pickCoverImage"),
     setCover: (payload) => ipcRenderer.invoke("bookshelf:setCover", payload),
+    setCoverPreset: (payload) => ipcRenderer.invoke("bookshelf:setCoverPreset", payload),
     clearCover: (payload) => ipcRenderer.invoke("bookshelf:clearCover", payload),
     removeFromShelf: (payload) => ipcRenderer.invoke("bookshelf:removeFromShelf", payload),
     revealFolder: (payload) => ipcRenderer.invoke("bookshelf:revealFolder", payload)
@@ -634,9 +647,11 @@ const novelApi: NovelBridgeApi = {
       ipcRenderer.invoke("file:read", workspaceRoot ? { relPath, workspaceRoot } : relPath),
     write: (payload) => ipcRenderer.invoke("file:write", payload),
     create: (payload) => ipcRenderer.invoke("file:create", payload),
-    createFolder: (relPath) => ipcRenderer.invoke("file:createFolder", relPath),
+    createFolder: (relPath, workspaceRoot) =>
+      ipcRenderer.invoke("file:createFolder", workspaceRoot ? { relPath, workspaceRoot } : relPath),
     rename: (payload) => ipcRenderer.invoke("file:rename", payload),
-    delete: (relPath) => ipcRenderer.invoke("file:delete", relPath),
+    delete: (relPath, workspaceRoot) =>
+      ipcRenderer.invoke("file:delete", workspaceRoot ? { relPath, workspaceRoot } : relPath),
     readImageDataUrl: (payload) => ipcRenderer.invoke("file:readImageDataUrl", payload)
   },
   board: {

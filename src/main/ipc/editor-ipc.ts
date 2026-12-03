@@ -6,6 +6,7 @@ import type {
   ExpansionGenerateRequest,
   ExpansionGenerateResponse,
   ExpansionStreamEvent,
+  ExpansionSyntaxOptions,
   IpcResult,
   ResolvedMaterial
 } from "../../shared/types";
@@ -25,11 +26,13 @@ import {
   runExpansionGeneration
 } from "../llm/expansion-contract";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
+import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface EditorIpcDeps {
   getWorkspaceRootForSender: (senderId: number) => string | null;
   statsDir: string;
+  settingsStore?: AppSettingsStore;
   kbStore?: KnowledgeBaseStore | null;
   broadcastExpansionChunk?: (event: ExpansionStreamEvent) => void;
 }
@@ -143,7 +146,13 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
-        return buildBookIndex(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId);
+        const ep = deps.settingsStore?.load().expansionPrefs;
+        const expansionOptions: ExpansionSyntaxOptions = ep
+          ? { syntax: ep.syntax, prefix: ep.prefix }
+          : { syntax: "double", prefix: "AI" };
+        return buildBookIndex(scoped.workspaceRoot, scoped.bookRoot, scoped.mode, scoped.bookId, {
+          expansionOptions
+        });
       })
   );
 

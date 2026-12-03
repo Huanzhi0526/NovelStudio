@@ -37,7 +37,11 @@ import type {
   LineDiffResult,
   MaterialKind
 } from "../../shared/types";
-import { migrateBoardV1ToV2, migrateBoardV2ToV3 } from "./board-migration";
+import {
+  importLegacyCanvasFilesIntoBoard,
+  migrateBoardV1ToV2,
+  migrateBoardV2ToV3
+} from "./board-migration";
 import {
   applyBoardPatch,
   BookConfigValidationError,
@@ -679,23 +683,80 @@ export class VaultBookAdapter {
 
   readBoard(): BookVisualBoard {
     const targetAbs = resolveBookConfigFile(this.bookRoot, BOARD_CONFIG_FILENAME);
-    if (!existsSync(targetAbs)) return createEmptyBoard();
-    const realTarget = realpathSync(targetAbs);
-    if (!isStrictlyInside(this.bookRoot, realTarget)) {
-      throw new SandboxError("PATH_TRAVERSAL", "board.json 路径越界");
-    }
-    const parsed = parseJsonConfigFile(realTarget, "board.json");
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const rec = parsed as Record<string, unknown>;
-      if (rec.version === 1 || rec.version === 2) {
-        const rawLegacyJson = readFileSync(realTarget, "utf8");
-        return this.migrateAndPersistLegacyBoard(rec, {
-          saveBackupIfMissing: true,
-          rawLegacyJson
-        }).board;
+    let board: BookVisualBoard;
+
+    if (!existsSync(targetAbs)) {
+      board = createEmptyBoard();
+    } else {
+      const realTarget = realpathSync(targetAbs);
+      if (!isStrictlyInside(this.bookRoot, realTarget)) {
+        throw new SandboxError("PATH_TRAVERSAL", "board.json 路径越界");
+      }
+      const parsed = parseJsonConfigFile(realTarget, "board.json");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, unknown>;
+        if (rec.version === 1 || rec.version === 2) {
+          const rawLegacyJson = readFileSync(realTarget, "utf8");
+          board = this.migrateAndPersistLegacyBoard(rec, {
+            saveBackupIfMissing: true,
+            rawLegacyJson
+          }).board;
+        } else {
+          board = validateBoardV3(parsed);
+        }
+      } else {
+        board = validateBoardV3(parsed);
       }
     }
-    return validateBoardV3(parsed);
+
+    const legacyCanvasDir = join(this.bookRoot, "白板");
+    if (
+      existsSync(legacyCanvasDir) &&
+      !lstatSync(legacyCanvasDir).isSymbolicLink() &&
+      statSync(legacyCanvasDir).isDirectory()
+    ) {
+      try {
+        const existingCards = this.readCards();
+        const canvasImport = importLegacyCanvasFilesIntoBoard(
+          this.bookRoot,
+          board,
+          existingCards
+        );
+        if (canvasImport.skippedFiles.length > 0) {
+          console.warn(
+            "[NovelStudio] Skipped legacy .canvas files during import:",
+            canvasImport.skippedFiles
+          );
+        }
+        if (canvasImport.changed) {
+          const validatedBoard = validateBoardV3(canvasImport.board);
+          const validatedCards =
+            canvasImport.newCards.length > 0
+              ? validateCardCollection(canvasImport.cards)
+              : null;
+          if (validatedCards) {
+            writeBookConfigJson(
+              this.bookRoot,
+              CARDS_CONFIG_FILENAME,
+              CARDS_REL_PATH,
+              validatedCards
+            );
+          }
+          writeBookConfigJson(
+            this.bookRoot,
+            BOARD_CONFIG_FILENAME,
+            BOARD_REL_PATH,
+            validatedBoard
+          );
+          return validatedBoard;
+        }
+      } catch (err) {
+        // Non-fatal: never block reading an otherwise valid board.json due to legacy .canvas import errors.
+        console.warn("[NovelStudio] Legacy .canvas auto-import skipped due to error:", err);
+      }
+    }
+
+    return board;
   }
 
   writeBoard(board: unknown): FileWriteSnapshot {

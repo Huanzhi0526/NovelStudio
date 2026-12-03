@@ -19,10 +19,12 @@ export interface EditorSubbarProps {
   bookId?: string | null;
   bookRoot?: string;
   isManuscript: boolean;
+  isSecondary?: boolean;
   localToast: string | null;
   firstLineIndent: boolean;
   entityHighlightEnabled: boolean;
   typewriterMode: boolean;
+  outgoingCount?: number;
   backlinksCount: number;
   backlinksOpen: boolean;
   timeMachineOpen: boolean;
@@ -65,10 +67,12 @@ export function EditorSubbar({
   bookId,
   bookRoot,
   isManuscript,
+  isSecondary = false,
   localToast,
   firstLineIndent,
   entityHighlightEnabled,
   typewriterMode,
+  outgoingCount = 0,
   backlinksCount,
   backlinksOpen,
   timeMachineOpen,
@@ -86,6 +90,49 @@ export function EditorSubbar({
   onSave
 }: EditorSubbarProps) {
   const breadcrumb = formatBreadcrumbPath(relPath);
+  const totalBidirectionalCount = outgoingCount + backlinksCount;
+
+  if (isSecondary) {
+    return (
+      <div className="ns-editor-subbar is-secondary">
+        <div className="ns-editor-subbar-left">
+          <FileText size={13} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+          <span className="ns-editor-path" title={stripDocExtension(relPath)}>
+            {breadcrumb}
+          </span>
+          {localToast && <span className="ns-status-flash">{localToast}</span>}
+        </div>
+        <div className="ns-editor-subbar-right">
+          <span className="ns-word-stat">{netWords.toLocaleString("zh-CN")} 字</span>
+          <button
+            type="button"
+            className="ns-icon-btn"
+            onClick={onCopyPureManuscript}
+            title={`复制纯净正文 (${formatShortcut("Mod+Shift+C")})`}
+            aria-label="复制纯净正文"
+          >
+            <Copy size={13} />
+          </button>
+          {dirty || saving ? (
+            <button
+              type="button"
+              className="ns-btn ns-btn-compact ns-btn-primary"
+              disabled={saving}
+              onClick={onSave}
+              title={`保存当前文档 (${formatShortcut("Mod+S")})`}
+            >
+              <FloppyDisk size={13} />
+              <span>{saving ? "保存中" : "保存"}</span>
+            </button>
+          ) : (
+            <span className="ns-save-status-pill" title="已保存至磁盘">
+              <span className="ns-save-dot" />
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="ns-editor-subbar">
@@ -122,7 +169,7 @@ export function EditorSubbar({
             aria-pressed={entityHighlightEnabled}
             className={`ns-seg-btn ns-icon-btn ${entityHighlightEnabled ? "is-active" : ""}`}
             onClick={onToggleEntityHighlight}
-            title="切换免双链防吃书设定词条高亮"
+            title="切换免双链首现词条自动关联高亮"
           >
             <HighlighterCircle size={14} />
           </button>
@@ -166,10 +213,10 @@ export function EditorSubbar({
             type="button"
             className={`ns-btn ns-btn-compact ${backlinksOpen ? "is-active" : ""}`}
             onClick={onToggleBacklinks}
-            title="查看引用当前笔记的反向链接"
+            title={`查看双链关联（出链 ${outgoingCount} · 入链 ${backlinksCount}）`}
           >
             <LinkSimple size={13} />
-            <span>{backlinksCount}</span>
+            <span>{totalBidirectionalCount}</span>
           </button>
           {isManuscript && (
             <button

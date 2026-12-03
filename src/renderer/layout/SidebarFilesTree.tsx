@@ -1,11 +1,6 @@
+import { BookBookmark } from "@phosphor-icons/react";
 import {
-  ArrowsClockwise,
-  BookBookmark,
-  FilePlus,
-  FolderPlus,
-  SquaresFour
-} from "@phosphor-icons/react";
-import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -14,18 +9,24 @@ import {
 } from "react";
 import { Tree, type NodeApi, type TreeApi } from "react-arborist";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
-import { stripDocExtension } from "../../shared/doc-templates";
+import {
+  getDefaultDocContent,
+  stripDocExtension,
+  suggestNextDocName,
+  type DocCreateCategory
+} from "../../shared/doc-templates";
 import { cleanMarkdownForPureCopy } from "../../shared/markdown-clean";
 import type { BookContextInfo, FileTreeNode } from "../../shared/types";
 import { toBookRelPath } from "../stores/board-store";
 import { useCardStore } from "../stores/card-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import {
+  openWorkspaceTab,
   syncDeletedWorkspaceTabs,
   syncRenamedWorkspaceTabs
 } from "./dockview-bridge";
 import { FileTreeContextMenu } from "./FileTreeContextMenu";
-import { FileTreeRow } from "./FileTreeRow";
+import { FileTreeActionsContext, FileTreeRow, type FileTreeRowActions } from "./FileTreeRow";
 import { filterHiddenBookMemoryFiles } from "./tree-utils";
 
 interface ContextMenuState {
@@ -68,7 +69,7 @@ export function SidebarFilesTree() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const lastCreatedBookId = useWorkspaceStore((s) => s.lastCreatedBookId);
-  const refreshWorkspace = useWorkspaceStore((s) => s.refreshWorkspace);
+  const createFile = useWorkspaceStore((s) => s.createFile);
   const createFolder = useWorkspaceStore((s) => s.createFolder);
   const createBook = useWorkspaceStore((s) => s.createBook);
   const renameEntry = useWorkspaceStore((s) => s.renameEntry);
@@ -160,19 +161,50 @@ export function SidebarFilesTree() {
     return () => cancelAnimationFrame(rafId);
   }, [lastCreatedBookId, snapshot, clearLastCreatedBookId]);
 
-  const promptCreateFolder = (baseDirRelPath: string) => {
-    setPromptDialog({
-      kind: "input",
-      title: "新建文件夹",
-      placeholder: "输入文件夹名称",
-      defaultValue: "新文件夹",
-      confirmLabel: "创建",
-      onSubmit: async (name) => {
-        const relPath = baseDirRelPath ? `${baseDirRelPath}/${name}` : name;
-        await createFolder(relPath);
+  const promptCreateFolder = useCallback(
+    (baseDirRelPath: string) => {
+      setPromptDialog({
+        kind: "input",
+        title: "新建文件夹",
+        placeholder: "输入文件夹名称",
+        defaultValue: "新文件夹",
+        confirmLabel: "创建",
+        onSubmit: async (name) => {
+          const relPath = baseDirRelPath ? `${baseDirRelPath}/${name}` : name;
+          await createFolder(relPath);
+        }
+      });
+    },
+    [createFolder, setPromptDialog]
+  );
+
+  const handleQuickCreateDocInFolder = useCallback(
+    async (folderNode: FileTreeNode, category: DocCreateCategory) => {
+      const existingNames = (folderNode.children ?? []).map((child) => child.name);
+      const nextName = suggestNextDocName(category, existingNames);
+      const targetRelPath = folderNode.relPath ? `${folderNode.relPath}/${nextName}` : nextName;
+      const ok = await createFile(targetRelPath, getDefaultDocContent(category));
+      if (ok) {
+        await openWorkspaceTab(targetRelPath);
       }
-    });
-  };
+    },
+    [createFile]
+  );
+
+  const rowActions = useMemo<FileTreeRowActions>(
+    () => ({
+      onQuickCreateDocInFolder: (folderNode, category) => {
+        void handleQuickCreateDocInFolder(folderNode, category);
+      },
+      onPromptCreateSubfolder: (folderNode) => {
+        promptCreateFolder(folderNode.relPath);
+      },
+      onOpenRowMenu: (targetNode, x, y) => {
+        setCtxMenu({ x, y, node: targetNode });
+      }
+    }),
+    [handleQuickCreateDocInFolder, promptCreateFolder]
+  );
 
   const handleCreateCardFromFile = async (node: FileTreeNode) => {
     if (!snapshot) return;
@@ -262,55 +294,6 @@ export function SidebarFilesTree() {
 
   return (
     <div className="ns-files-tree-wrap">
-      <div className="ns-files-toolbar">
-        <button
-          type="button"
-          className="ns-icon-btn"
-          title="新建章节 / 分类文档"
-          disabled={snapshot.books.length === 0}
-          onClick={() => openCreateDocModal({ category: "chapter" })}
-        >
-          <FilePlus size={15} />
-        </button>
-        <button
-          type="button"
-          className="ns-icon-btn"
-          title="新建设定 / 人物 / 大纲卡"
-          disabled={snapshot.books.length === 0}
-          onClick={() => openCreateDocModal({ category: "setting" })}
-        >
-          <FolderPlus size={15} />
-        </button>
-        <button
-          type="button"
-          className="ns-icon-btn"
-          title="新建自由白板"
-          disabled={snapshot.books.length === 0}
-          onClick={() => openCreateDocModal({ category: "canvas" })}
-        >
-          <SquaresFour size={15} />
-        </button>
-        {snapshot.mode === "vault" && (
-          <button
-            type="button"
-            className="ns-icon-btn"
-            title="新建作品"
-            onClick={promptCreateBook}
-          >
-            <BookBookmark size={15} />
-          </button>
-        )}
-        <div className="ns-flex-spacer" />
-        <button
-          type="button"
-          className="ns-icon-btn"
-          title="刷新目录树"
-          onClick={() => void refreshWorkspace()}
-        >
-          <ArrowsClockwise size={14} />
-        </button>
-      </div>
-
       <div ref={containerRef} className="ns-arborist-host" onContextMenu={handleContextMenu}>
         {snapshot.books.length === 0 && (
           <div className="ns-sidebar-empty-guide">
@@ -325,7 +308,8 @@ export function SidebarFilesTree() {
             </button>
           </div>
         )}
-        <Tree<FileTreeNode>
+        <FileTreeActionsContext.Provider value={rowActions}>
+          <Tree<FileTreeNode>
           ref={treeRef}
           data={visibleTree}
           idAccessor="id"
@@ -421,7 +405,8 @@ export function SidebarFilesTree() {
           }}
         >
           {FileTreeRow}
-        </Tree>
+          </Tree>
+        </FileTreeActionsContext.Provider>
       </div>
 
       {ctxMenu && (

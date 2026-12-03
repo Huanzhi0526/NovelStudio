@@ -89,6 +89,7 @@ export interface BookPreferences {
   entityHighlightEnabled: boolean;
   typewriterMode: boolean;
   theme?: ThemeMode;
+  coverPresetId?: string;
 }
 
 export interface LineDiffOp {
@@ -155,10 +156,12 @@ export type IpcResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: string; code?: string };
 
+export { DEFAULT_COVER_PRESET_IDS } from "./workspace-types";
 export type {
   AppSettings,
   BookshelfBookEntry,
   BookshelfCatalogState,
+  DefaultCoverPresetId,
   DraftRecoveryEntry,
   FileTreeNode,
   NormalizeChapterItem,
@@ -191,6 +194,7 @@ export type {
   ExpansionPromptMaterial,
   ExpansionResolvedMaterialsResult,
   ExpansionTargetLength,
+  OutgoingLinkHit,
   ResolveExpansionMaterialsPayload,
   SelectionAttachment,
   SelectionQuickAction

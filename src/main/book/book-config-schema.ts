@@ -1026,12 +1026,27 @@ export function validateBookPrefs(input: unknown): BookPreferences {
     theme = input.theme;
   }
 
+  let coverPresetId: string | undefined;
+  if (input.coverPresetId !== undefined) {
+    if (
+      typeof input.coverPresetId !== "string" ||
+      !/^[a-z0-9][a-z0-9_-]{0,47}$/i.test(input.coverPresetId.trim())
+    ) {
+      throw new BookConfigValidationError(
+        "INVALID_BOOK_PREFS_SCHEMA",
+        "coverPresetId must be a valid preset identifier"
+      );
+    }
+    coverPresetId = input.coverPresetId.trim();
+  }
+
   return {
     version: 1,
     dailyWordGoal,
     firstLineIndent: input.firstLineIndent,
     entityHighlightEnabled: input.entityHighlightEnabled,
     typewriterMode: input.typewriterMode,
-    ...(theme ? { theme } : {})
+    ...(theme ? { theme } : {}),
+    ...(coverPresetId ? { coverPresetId } : {})
   };
 }

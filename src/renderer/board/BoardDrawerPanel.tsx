@@ -28,7 +28,7 @@ export function BoardDrawerPanel({
   if (!snapshot || !activeBook) {
     return (
       <div className="ns-board-empty">
-        请先打开一个小说工作区，即可按作品独立加载图形化故事看板。
+        请先打开一部小说作品，即可独立加载本书图形化白板。
       </div>
     );
   }
@@ -39,14 +39,14 @@ export function BoardDrawerPanel({
     Boolean(board) && normalizeRoot(loadedBookRoot) === normalizeRoot(activeBook.bookRoot);
 
   if (loading || (!isLoadedForActiveBook && !error)) {
-    return <div className="ns-board-empty">正在读取《{activeBook.title}》的故事看板…</div>;
+    return <div className="ns-board-empty">正在读取《{activeBook.title}》的白板…</div>;
   }
 
   if (!board || !isLoadedForActiveBook) {
     return (
       <div className="ns-board-empty is-error">
         <WarningCircle size={16} />
-        <span>{error || "未能加载当前作品的故事看板数据"}</span>
+        <span>{error || "未能加载当前作品的白板数据"}</span>
       </div>
     );
   }

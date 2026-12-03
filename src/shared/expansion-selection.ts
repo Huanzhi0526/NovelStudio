@@ -52,6 +52,74 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function buildPrefixRegex(options?: ExpansionSyntaxOptions): RegExp | null {
+  if (options?.syntax !== "prefixed") return null;
+  const prefix = (options?.prefix ?? "AI").trim() || "AI";
+  return new RegExp(`^${escapeRegExp(prefix)}\\s*[:：]\\s*([\\s\\S]+)$`, "i");
+}
+
+function trimRange(text: string, start: number, end: number): { start: number; end: number } {
+  let s = start;
+  let e = end;
+  while (s < e && /\s/.test(text[s])) s++;
+  while (e > s && /\s/.test(text[e - 1])) e--;
+  return { start: s, end: e };
+}
+
+function parseBalancedSpan(
+  text: string,
+  from: number,
+  to: number,
+  options: ExpansionSyntaxOptions | undefined,
+  prefixRe: RegExp | null,
+  matchedCloseByOpen: Map<number, number>
+): ExpansionMatch | null {
+  if (to - from < 3) return null;
+  const syntax: ExpansionTriggerSyntax = options?.syntax ?? "paren";
+  let { start, end } = trimRange(text, from + 1, to - 1);
+  if (start >= end) return null;
+
+  if (syntax === "double") {
+    if (end - start < 3 || matchedCloseByOpen.get(start) !== end) return null;
+    const innerTrimmed = trimRange(text, start + 1, end - 1);
+    start = innerTrimmed.start;
+    end = innerTrimmed.end;
+    if (start >= end || end - start > MAX_EXPANSION_PROMPT_LENGTH) return null;
+    const prompt = text.slice(start, end);
+    if (!isWellFormedString(prompt)) return null;
+    return { from, to, prompt };
+  }
+
+  if (syntax === "prefixed") {
+    const prefix = (options?.prefix ?? "AI").trim() || "AI";
+    // Quick upper-bound check before slicing & regex matching
+    if (end - start > MAX_EXPANSION_PROMPT_LENGTH + prefix.length + 64) {
+      const candidate = text.slice(start, end);
+      const re = prefixRe ?? buildPrefixRegex(options)!;
+      const match = candidate.match(re);
+      if (!match) return null;
+      const prompt = match[1].trim();
+      if (!prompt || prompt.length > MAX_EXPANSION_PROMPT_LENGTH || !isWellFormedString(prompt)) {
+        return null;
+      }
+      return { from, to, prompt };
+    }
+    const re = prefixRe ?? buildPrefixRegex(options)!;
+    const match = text.slice(start, end).match(re);
+    if (!match) return null;
+    const prompt = match[1].trim();
+    if (!prompt || prompt.length > MAX_EXPANSION_PROMPT_LENGTH || !isWellFormedString(prompt)) {
+      return null;
+    }
+    return { from, to, prompt };
+  }
+
+  if (end - start > MAX_EXPANSION_PROMPT_LENGTH) return null;
+  const prompt = text.slice(start, end);
+  if (!isWellFormedString(prompt)) return null;
+  return { from, to, prompt };
+}
+
 function parsePair(
   text: string,
   from: number,
@@ -139,11 +207,13 @@ export function enclosingExpansionPair(
     return null;
   }
 
-  const stack: Array<{ from: number; close: string }> = [];
+  const prefixRe = buildPrefixRegex(options);
+  const matchedCloseByOpen = new Map<number, number>();
+  const stack: Array<{ from: number; close: string; unbalancedInside: boolean }> = [];
   for (let i = 0; i < lineText.length; i++) {
     const ch = lineText[i];
     if (CLOSE_FOR[ch]) {
-      stack.push({ from: i, close: CLOSE_FOR[ch] });
+      stack.push({ from: i, close: CLOSE_FOR[ch], unbalancedInside: false });
     } else if (ch === ")" || ch === "）") {
       let matchIndex = -1;
       for (let k = stack.length - 1; k >= 0; k--) {
@@ -156,11 +226,26 @@ export function enclosingExpansionPair(
         stack.length = 0;
         continue;
       }
-      const { from } = stack[matchIndex];
+      const frame = stack[matchIndex];
+      const hasUnclosedBetween = matchIndex < stack.length - 1;
       stack.length = matchIndex;
+      if (hasUnclosedBetween || frame.unbalancedInside) {
+        if (matchIndex > 0) {
+          stack[matchIndex - 1].unbalancedInside = true;
+        }
+        continue;
+      }
       const to = i + 1;
-      if (from + 1 <= offset && offset <= i) {
-        const match = parsePair(lineText, from, to, options);
+      matchedCloseByOpen.set(frame.from, to);
+      if (frame.from + 1 <= offset && offset <= i) {
+        const match = parseBalancedSpan(
+          lineText,
+          frame.from,
+          to,
+          options,
+          prefixRe,
+          matchedCloseByOpen
+        );
         if (match) return match;
       }
     }
@@ -168,18 +253,20 @@ export function enclosingExpansionPair(
   return null;
 }
 
-export function scanLineExpansionMatches(
+function scanLineExpansionMatchesWithRegex(
   lineText: string,
-  options?: ExpansionSyntaxOptions
+  options: ExpansionSyntaxOptions | undefined,
+  prefixRe: RegExp | null
 ): ExpansionMatch[] {
   if (typeof lineText !== "string" || !lineText) return [];
   const candidates: ExpansionMatch[] = [];
-  const stack: Array<{ from: number; close: string }> = [];
+  const matchedCloseByOpen = new Map<number, number>();
+  const stack: Array<{ from: number; close: string; unbalancedInside: boolean }> = [];
 
   for (let i = 0; i < lineText.length; i++) {
     const ch = lineText[i];
     if (CLOSE_FOR[ch]) {
-      stack.push({ from: i, close: CLOSE_FOR[ch] });
+      stack.push({ from: i, close: CLOSE_FOR[ch], unbalancedInside: false });
     } else if (ch === ")" || ch === "）") {
       let matchIndex = -1;
       for (let k = stack.length - 1; k >= 0; k--) {
@@ -192,10 +279,25 @@ export function scanLineExpansionMatches(
         stack.length = 0;
         continue;
       }
-      const { from } = stack[matchIndex];
+      const frame = stack[matchIndex];
+      const hasUnclosedBetween = matchIndex < stack.length - 1;
       stack.length = matchIndex;
+      if (hasUnclosedBetween || frame.unbalancedInside) {
+        if (matchIndex > 0) {
+          stack[matchIndex - 1].unbalancedInside = true;
+        }
+        continue;
+      }
       const to = i + 1;
-      const match = parsePair(lineText, from, to, options);
+      matchedCloseByOpen.set(frame.from, to);
+      const match = parseBalancedSpan(
+        lineText,
+        frame.from,
+        to,
+        options,
+        prefixRe,
+        matchedCloseByOpen
+      );
       if (match) {
         candidates.push(match);
       }
@@ -214,17 +316,25 @@ export function scanLineExpansionMatches(
   return result;
 }
 
+export function scanLineExpansionMatches(
+  lineText: string,
+  options?: ExpansionSyntaxOptions
+): ExpansionMatch[] {
+  return scanLineExpansionMatchesWithRegex(lineText, options, buildPrefixRegex(options));
+}
+
 export function findAllExpansionMatches(
   text: string,
   options?: ExpansionSyntaxOptions
 ): ExpansionMatch[] {
   if (typeof text !== "string" || !text) return [];
+  const prefixRe = buildPrefixRegex(options);
   const matches: ExpansionMatch[] = [];
   const lines = text.split("\n");
   let lineStart = 0;
 
   for (const lineText of lines) {
-    const lineMatches = scanLineExpansionMatches(lineText, options);
+    const lineMatches = scanLineExpansionMatchesWithRegex(lineText, options, prefixRe);
     for (const m of lineMatches) {
       matches.push({
         from: lineStart + m.from,

@@ -17,7 +17,7 @@ import type {
   KbSearchHit,
   KbTreeResult
 } from "../../shared/types";
-import { FlatSelect, PathToken } from "../components/ui";
+import { DropZoneBox, FlatSelect, PathToken } from "../components/ui";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -156,7 +156,7 @@ export function SidebarKnowledgePanel() {
       if (query.trim()) {
         await runSearch(query);
       }
-      flashStatus(`本地知识库同步完成（共 ${res.data.totalDocs} 份资料）`);
+      flashStatus(`参考书架同步完成（共 ${res.data.totalDocs} 份资料）`);
     } else {
       flashStatus(`同步失败：${res.error}`);
     }
@@ -168,7 +168,33 @@ export function SidebarKnowledgePanel() {
     const res = await api.kb.pickAndAddMount({ bookKey });
     if (res.ok && !res.data.canceled) {
       await loadTree();
-      flashStatus(`已挂载知识库「${res.data.mount?.name ?? ""}」`);
+      flashStatus(`已挂载参考书架「${res.data.mount?.name ?? ""}」`);
+    } else if (!res.ok) {
+      flashStatus(`挂载参考书架失败：${res.error}`);
+    }
+  };
+
+  const handleDropFolderMount = async (paths: string[]) => {
+    const api = window.novelApi;
+    if (!api || paths.length === 0) return;
+    let mountedCount = 0;
+    let lastName = "";
+    for (const rootPath of paths) {
+      const res = await api.kb.pickAndAddMount({ bookKey, rootPath });
+      if (res.ok && !res.data.canceled) {
+        mountedCount += 1;
+        lastName = res.data.mount?.name ?? "";
+      } else if (!res.ok) {
+        flashStatus(`挂载参考书架失败：${res.error}`);
+      }
+    }
+    if (mountedCount > 0) {
+      await loadTree();
+      flashStatus(
+        mountedCount === 1
+          ? `已挂载参考书架「${lastName}」`
+          : `已挂载 ${mountedCount} 个参考书架目录`
+      );
     }
   };
 
@@ -180,7 +206,7 @@ export function SidebarKnowledgePanel() {
 
   const activeMounts = useMemo(() => (tree?.mounts ?? []).filter((m) => m.effectiveEnabled), [tree?.mounts]);
   const mountSelectOptions = useMemo(
-    () => [{ value: "", label: `全部启用库 (${activeMounts.length})` }, ...activeMounts.map((m) => ({ value: m.id, label: `${m.name} (${m.docCount})` }))],
+    () => [{ value: "", label: `全部启用书架 (${activeMounts.length})` }, ...activeMounts.map((m) => ({ value: m.id, label: `${m.name} (${m.docCount})` }))],
     [activeMounts]
   );
   const folderSelectOptions = useMemo(
@@ -245,7 +271,7 @@ export function SidebarKnowledgePanel() {
   const handleQuoteItem = async (item: KbListItem) => {
     const resolved = await resolveExcerptText(item);
     addAttachment({
-      relPath: `知识库/${item.mountName}/${item.relPath}`,
+      relPath: `参考书架/${item.mountName}/${item.relPath}`,
       startLine: resolved.startLine,
       endLine: resolved.endLine,
       text: resolved.text
@@ -259,7 +285,7 @@ export function SidebarKnowledgePanel() {
       <div className="ns-kb-controls">
         <div className="ns-kb-toolbar-row">
           <span className="ns-kb-summary-text">
-            已启用 {activeMounts.length} 库 · {tree?.totalDocs ?? 0} 份
+            参考书架 · 已启用 {activeMounts.length} 个目录 · {tree?.totalDocs ?? 0} 份
           </span>
           <div className="ns-kb-toolbar-actions">
             <button
@@ -267,8 +293,8 @@ export function SidebarKnowledgePanel() {
               className="ns-icon-btn"
               disabled={syncing}
               onClick={() => void handleSyncAll()}
-              title="立即同步本地知识库"
-              aria-label="立即同步本地知识库"
+              title="立即同步参考书架"
+              aria-label="立即同步参考书架"
             >
               <ArrowsClockwise size={14} className={syncing ? "ns-spin" : ""} />
             </button>
@@ -276,8 +302,8 @@ export function SidebarKnowledgePanel() {
               type="button"
               className="ns-icon-btn"
               onClick={() => void openSettingsModal("reference", bookKey ?? undefined)}
-              title="知识库挂载管理"
-              aria-label="知识库挂载管理"
+              title="知识库与参考书架管理"
+              aria-label="知识库与参考书架管理"
             >
               <SlidersHorizontal size={14} />
             </button>
@@ -289,7 +315,7 @@ export function SidebarKnowledgePanel() {
           <input
             type="text"
             className="ns-search-input"
-            placeholder="繁简搜索技巧卡、设定或原著…"
+            placeholder="繁简搜索参考书、技巧卡或设定资料…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -301,7 +327,7 @@ export function SidebarKnowledgePanel() {
               type="button"
               className="ns-icon-btn ns-search-clear"
               onClick={() => setQuery("")}
-              aria-label="清空知识库检索"
+              aria-label="清空参考书架检索"
             >
               <X size={12} />
             </button>
@@ -312,7 +338,7 @@ export function SidebarKnowledgePanel() {
           <div className="ns-kb-filter-row">
             <FlatSelect
               compact
-              ariaLabel="按挂载库筛选"
+              ariaLabel="按参考书架目录筛选"
               className="ns-kb-select"
               value={selectedMountId}
               options={mountSelectOptions}
@@ -345,92 +371,99 @@ export function SidebarKnowledgePanel() {
         )}
       </div>
 
-      <div className="ns-kb-results">
-        {activeMounts.length === 0 ? (
-          <div className="ns-kb-empty-state">
-            <Books size={24} className="ns-kb-empty-icon" />
-            <div className="ns-kb-empty-title">尚未启用内置本地知识库</div>
-            <p className="ns-muted-text">
-              只读挂载写作技巧、人设卡或参考小说目录（支持 .md / .txt / .epub / .docx / .canvas），绝不改动原文件夹。
-            </p>
-            <button
-              type="button"
-              className="ns-btn ns-btn-compact ns-btn-primary"
-              onClick={() => void handlePickMount()}
-            >
-              <FolderPlus size={13} />
-              <span>挂载本地文件夹</span>
-            </button>
-          </div>
-        ) : loading && items.length === 0 ? (
-          <div className="ns-sidebar-empty">正在检索本地知识库…</div>
-        ) : items.length === 0 ? (
-          <div className="ns-sidebar-empty">
-            {searchMessage ?? (query.trim() ? "未找到匹配的资料" : "当前筛选条件下暂无资料")}
-          </div>
-        ) : (
-          <div className="ns-kb-card-list">
-            {items.map((item) => (
-              <div key={item.id} className="ns-kb-card">
-                <div className="ns-kb-card-head">
-                  <span className="ns-kb-card-title ns-ellipsis" title={item.title}>
-                    {item.title}
-                  </span>
-                  <span className={`ns-badge ${item.docKind === "note" ? "is-success" : ""}`}>
-                    {item.docKind === "note" ? "技巧/卡片" : "长篇原著"}
-                  </span>
-                </div>
+      <DropZoneBox
+        className="ns-kb-results-dropzone"
+        onDropPaths={(paths) => void handleDropFolderMount(paths)}
+        onMissingPaths={() => flashStatus("未读取到拖入目录路径，请点击「挂载本地参考书/资料文件夹」")}
+        ariaLabel="参考书架资料区，支持拖入本地参考书或资料文件夹挂载"
+      >
+        <div className="ns-kb-results">
+          {activeMounts.length === 0 ? (
+            <div className="ns-kb-empty-state">
+              <Books size={24} className="ns-kb-empty-icon" />
+              <div className="ns-kb-empty-title">尚未启用参考书架</div>
+              <p className="ns-muted-text">
+                拖入或挂载本地参考书、写作技巧或设定资料文件夹（支持 .md / .txt / .epub / .docx / .canvas），绝不改动原文件夹。
+              </p>
+              <button
+                type="button"
+                className="ns-btn ns-btn-compact ns-btn-primary"
+                onClick={() => void handlePickMount()}
+              >
+                <FolderPlus size={13} />
+                <span>挂载本地参考书/资料文件夹</span>
+              </button>
+            </div>
+          ) : loading && items.length === 0 ? (
+            <div className="ns-sidebar-empty">正在检索参考书架…</div>
+          ) : items.length === 0 ? (
+            <div className="ns-sidebar-empty">
+              {searchMessage ?? (query.trim() ? "未找到匹配的资料" : "当前筛选条件下暂无资料")}
+            </div>
+          ) : (
+            <div className="ns-kb-card-list">
+              {items.map((item) => (
+                <div key={item.id} className="ns-kb-card">
+                  <div className="ns-kb-card-head">
+                    <span className="ns-kb-card-title ns-ellipsis" title={item.title}>
+                      {item.title}
+                    </span>
+                    <span className={`ns-badge ${item.docKind === "note" ? "is-success" : ""}`}>
+                      {item.docKind === "note" ? "技巧/卡片" : "长篇原著"}
+                    </span>
+                  </div>
 
-                <div className="ns-kb-card-source ns-ellipsis" title={`${item.mountName}/${item.relPath}`}>
-                  <PathToken>
-                    {item.mountName}/{item.relPath}
-                  </PathToken>
-                  {item.chapterTitle && <span> · {item.chapterTitle}</span>}
-                </div>
+                  <div className="ns-kb-card-source ns-ellipsis" title={`${item.mountName}/${item.relPath}`}>
+                    <PathToken>
+                      {item.mountName}/{item.relPath}
+                    </PathToken>
+                    {item.chapterTitle && <span> · {item.chapterTitle}</span>}
+                  </div>
 
-                {item.snippet && <div className="ns-kb-card-snippet">{item.snippet}</div>}
+                  {item.snippet && <div className="ns-kb-card-snippet">{item.snippet}</div>}
 
-                <div className="ns-kb-card-actions">
-                  <button
-                    type="button"
-                    className="ns-btn ns-btn-compact"
-                    onClick={() =>
-                      openKbReader({
-                        docId: item.docId,
-                        title: item.title,
-                        mountName: item.mountName,
-                        relPath: item.relPath,
-                        docKind: item.docKind,
-                        startOrdinal: item.paragraphStart,
-                        endOrdinal: item.paragraphEnd
-                      })
-                    }
-                  >
-                    <BookOpenText size={12} />
-                    <span>打开精读</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ns-btn ns-btn-compact"
-                    onClick={() => void handleCopyItem(item)}
-                  >
-                    {copiedId === item.id ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copiedId === item.id ? "已复制" : "复制摘录"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ns-btn ns-btn-compact"
-                    onClick={() => void handleQuoteItem(item)}
-                  >
-                    <Quotes size={12} />
-                    <span>引用到助手</span>
-                  </button>
+                  <div className="ns-kb-card-actions">
+                    <button
+                      type="button"
+                      className="ns-btn ns-btn-compact"
+                      onClick={() =>
+                        openKbReader({
+                          docId: item.docId,
+                          title: item.title,
+                          mountName: item.mountName,
+                          relPath: item.relPath,
+                          docKind: item.docKind,
+                          startOrdinal: item.paragraphStart,
+                          endOrdinal: item.paragraphEnd
+                        })
+                      }
+                    >
+                      <BookOpenText size={12} />
+                      <span>打开精读</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ns-btn ns-btn-compact"
+                      onClick={() => void handleCopyItem(item)}
+                    >
+                      {copiedId === item.id ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedId === item.id ? "已复制" : "复制摘录"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ns-btn ns-btn-compact"
+                      onClick={() => void handleQuoteItem(item)}
+                    >
+                      <Quotes size={12} />
+                      <span>引用到助手</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </DropZoneBox>
     </div>
   );
 }

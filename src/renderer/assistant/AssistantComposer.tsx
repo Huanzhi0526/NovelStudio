@@ -1,11 +1,11 @@
 import {
+  ArrowUp,
   ArrowsLeftRight,
   Books,
   Eye,
   EyeSlash,
   FileText,
   Paperclip,
-  PaperPlaneRight,
   Stop,
   Trash,
   X
@@ -20,7 +20,7 @@ import {
 } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
-import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 
@@ -62,6 +62,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
 
   const selectionQuickActions = useEditorPrefsStore((s) => s.selectionQuickActions);
   const bookIndexById = useEditorPrefsStore((s) => s.bookIndexById);
+  const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const openFiles = useWorkspaceStore((s) => s.openFiles);
@@ -168,7 +169,12 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   }, [draftPrompt]);
 
   const bookFiles = useMemo(() => {
-    const idx = activeBookId ? bookIndexById[activeBookId] : undefined;
+    const activeBook =
+      snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+    const cacheKey = activeBook
+      ? normalizeBookCacheKey(activeBook.id, activeBook.bookRoot)
+      : normalizeBookCacheKey(activeBookId);
+    const idx = cacheKey ? bookIndexById[cacheKey] : undefined;
     const base = [
       { relPath: AGENTS_FILENAME, title: "本书记忆" },
       { relPath: CREATION_LOG_FILENAME, title: "创作日志" }
@@ -178,7 +184,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       .filter((n) => n.bookRelPath !== AGENTS_FILENAME && n.bookRelPath !== CREATION_LOG_FILENAME)
       .map((n) => ({ relPath: n.bookRelPath, title: n.title }));
     return [...base, ...mapped];
-  }, [activeBookId, bookIndexById]);
+  }, [activeBookId, bookIndexById, snapshot]);
 
   const slashCandidates = useMemo(() => {
     if (popupKind !== "slash") return [];
@@ -320,7 +326,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         setPopupIdx((i) => (i - 1 + activeListLen) % activeListLen);
         return;
       }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)) {
         e.preventDefault();
         if (popupKind === "slash" && slashCandidates[popupIdx]) {
           applySlashCommand(slashCandidates[popupIdx]);
@@ -368,109 +374,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         </div>
       )}
 
-      {attachments.length > 0 && (
-        <>
-          <div className="ns-asst-att-bar">
-            <div className="ns-asst-att-bar-head">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <Paperclip size={12} />
-                <span>已附选区 ({attachments.length})</span>
-              </span>
-              <button
-                type="button"
-                className="ns-icon-btn"
-                style={{ width: 20, height: 20 }}
-                onClick={clearAttachments}
-                title="清空选区胶囊"
-              >
-                <Trash size={12} />
-              </button>
-            </div>
-            <div className="ns-att-capsule-list">
-              {attachments.map((att) => (
-                <div key={att.id} className="ns-att-capsule">
-                  <div className="ns-att-capsule-top">
-                    <span className="ns-ellipsis" title={att.relPath}>
-                      {att.relPath.split("/").pop()} · L{att.startLine}
-                      {att.endLine > att.startLine ? `-${att.endLine}` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      className="ns-icon-btn"
-                      style={{ width: 18, height: 18 }}
-                      onClick={() => removeAttachment(att.id)}
-                      aria-label="移除选区胶囊"
-                    >
-                      <X size={11} />
-                    </button>
-                  </div>
-                  <div className="ns-att-capsule-text">{att.text}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="ns-quick-actions-grid">
-            {selectionQuickActions.map((act) => (
-              <button
-                key={act.id}
-                type="button"
-                className="ns-btn ns-btn-compact"
-                onClick={() => {
-                  applyQuickAction(act);
-                  textareaRef.current?.focus();
-                }}
-                title={act.prompt}
-              >
-                {act.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      <div className="ns-asst-active-doc-bar">
-        <button
-          type="button"
-          className={`ns-asst-kb-priority-pill ${kbPriorityEnabled ? "is-active" : ""}`}
-          aria-pressed={kbPriorityEnabled}
-          onClick={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
-          title={
-            kbPriorityEnabled
-              ? `已开启知识库优先（当前生效 ${activeKbCount} 库）：回答优先遵循与引用本地知识库方法论和卡片（点击关闭）`
-              : "已暂停知识库优先预检索（点击开启）"
-          }
-        >
-          <Books size={12} />
-          <span>
-            {kbPriorityEnabled
-              ? `知识库优先 · ${activeKbCount}库`
-              : "知识库优先 · 已关"}
-          </span>
-        </button>
-
-        {hasUsableActiveDoc && activeRelPath && (
-          <button
-            type="button"
-            className={`ns-asst-active-doc-chip ${includeActiveDoc ? "is-active" : ""}`}
-            aria-pressed={includeActiveDoc}
-            onClick={() => setIncludeActiveDoc((v) => !v)}
-            title={
-              includeActiveDoc
-                ? "发送时将附带当前正在编辑的章节内容（点击关闭）"
-                : "已暂停附带当前文档内容（点击开启）"
-            }
-          >
-            {includeActiveDoc ? <Eye size={12} /> : <EyeSlash size={12} />}
-            <span className="ns-ellipsis">
-              当前打开：{stripDocExtension(activeRelPath)}
-              {activeDocBuffer?.dirty ? " · 未保存" : ""}
-            </span>
-          </button>
-        )}
-      </div>
-
-      <div className="ns-asst-input-wrap">
+      <div className="ns-asst-composer-card">
         {popupKind === "slash" && slashCandidates.length > 0 && (
           <div className="ns-asst-popup" role="listbox" aria-label="斜杠指令菜单">
             {slashCandidates.map((item, idx) => (
@@ -507,6 +411,103 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
           </div>
         )}
 
+        <div className="ns-asst-composer-top">
+          <div className="ns-asst-composer-context-row">
+            <button
+              type="button"
+              className={`ns-asst-kb-priority-pill ${kbPriorityEnabled ? "is-active" : ""}`}
+              aria-pressed={kbPriorityEnabled}
+              onClick={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
+              title={
+                kbPriorityEnabled
+                  ? `已开启知识库优先（当前生效 ${activeKbCount} 库）：回答优先遵循与引用本地知识库方法论和卡片（点击关闭）`
+                  : "已暂停知识库优先预检索（点击开启）"
+              }
+            >
+              <Books size={12} />
+              <span>
+                {kbPriorityEnabled
+                  ? `知识库优先 · ${activeKbCount}库`
+                  : "知识库优先 · 已关"}
+              </span>
+            </button>
+
+            {hasUsableActiveDoc && activeRelPath && (
+              <button
+                type="button"
+                className={`ns-asst-active-doc-chip ${includeActiveDoc ? "is-active" : ""}`}
+                aria-pressed={includeActiveDoc}
+                onClick={() => setIncludeActiveDoc((v) => !v)}
+                title={
+                  includeActiveDoc
+                    ? "发送时将附带当前正在编辑的章节内容（点击关闭）"
+                    : "已暂停附带当前文档内容（点击开启）"
+                }
+              >
+                {includeActiveDoc ? <Eye size={12} /> : <EyeSlash size={12} />}
+                <span className="ns-ellipsis">
+                  {stripDocExtension(activeRelPath)}
+                  {activeDocBuffer?.dirty ? " · 未保存" : ""}
+                </span>
+              </button>
+            )}
+
+            {attachments.map((att) => (
+              <span
+                key={att.id}
+                className="ns-asst-composer-att-chip"
+                title={`${att.relPath} (L${att.startLine}${att.endLine > att.startLine ? `-${att.endLine}` : ""})\n${att.text}`}
+              >
+                <Paperclip size={11} />
+                <span className="ns-ellipsis">
+                  {att.relPath.split("/").pop()} · L{att.startLine}
+                  {att.endLine > att.startLine ? `-${att.endLine}` : ""}
+                </span>
+                <button
+                  type="button"
+                  className="ns-asst-chip-remove"
+                  onClick={() => removeAttachment(att.id)}
+                  aria-label="移除选区附件"
+                  title="移除选区附件"
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+
+            {attachments.length > 1 && (
+              <button
+                type="button"
+                className="ns-icon-btn ns-asst-att-clear-btn"
+                onClick={clearAttachments}
+                title="清空全部选区附件"
+                aria-label="清空全部选区附件"
+              >
+                <Trash size={11} />
+              </button>
+            )}
+          </div>
+
+          {attachments.length > 0 && selectionQuickActions.length > 0 && (
+            <div className="ns-asst-composer-quick-row">
+              {selectionQuickActions.map((act) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  className="ns-asst-quick-pill"
+                  onClick={() => {
+                    applyQuickAction(act);
+                    textareaRef.current?.focus();
+                  }}
+                  title={act.prompt}
+                >
+                  {act.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <textarea
           ref={textareaRef}
           className="ns-asst-textarea"
@@ -521,32 +522,36 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         />
 
         <div className="ns-asst-composer-bar">
-          <ChannelTargetControls
-            slot="assistant"
-            compact
-            placement="up"
-            disabled={Boolean(runtime?.busy)}
-          />
+          <div className="ns-asst-composer-selectors">
+            <ChannelTargetControls
+              slot="assistant"
+              compact
+              placement="up"
+              disabled={Boolean(runtime?.busy)}
+            />
+          </div>
 
           <div className="ns-asst-composer-actions">
             {runtime?.busy ? (
               <button
                 type="button"
-                className="ns-btn ns-btn-compact ns-btn-danger"
+                className="ns-asst-send-circle-btn is-stop"
                 onClick={() => void onStop()}
+                title="停止生成"
+                aria-label="停止生成"
               >
-                <Stop size={12} weight="fill" />
-                <span>停止</span>
+                <Stop size={13} weight="fill" />
               </button>
             ) : (
               <button
                 type="button"
-                className="ns-btn ns-btn-compact ns-btn-primary"
+                className="ns-asst-send-circle-btn"
                 disabled={!draftPrompt.trim()}
                 onClick={() => void handleSubmit()}
+                title="发送消息 (Enter)"
+                aria-label="发送消息"
               >
-                <PaperPlaneRight size={13} weight="fill" />
-                <span>发送</span>
+                <ArrowUp size={15} weight="bold" />
               </button>
             )}
           </div>

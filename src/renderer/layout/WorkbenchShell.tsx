@@ -1,4 +1,4 @@
-import { ArrowsInSimple, Files, MagnifyingGlass, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, ArrowsInSimple, MagnifyingGlass, WarningCircle, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { formatShortcut, matchGlobalWorkbenchShortcut } from "../../shared/shortcut-label";
 import { EvidenceReaderModal } from "../assistant/EvidenceReaderModal";
@@ -10,7 +10,7 @@ import { SettingsModal } from "../settings/SettingsModal";
 import { useAssistantStore } from "../stores/assistant-store";
 import { useBoardStore } from "../stores/board-store";
 import { useCardStore } from "../stores/card-store";
-import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useForeshadowStore } from "../features/foreshadow/foreshadow-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
@@ -36,7 +36,9 @@ import { WorkspacePromptModal } from "./WorkspacePromptModal";
 export function WorkbenchShell() {
   const theme = useWorkspaceStore((s) => s.theme);
   const viewMode = useWorkspaceStore((s) => s.viewMode);
-  const sidebarTab = useWorkspaceStore((s) => s.sidebarTab);
+  const searchQuery = useWorkspaceStore((s) => s.searchQuery);
+  const setSearchQuery = useWorkspaceStore((s) => s.setSearchQuery);
+  const refreshWorkspace = useWorkspaceStore((s) => s.refreshWorkspace);
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const leftSidebarWidth = useWorkspaceStore((s) => s.leftSidebarWidth);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
@@ -56,6 +58,7 @@ export function WorkbenchShell() {
   const setQuittingLocked = useWorkspaceStore((s) => s.setQuittingLocked);
 
   const loadBookContextData = useEditorPrefsStore((s) => s.loadBookContextData);
+  const clearBookCaches = useEditorPrefsStore((s) => s.clearBookCaches);
   const syncFromAppSettings = useEditorPrefsStore((s) => s.syncFromAppSettings);
   const writingStatsById = useEditorPrefsStore((s) => s.writingStatsById);
   const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
@@ -87,6 +90,7 @@ export function WorkbenchShell() {
   const clearError = useWorkspaceStore((s) => s.clearError);
 
   const mainAreaRef = useRef<HTMLDivElement | null>(null);
+  const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [focusEnterToast, setFocusEnterToast] = useState(false);
 
   const { isResizing: isLeftResizing, handlePointerDown: handleLeftResizePointerDown } =
@@ -100,7 +104,7 @@ export function WorkbenchShell() {
   const layoutBudget = useLayoutBudget({
     containerRef: mainAreaRef,
     leftWidth: leftSidebarWidth,
-    rightWidth: rightSidebarWidth + 44,
+    rightWidth: rightSidebarWidth,
     leftOpen: leftSidebarOpen,
     rightOpen: rightSidebarOpen
   });
@@ -125,6 +129,7 @@ export function WorkbenchShell() {
 
   useEffect(() => {
     if (!activeBookIdResolved || !activeBookRoot) {
+      clearBookCaches();
       clearBoard();
       clearCards();
       clearForeshadows();
@@ -137,6 +142,7 @@ export function WorkbenchShell() {
   }, [
     activeBookIdResolved,
     activeBookRoot,
+    clearBookCaches,
     loadBookContextData,
     loadBoard,
     clearBoard,
@@ -289,7 +295,12 @@ export function WorkbenchShell() {
       }
       if (action === "sidebar-search") {
         e.preventDefault();
+        setLeftSidebarOpen(true);
         setSidebarTab("search");
+        requestAnimationFrame(() => {
+          sidebarSearchInputRef.current?.focus();
+          sidebarSearchInputRef.current?.select();
+        });
         return;
       }
       if (action === "sidebar-kb") {
@@ -347,7 +358,9 @@ export function WorkbenchShell() {
   const isHomeView = viewMode === "home" || !snapshot;
   const showLeftSidebar = !focusMode && leftSidebarOpen && !layoutBudget.autoCollapsedLeft;
   const showRightSidebar = !focusMode && rightSidebarOpen;
-  const activeBookStats = activeBook ? writingStatsById[activeBook.id] : undefined;
+  const activeBookStats = activeBook
+    ? writingStatsById[normalizeBookCacheKey(activeBook.id, activeBook.bookRoot)]
+    : undefined;
   const activeWords = getActiveFileNetWords(
     { openFiles, activeRelPath },
     { syntax: expansionSyntax, prefix: expansionPrefix }
@@ -402,31 +415,60 @@ export function WorkbenchShell() {
               aria-hidden={!showLeftSidebar || undefined}
               aria-label="左侧作品目录与全书搜索"
             >
-              <div className="ns-sidebar-tabs" role="tablist">
+              <div className="ns-sidebar-search-header">
+                <div className="ns-search-input-wrap ns-sidebar-inline-search">
+                  <MagnifyingGlass size={13} className="ns-search-icon" />
+                  <input
+                    ref={sidebarSearchInputRef}
+                    type="text"
+                    className="ns-search-input"
+                    placeholder="搜索本书…"
+                    aria-label="搜索本书章节、大纲、人物与设定"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSearchQuery(val);
+                      setSidebarTab(val.trim() ? "search" : "files");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && searchQuery) {
+                        e.preventDefault();
+                        setSearchQuery("");
+                        setSidebarTab("files");
+                      }
+                    }}
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      className="ns-icon-btn ns-search-clear"
+                      aria-label="清空本书搜索"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setSidebarTab("files");
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={sidebarTab !== "search"}
-                  className={`ns-sidebar-tab ${sidebarTab !== "search" ? "is-active" : ""}`}
-                  onClick={() => setSidebarTab("files")}
+                  className="ns-icon-btn"
+                  title="刷新本书目录"
+                  aria-label="刷新本书目录"
+                  onClick={() => void refreshWorkspace()}
                 >
-                  <Files size={14} />
-                  <span>目录</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={sidebarTab === "search"}
-                  className={`ns-sidebar-tab ${sidebarTab === "search" ? "is-active" : ""}`}
-                  onClick={() => setSidebarTab("search")}
-                >
-                  <MagnifyingGlass size={14} />
-                  <span>搜索</span>
+                  <ArrowsClockwise size={14} />
                 </button>
               </div>
 
               <div className="ns-sidebar-content">
-                {sidebarTab === "search" ? <SidebarSearchPanel /> : <SidebarFilesTree />}
+                {searchQuery.trim() ? (
+                  <SidebarSearchPanel hideHeaderInput />
+                ) : (
+                  <SidebarFilesTree />
+                )}
               </div>
 
               <div
@@ -450,6 +492,7 @@ export function WorkbenchShell() {
               <RightDockShell
                 overlay={layoutBudget.rightOverlay}
                 collapsed={!showRightSidebar}
+                effectiveWidth={layoutBudget.effectiveRightWidth}
               />
               <RightUtilityRail />
             </>

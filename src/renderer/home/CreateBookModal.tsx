@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { BookBookmark, FolderOpen, Image, X } from "@phosphor-icons/react";
+import { BookBookmark, Check, FolderOpen, UploadSimple, X } from "@phosphor-icons/react";
 import type { BookshelfCatalogState } from "../../shared/types";
 import { PathToken } from "../components/ui";
 import { ModalShell } from "../layout/ModalShell";
+import { DEFAULT_COVER_PRESETS } from "./default-cover-presets";
 
 export interface CreateBookModalProps {
   open: boolean;
@@ -32,6 +33,7 @@ export function CreateBookModal({
 }: CreateBookModalProps) {
   const [title, setTitle] = useState("");
   const [customParentDir, setCustomParentDir] = useState<string | null>(null);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(DEFAULT_COVER_PRESETS[0].id);
   const [coverImagePath, setCoverImagePath] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +42,7 @@ export function CreateBookModal({
     if (!open) return;
     setTitle("");
     setCustomParentDir(null);
+    setSelectedPresetId(DEFAULT_COVER_PRESETS[0].id);
     setCoverImagePath(null);
     setSubmitting(false);
     setError(null);
@@ -78,6 +81,12 @@ export function CreateBookModal({
     }
   };
 
+  const handleSelectPreset = (presetId: string) => {
+    setSelectedPresetId(presetId);
+    setCoverImagePath(null);
+    if (error) setError(null);
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = title.trim();
@@ -97,7 +106,9 @@ export function CreateBookModal({
     const res = await api.bookshelf.createBook({
       title: trimmed,
       parentDir: customParentDir ?? undefined,
-      coverImagePath: coverImagePath ?? undefined
+      ...(coverImagePath
+        ? { coverImagePath }
+        : { coverPresetId: selectedPresetId })
     });
     setSubmitting(false);
 
@@ -109,6 +120,9 @@ export function CreateBookModal({
     onCreated(res.data);
     onClose();
   };
+
+  const selectedPreset =
+    DEFAULT_COVER_PRESETS.find((p) => p.id === selectedPresetId) ?? DEFAULT_COVER_PRESETS[0];
 
   return (
     <ModalShell
@@ -198,13 +212,45 @@ export function CreateBookModal({
         </div>
 
         <div className="ns-home-form-field">
-          <span className="ns-field-label">作品封面（可选）</span>
+          <span className="ns-field-label">作品封面</span>
+          <div className="ns-cover-preset-grid" role="group" aria-label="预设海报封面">
+            {DEFAULT_COVER_PRESETS.map((preset) => {
+              const isSelected = !coverImagePath && selectedPresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`ns-cover-preset-item ${isSelected ? "is-selected" : ""}`}
+                  aria-pressed={isSelected}
+                  title={preset.label}
+                  disabled={submitting}
+                  onClick={() => handleSelectPreset(preset.id)}
+                >
+                  <span className="ns-cover-preset-thumb">
+                    <img src={preset.src} alt={preset.label} draggable={false} />
+                    {isSelected && (
+                      <span className="ns-cover-preset-check" aria-hidden="true">
+                        <Check size={11} weight="bold" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="ns-cover-preset-label">{preset.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="ns-home-picker-row">
             <div className="ns-home-picker-value">
               {coverImagePath ? (
-                <PathToken title={coverImagePath}>{getPathBaseName(coverImagePath)}</PathToken>
+                <>
+                  <span className="ns-home-picker-tag">自定义</span>
+                  <PathToken title={coverImagePath}>{getPathBaseName(coverImagePath)}</PathToken>
+                </>
               ) : (
-                <span className="ns-home-picker-empty">未选择时将生成素雅默认封面</span>
+                <span className="ns-home-picker-empty">
+                  已选预设：{selectedPreset.label}
+                </span>
               )}
             </div>
             <div className="ns-home-picker-actions">
@@ -212,8 +258,8 @@ export function CreateBookModal({
                 <button
                   type="button"
                   className="ns-icon-btn"
-                  aria-label="清除所选封面"
-                  title="清除所选封面"
+                  aria-label="清除自定义图片"
+                  title="清除自定义图片"
                   onClick={() => setCoverImagePath(null)}
                   disabled={submitting}
                 >
@@ -226,8 +272,8 @@ export function CreateBookModal({
                 onClick={() => void handlePickCover()}
                 disabled={submitting}
               >
-                <Image size={13} />
-                <span>选择图片…</span>
+                <UploadSimple size={13} />
+                <span>上传自定义图片</span>
               </button>
             </div>
           </div>

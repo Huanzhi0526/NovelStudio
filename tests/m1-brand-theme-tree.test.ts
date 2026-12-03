@@ -64,7 +64,7 @@ describe("v0.3.0 M1 brand, 6 themes, autosave default & bookshelf tree utils", (
     expect(initial.theme).toBe("cornflower");
     expect(initial.autoSaveEnabled).toBe(true);
 
-    // Invalid theme falls back to cornflower; explicit false autoSaveEnabled is preserved
+    // Invalid theme falls back to cornflower; legacy v1 autoSaveEnabled=false migrates once to true
     writeFileSync(
       settingsPath,
       JSON.stringify({ version: 1, theme: "unknown-theme", autoSaveEnabled: false }),
@@ -72,7 +72,12 @@ describe("v0.3.0 M1 brand, 6 themes, autosave default & bookshelf tree utils", (
     );
     const migrated = store.load();
     expect(migrated.theme).toBe("cornflower");
-    expect(migrated.autoSaveEnabled).toBe(false);
+    expect(migrated.autoSaveEnabled).toBe(true);
+    expect(migrated.settingsSchemaVersion).toBe(2);
+
+    // Explicit v2 user opt-out of autoSaveEnabled is preserved
+    store.save({ ...migrated, autoSaveEnabled: false });
+    expect(store.load().autoSaveEnabled).toBe(false);
 
     for (const mode of THEME_MODES) {
       const updated = store.setTheme(mode);
@@ -102,7 +107,7 @@ describe("v0.3.0 M1 brand, 6 themes, autosave default & bookshelf tree utils", (
     ).toThrow();
   });
 
-  it("filters root AGENTS.md per book in both vault and single-book trees without touching regular files", () => {
+  it("keeps root AGENTS.md visible and groups system docs cleanly at the bottom in both vault and single-book trees", () => {
     const singleTree: FileTreeNode[] = [
       { id: "AGENTS.md", relPath: "AGENTS.md", name: "AGENTS.md", kind: "file", extension: ".md" },
       { id: "创作日志.md", relPath: "创作日志.md", name: "创作日志.md", kind: "file", extension: ".md" },
@@ -118,8 +123,8 @@ describe("v0.3.0 M1 brand, 6 themes, autosave default & bookshelf tree utils", (
     ];
 
     const filteredSingle = filterHiddenBookMemoryFiles(singleTree, "single-book");
-    expect(filteredSingle.map((n) => n.name)).toEqual(["创作日志.md", "正文"]);
-    expect(filteredSingle[1].children?.map((c) => c.name)).toEqual(["01.md"]);
+    expect(filteredSingle.map((n) => n.name)).toEqual(["正文", "创作日志.md", "AGENTS.md"]);
+    expect(filteredSingle[0].children?.map((c) => c.name)).toEqual(["01.md"]);
 
     const vaultTree: FileTreeNode[] = [
       {
@@ -159,7 +164,7 @@ describe("v0.3.0 M1 brand, 6 themes, autosave default & bookshelf tree utils", (
     ];
 
     const filteredVault = filterHiddenBookMemoryFiles(vaultTree, "vault");
-    expect(filteredVault[0].children?.map((c) => c.name)).toEqual(["正文"]);
+    expect(filteredVault[0].children?.map((c) => c.name)).toEqual(["正文", "AGENTS.md"]);
     expect(filteredVault[0].children?.[0].children?.map((c) => c.name)).toEqual(["01.md"]);
   });
 
@@ -232,7 +237,7 @@ describe("v0.3.0 M1 brand, 6 themes, autosave default & bookshelf tree utils", (
     expect(resolveEditorFontFamily("lxgw-wenkai", "")).toContain("LXGW WenKai Lite");
     expect(resolveEditorFontFamily("sans", "")).toContain("Inter");
     expect(resolveEditorFontFamily("custom", "方正书宋;{}<>")).toContain('"方正书宋"');
-    expect(resolveEditorFontFamily("custom", "   ")).toContain("Noto Serif SC");
+    expect(resolveEditorFontFamily("custom", "   ")).toContain("Noto Sans SC");
 
     expect(EDITOR_WIDTH_PRESETS.standard.width).toBe("min(78%, 740px)");
     expect(EDITOR_WIDTH_PRESETS.wide.width).toBe("min(84%, 920px)");

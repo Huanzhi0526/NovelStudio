@@ -162,6 +162,52 @@ export class WorkspaceSessionStore {
     return data.sessions[key] ?? null;
   }
 
+  /**
+   * Migrates a legacy v0.5 vault-scoped session into a single-book session for `bookRoot`
+   * by rebasing only entries belonging to `<bookFolderName>/...` without removing the vault record.
+   */
+  migrateVaultBookSessionToBookRoot(
+    vaultRoot: string,
+    bookFolderName: string,
+    bookRoot: string
+  ): WorkspaceSessionState | null {
+    const existing = this.loadSession(bookRoot);
+    if (existing) return existing;
+    if (!bookFolderName.trim()) return null;
+
+    const vaultSession = this.loadSession(vaultRoot);
+    if (!vaultSession) return null;
+
+    const prefix = `${bookFolderName.replace(/\\/g, "/")}/`;
+    const openRelPaths = vaultSession.openRelPaths
+      .filter((p) => p.startsWith(prefix))
+      .map((p) => p.slice(prefix.length))
+      .filter(Boolean);
+    const activeRelPath =
+      vaultSession.activeRelPath && vaultSession.activeRelPath.startsWith(prefix)
+        ? vaultSession.activeRelPath.slice(prefix.length) || null
+        : openRelPaths[0] ?? null;
+    const viewStates: Record<string, WorkspaceViewState> = {};
+    for (const [k, v] of Object.entries(vaultSession.viewStates)) {
+      if (k.startsWith(prefix)) {
+        const rebased = k.slice(prefix.length);
+        if (rebased) viewStates[rebased] = v;
+      }
+    }
+
+    if (openRelPaths.length === 0 && !activeRelPath && Object.keys(viewStates).length === 0) {
+      return null;
+    }
+
+    return this.saveSession({
+      workspaceRoot: bookRoot,
+      activeBookId: ".",
+      openRelPaths,
+      activeRelPath,
+      viewStates
+    });
+  }
+
   saveSession(input: SaveWorkspaceSessionInput): WorkspaceSessionState {
     const canonical = canonicalizeRoot(input.workspaceRoot);
     const key = normalizeRootKey(canonical);

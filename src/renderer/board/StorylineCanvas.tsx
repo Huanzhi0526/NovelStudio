@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent
+} from "react";
 import { Export, FrameCorners, Plus, TreeStructure } from "@phosphor-icons/react";
 import {
   Background,
@@ -29,10 +36,11 @@ import { useWorkspaceStore } from "../stores/workspace-store";
 import { buildStoryFlowGraph, type StoryFlowNode } from "./board-flow-builder";
 import { collectBookMdChoices, openBoardLinkedFile } from "./board-utils";
 import { StickyStoryCardNode } from "./StickyStoryCardNode";
-import { StoryCanvasToolbar, type BoardToolMode } from "./StoryCanvasToolbar";
+import { StoryCanvasToolbar } from "./StoryCanvasToolbar";
 import { StoryFrameNode } from "./StoryFrameNode";
 import { StoryNodeInspector } from "./StoryNodeInspector";
 import { useStorylineCanvasActions } from "./useStorylineCanvasActions";
+import { WhiteboardContextMenu, type WhiteboardContextTarget } from "./WhiteboardContextMenu";
 
 export interface StorylineCanvasProps {
   board: BookVisualBoard;
@@ -49,14 +57,6 @@ const NODE_TYPES: NodeTypes = {
   storyFrame: StoryFrameNode
 };
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (target.isContentEditable) return true;
-  return Boolean(target.closest(".cm-editor"));
-}
-
 function StorylineCanvasInner({
   board,
   page,
@@ -68,17 +68,19 @@ function StorylineCanvasInner({
 }: StorylineCanvasProps) {
   const theme = useWorkspaceStore((s) => s.theme);
   const cards = useCardStore((s) => s.cards);
+  const floatingCardIds = useCardStore((s) => s.floatingCardIds);
   const summariesByRelPath = useBoardStore((s) => s.summariesByRelPath);
   const pendingFocusTarget = useBoardStore((s) => s.pendingFocusTarget);
   const focusBoardTarget = useBoardStore((s) => s.focusBoardTarget);
   const clearPendingFocusTarget = useBoardStore((s) => s.clearPendingFocusTarget);
   const { screenToFlowPosition, fitView } = useReactFlow();
 
-  const [toolMode, setToolMode] = useState<BoardToolMode>("select");
   const [editingPlacementId, setEditingPlacementId] = useState<string | null>(null);
   const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
   const [selectedPlacementIds, setSelectedPlacementIds] = useState<string[]>([]);
+  const [contextTarget, setContextTarget] = useState<WhiteboardContextTarget | null>(null);
+  const [renameFrameSignalById, setRenameFrameSignalById] = useState<Record<string, number>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [importingOutline, setImportingOutline] = useState(false);
 
@@ -170,7 +172,8 @@ function StorylineCanvasInner({
           cardsById,
           summariesByRelPath,
           mdChoices,
-          isPopout
+          isPopout,
+          renameFrameSignalById
         },
         {
           onOpenFile: handleOpenFile,
@@ -181,7 +184,9 @@ function StorylineCanvasInner({
           onUpdateFrame: actions.handleUpdateFrame,
           onDeleteFrame: actions.handleDeleteFrame,
           onResizeFrameLive: actions.handleResizeFrameLive,
-          onResizeFrameEnd: actions.handleResizeFrameEnd
+          onResizeFrameEnd: actions.handleResizeFrameEnd,
+          onResizeCardLive: actions.handleResizeCardLive,
+          onResizeCardEnd: actions.handleResizeCardEnd
         }
       ),
     [
@@ -193,6 +198,7 @@ function StorylineCanvasInner({
       summariesByRelPath,
       mdChoices,
       isPopout,
+      renameFrameSignalById,
       handleOpenFile,
       handleFocusBoardTarget,
       handleEditPlacement,
@@ -201,7 +207,9 @@ function StorylineCanvasInner({
       actions.handleUpdateFrame,
       actions.handleDeleteFrame,
       actions.handleResizeFrameLive,
-      actions.handleResizeFrameEnd
+      actions.handleResizeFrameEnd,
+      actions.handleResizeCardLive,
+      actions.handleResizeCardEnd
     ]
   );
 
@@ -210,6 +218,7 @@ function StorylineCanvasInner({
     setEditingFrameId(null);
     setEditingEdgeId(null);
     setSelectedPlacementIds([]);
+    setContextTarget(null);
   }, [page.id]);
 
   useEffect(() => {
@@ -248,18 +257,65 @@ function StorylineCanvasInner({
     clearPendingFocusTarget();
   }, [pendingFocusTarget, page.id, page.placements, page.frames, fitView, setNodes, clearPendingFocusTarget]);
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (isEditableElement(e.target)) return;
-    const key = e.key.toLowerCase();
-    if (key === "v") {
-      e.preventDefault();
-      setToolMode("select");
-    } else if (key === "h") {
-      e.preventDefault();
-      setToolMode("pan");
-    }
-  };
+  const handlePaneContextMenu = useCallback(
+    (event: ReactMouseEvent | MouseEvent) => {
+      event.preventDefault();
+      setContextTarget({
+        kind: "pane",
+        screenPos: { x: event.clientX, y: event.clientY },
+        flowPos: screenToFlowPosition({ x: event.clientX, y: event.clientY })
+      });
+    },
+    [screenToFlowPosition]
+  );
+
+  const handleNodeContextMenu = useCallback(
+    (event: ReactMouseEvent, node: StoryFlowNode) => {
+      event.preventDefault();
+      if (node.type === "storyFrame") {
+        const frame = page.frames.find((f) => f.id === node.id);
+        if (!frame) return;
+        setContextTarget({
+          kind: "frame",
+          screenPos: { x: event.clientX, y: event.clientY },
+          frame
+        });
+        return;
+      }
+      const placement = page.placements.find((pl) => pl.id === node.id);
+      const card = placement ? (cardsById[placement.cardId] ?? null) : null;
+      const effectiveSelected = selectedPlacementIds.includes(node.id)
+        ? selectedPlacementIds
+        : [node.id];
+      setContextTarget({
+        kind: "card",
+        screenPos: { x: event.clientX, y: event.clientY },
+        placementId: node.id,
+        card,
+        selectedPlacementIds: effectiveSelected
+      });
+    },
+    [cardsById, page.frames, page.placements, selectedPlacementIds]
+  );
+
+  const handleSelectionContextMenu = useCallback(
+    (event: ReactMouseEvent, selectedNodes: StoryFlowNode[]) => {
+      event.preventDefault();
+      const cardNodes = selectedNodes.filter((n) => n.type === "stickyCard");
+      if (cardNodes.length === 0) return;
+      const primary = cardNodes[0];
+      const placement = page.placements.find((pl) => pl.id === primary.id);
+      const card = placement ? (cardsById[placement.cardId] ?? null) : null;
+      setContextTarget({
+        kind: "card",
+        screenPos: { x: event.clientX, y: event.clientY },
+        placementId: primary.id,
+        card,
+        selectedPlacementIds: cardNodes.map((n) => n.id)
+      });
+    },
+    [cardsById, page.placements]
+  );
 
   const editingPlacement = editingPlacementId
     ? page.placements.find((p) => p.id === editingPlacementId) ?? null
@@ -277,6 +333,7 @@ function StorylineCanvasInner({
     setEditingFrameId(null);
     setEditingEdgeId(null);
     setSelectedPlacementIds([]);
+    setContextTarget(null);
     setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
   };
 
@@ -284,15 +341,12 @@ function StorylineCanvasInner({
     <div
       ref={rootRef}
       tabIndex={-1}
-      onKeyDown={handleKeyDown}
-      className={`ns-board-view ns-storyline-main ${toolMode === "pan" ? "is-pan-mode" : "is-select-mode"}`}
+      className="ns-board-view ns-storyline-main"
     >
       <StoryCanvasToolbar
         page={page}
-        toolMode={toolMode}
         selectedPlacementCount={selectedPlacementIds.length}
         importingOutline={importingOutline}
-        onChangeToolMode={setToolMode}
         onAddCard={() =>
           void actions.createCardAt({
             x: 80 + (page.placements.length % 4) * 224,
@@ -329,20 +383,26 @@ function StorylineCanvasInner({
           nodeTypes={NODE_TYPES}
           elevateNodesOnSelect={false}
           connectionMode={ConnectionMode.Loose}
-          panOnDrag={toolMode === "pan" ? true : [1, 2]}
-          selectionOnDrag={toolMode === "select"}
+          panOnDrag={[1]}
+          selectionOnDrag={true}
           selectionMode={SelectionMode.Partial}
           panActivationKeyCode="Space"
-          panOnScroll={true}
-          zoomOnScroll={false}
-          zoomActivationKeyCode={["Control", "Meta"]}
+          panOnScroll={false}
+          zoomOnScroll={true}
           zoomOnPinch={true}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
-          onNodeDragStart={actions.handleNodeDragStart}
+          onNodeDragStart={(event, node, draggedNodes) => {
+            setContextTarget(null);
+            actions.handleNodeDragStart(event, node, draggedNodes);
+          }}
           onNodeDrag={actions.handleNodeDrag}
           onNodeDragStop={actions.handleNodeDragStop}
+          onMoveStart={() => setContextTarget(null)}
           onConnect={actions.handleConnect}
+          onPaneContextMenu={handlePaneContextMenu}
+          onNodeContextMenu={handleNodeContextMenu}
+          onSelectionContextMenu={handleSelectionContextMenu}
           onSelectionChange={(params: OnSelectionChangeParams) => {
             const cardIds = params.nodes
               .filter((n) => n.type === "stickyCard")
@@ -351,6 +411,7 @@ function StorylineCanvasInner({
           }}
           onNodeClick={(_e, node) => {
             rootRef.current?.focus({ preventScroll: true });
+            setContextTarget(null);
             if (node.type === "storyFrame") {
               setEditingEdgeId(null);
               setEditingPlacementId(null);
@@ -363,12 +424,14 @@ function StorylineCanvasInner({
           }}
           onEdgeClick={(_e, edge) => {
             rootRef.current?.focus({ preventScroll: true });
+            setContextTarget(null);
             setEditingPlacementId(null);
             setEditingFrameId(null);
             setEditingEdgeId(edge.id);
           }}
           onPaneClick={() => {
             rootRef.current?.focus({ preventScroll: true });
+            setContextTarget(null);
             setEditingPlacementId(null);
             setEditingFrameId(null);
             setEditingEdgeId(null);
@@ -385,6 +448,41 @@ function StorylineCanvasInner({
             <MiniMap zoomable pannable style={{ width: 132, height: 88 }} />
           )}
         </ReactFlow>
+
+        <WhiteboardContextMenu
+          target={contextTarget}
+          isPopout={isPopout}
+          importingOutline={importingOutline}
+          floatingCardIds={floatingCardIds}
+          onClose={() => setContextTarget(null)}
+          onCreateCardAt={(pos) => void actions.createCardAt(pos)}
+          onCreateFrameAt={(pos) => actions.createFrameAt(pos)}
+          onImportFromOutline={() => void actions.handleImportFromOutline()}
+          onFitView={() => void fitView({ padding: 0.2, duration: 240 })}
+          onEditPlacement={handleEditPlacement}
+          onChangeCardColor={(card, color) =>
+            actions.handleUpdateCard({
+              id: card.id,
+              title: card.title,
+              content: card.content,
+              color
+            })
+          }
+          onPinCard={actions.handlePinCard}
+          onExportSelectedToCard={(ids) => void actions.handleExportToCard(ids)}
+          onRemovePlacement={actions.handleRemovePlacement}
+          onRenameFrame={(frame) => {
+            setEditingEdgeId(null);
+            setEditingPlacementId(null);
+            setEditingFrameId(frame.id);
+            setRenameFrameSignalById((prev) => ({
+              ...prev,
+              [frame.id]: (prev[frame.id] ?? 0) + 1
+            }));
+          }}
+          onChangeFrameColor={(frameId, color) => actions.handleUpdateFrame(frameId, { color })}
+          onDeleteFrame={actions.handleDeleteFrame}
+        />
 
         {selectedPlacementIds.length >= 2 && (
           <div className="ns-board-selection-bar">

@@ -30,11 +30,13 @@ import { useSidebarResize } from "./useSidebarResize";
 export interface RightDockShellProps {
   overlay?: boolean;
   collapsed?: boolean;
+  effectiveWidth?: number;
 }
 
 export function RightDockShell({
   overlay = false,
-  collapsed = false
+  collapsed = false,
+  effectiveWidth
 }: RightDockShellProps) {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
@@ -71,9 +73,10 @@ export function RightDockShell({
       : runtime?.activeCliProtocol;
   const safety = getChannelSafetyBadge(activeTarget ?? runtime, activeCliProtocol);
 
+  const renderedWidth = effectiveWidth ?? rightSidebarWidth;
   const { isResizing, handlePointerDown: handleResizePointerDown } = useSidebarResize({
     side: "right",
-    width: rightSidebarWidth,
+    width: renderedWidth,
     setWidth: setRightSidebarWidth,
     onAutoCollapse: () => setRightSidebarOpen(false)
   });
@@ -108,7 +111,7 @@ export function RightDockShell({
       ]
         .filter(Boolean)
         .join(" ")}
-      style={collapsed ? undefined : { width: `${rightSidebarWidth}px` }}
+      style={collapsed ? undefined : { width: `${renderedWidth}px` }}
       aria-hidden={collapsed || undefined}
       aria-label="右侧多功能工作区"
     >
@@ -186,7 +189,7 @@ export function RightDockShell({
           <div className="ns-pane-header">
             <div className="ns-pane-title">
               <Books size={15} weight="duotone" style={{ color: "var(--accent-primary)" }} />
-              <span>知识库</span>
+              <span>参考书架</span>
             </div>
             <button
               type="button"

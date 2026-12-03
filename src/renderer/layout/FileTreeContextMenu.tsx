@@ -6,7 +6,6 @@ import {
   FolderPlus,
   ListNumbers,
   PencilSimple,
-  SquaresFour,
   Trash
 } from "@phosphor-icons/react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
@@ -108,40 +107,22 @@ export function FileTreeContextMenu({
       )}
 
       {(mode === "single-book" || contextBook !== null) && (
-        <>
-          <button
-            type="button"
-            className="ns-ctx-item"
-            onClick={() => {
-              onClose();
-              const cat = inferCategoryFromFolder(contextFolderRel);
-              const dir =
-                contextFolderRel && contextFolderRel !== contextBook?.id
-                  ? contextFolderRel
-                  : undefined;
-              onOpenCreateDoc(cat === "canvas" ? "chapter" : cat, dir, contextBook);
-            }}
-          >
-            <FilePlus size={14} />
-            <span>新建文档</span>
-          </button>
-
-          <button
-            type="button"
-            className="ns-ctx-item"
-            onClick={() => {
-              onClose();
-              const dir =
-                contextFolderRel && contextFolderRel !== contextBook?.id
-                  ? contextFolderRel
-                  : undefined;
-              onOpenCreateDoc("canvas", dir, contextBook);
-            }}
-          >
-            <SquaresFour size={14} />
-            <span>新建自由白板</span>
-          </button>
-        </>
+        <button
+          type="button"
+          className="ns-ctx-item"
+          onClick={() => {
+            onClose();
+            const cat = inferCategoryFromFolder(contextFolderRel);
+            const dir =
+              contextFolderRel && contextFolderRel !== contextBook?.id
+                ? contextFolderRel
+                : undefined;
+            onOpenCreateDoc(cat === "canvas" ? "chapter" : cat, dir, contextBook);
+          }}
+        >
+          <FilePlus size={14} />
+          <span>新建文档</span>
+        </button>
       )}
 
       <button

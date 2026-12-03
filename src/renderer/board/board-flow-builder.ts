@@ -1,4 +1,4 @@
-import { MarkerType, type Edge } from "@xyflow/react";
+import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type {
   BookCard,
   BookCardColor,
@@ -7,16 +7,103 @@ import type {
   StoryCanvasPage,
   WorkspaceMode
 } from "../../shared/types";
-import {
-  getPlacementSize,
-  isBoardLinkActiveFile,
-  isBrokenBoardLink,
-  STICKY_CARD_HEIGHT,
-  STICKY_CARD_WIDTH,
-  type BookMdChoice
-} from "./board-utils";
-import type { StickyStoryCardFlowNode } from "./StickyStoryCardNode";
-import type { StoryFrameFlowNode } from "./StoryFrameNode";
+import { toWorkspaceRelPath } from "../stores/board-store";
+
+export const STICKY_CARD_WIDTH = 188;
+export const STICKY_CARD_HEIGHT = 172;
+
+export interface BookMdChoice {
+  bookRelPath: string;
+  workspaceRelPath: string;
+  label: string;
+}
+
+export interface StickyStoryCardNodeData extends Record<string, unknown> {
+  placementId: string;
+  cardId: string;
+  card: BookCard | null;
+  docPreview?: string;
+  isBrokenLink?: boolean;
+  isActiveFile: boolean;
+  isPopout?: boolean;
+  onOpenFile: (bookRelPath: string) => void;
+  onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
+  onEditPlacement: (placementId: string) => void;
+  onPinCard: (cardId: string) => void;
+  onRemovePlacement: (placementId: string) => void;
+  onResizeCardLive: (
+    placementId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+  onResizeCardEnd: (
+    placementId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+}
+
+export type StickyStoryCardFlowNode = Node<StickyStoryCardNodeData, "stickyCard">;
+
+export interface StoryFrameNodeData extends Record<string, unknown> {
+  frameId: string;
+  title: string;
+  color?: BookCardColor;
+  renameRequestVersion?: number;
+  onUpdateFrame: (
+    frameId: string,
+    patch: { title?: string; color?: BookCardColor }
+  ) => void;
+  onDeleteFrame: (frameId: string) => void;
+  onResizeFrameLive: (
+    frameId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+  onResizeFrameEnd: (
+    frameId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+}
+
+export type StoryFrameFlowNode = Node<StoryFrameNodeData, "storyFrame">;
+
+function getPlacementSize(placement: StoryCanvasCardPlacement): {
+  width: number;
+  height: number;
+} {
+  return {
+    width: placement.size?.width ?? STICKY_CARD_WIDTH,
+    height: placement.size?.height ?? STICKY_CARD_HEIGHT
+  };
+}
+
+function isBoardLinkActiveFile(
+  activeRelPath: string | null,
+  book: Pick<BookContextInfo, "id"> | null,
+  mode: WorkspaceMode,
+  linkedRelPath?: string
+): boolean {
+  if (!activeRelPath || !linkedRelPath) return false;
+  return activeRelPath === toWorkspaceRelPath(book, mode, linkedRelPath);
+}
+
+function isBrokenBoardLink(
+  linkedRelPath: string | undefined,
+  mdChoices: ReadonlyArray<BookMdChoice>
+): boolean {
+  if (!linkedRelPath || mdChoices.length === 0) return false;
+  return !mdChoices.some((ch) => ch.bookRelPath === linkedRelPath);
+}
 
 export type StoryFlowNode = StickyStoryCardFlowNode | StoryFrameFlowNode;
 
@@ -40,6 +127,20 @@ export interface BuildStoryFlowHandlers {
   ) => void;
   onResizeFrameEnd: (
     frameId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+  onResizeCardLive: (
+    placementId: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => void;
+  onResizeCardEnd: (
+    placementId: string,
     width: number,
     height: number,
     x: number,
@@ -80,6 +181,7 @@ export function buildStoryFlowGraph(
     summariesByRelPath: Record<string, string>;
     mdChoices: ReadonlyArray<BookMdChoice>;
     isPopout?: boolean;
+    renameFrameSignalById?: Record<string, number>;
   },
   handlers: BuildStoryFlowHandlers
 ): { nodes: StoryFlowNode[]; edges: Edge[] } {
@@ -88,16 +190,17 @@ export function buildStoryFlowGraph(
     type: "storyFrame",
     position: { x: frame.position.x, y: frame.position.y },
     dragHandle: ".ns-story-frame-header",
-    zIndex: -1,
+    zIndex: 0,
     style: {
       width: frame.size.width,
       height: frame.size.height,
-      zIndex: -1
+      zIndex: 0
     },
     data: {
       frameId: frame.id,
       title: frame.title,
       color: frame.color,
+      renameRequestVersion: ctx.renameFrameSignalById?.[frame.id] ?? 0,
       onUpdateFrame: handlers.onUpdateFrame,
       onDeleteFrame: handlers.onDeleteFrame,
       onResizeFrameLive: handlers.onResizeFrameLive,
@@ -140,7 +243,9 @@ export function buildStoryFlowGraph(
         onFocusBoardTarget: handlers.onFocusBoardTarget,
         onEditPlacement: handlers.onEditPlacement,
         onPinCard: handlers.onPinCard,
-        onRemovePlacement: handlers.onRemovePlacement
+        onRemovePlacement: handlers.onRemovePlacement,
+        onResizeCardLive: handlers.onResizeCardLive,
+        onResizeCardEnd: handlers.onResizeCardEnd
       }
     };
   });

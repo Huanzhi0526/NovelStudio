@@ -100,7 +100,7 @@
   --scrollbar-thumb-hover: rgba(27, 35, 59, 0.32);
 
   /* Editor ruled paper grid & sticky card palette */
-  --editor-grid-line: rgba(27, 35, 59, 0.08);
+  --editor-grid-line: rgba(27, 35, 59, 0.24);
   --card-yellow-bg: #fef9e6;
   --card-yellow-border: #e8d89c;
   --card-blue-bg: #eef3fe;
@@ -194,7 +194,7 @@
   --scrollbar-thumb: rgba(26, 46, 37, 0.19);
   --scrollbar-thumb-hover: rgba(26, 46, 37, 0.33);
 
-  --editor-grid-line: rgba(26, 46, 37, 0.085);
+  --editor-grid-line: rgba(26, 46, 37, 0.25);
   --card-yellow-bg: #fbf7e4;
   --card-yellow-border: #e2d49a;
   --card-blue-bg: #ebf5f7;
@@ -288,7 +288,7 @@
   --scrollbar-thumb: rgba(35, 27, 56, 0.18);
   --scrollbar-thumb-hover: rgba(35, 27, 56, 0.32);
 
-  --editor-grid-line: rgba(35, 27, 56, 0.08);
+  --editor-grid-line: rgba(35, 27, 56, 0.24);
   --card-yellow-bg: #fdf8e6;
   --card-yellow-border: #e6d59c;
   --card-blue-bg: #eef2fc;
@@ -382,7 +382,7 @@
   --scrollbar-thumb: rgba(31, 35, 40, 0.18);
   --scrollbar-thumb-hover: rgba(31, 35, 40, 0.32);
 
-  --editor-grid-line: rgba(31, 35, 40, 0.08);
+  --editor-grid-line: rgba(31, 35, 40, 0.24);
   --card-yellow-bg: #fdf8e4;
   --card-yellow-border: #e5d295;
   --card-blue-bg: #eef4fc;
@@ -476,7 +476,7 @@
   --scrollbar-thumb: rgba(74, 56, 34, 0.20);
   --scrollbar-thumb-hover: rgba(74, 56, 34, 0.34);
 
-  --editor-grid-line: rgba(74, 56, 34, 0.10);
+  --editor-grid-line: rgba(74, 56, 34, 0.28);
   --card-yellow-bg: #faf0d4;
   --card-yellow-border: #dcc483;
   --card-blue-bg: #eaeff2;
@@ -570,7 +570,7 @@
   --scrollbar-thumb: rgba(232, 236, 247, 0.17);
   --scrollbar-thumb-hover: rgba(232, 236, 247, 0.30);
 
-  --editor-grid-line: rgba(232, 236, 247, 0.08);
+  --editor-grid-line: rgba(232, 236, 247, 0.20);
   --card-yellow-bg: rgba(250, 204, 21, 0.13);
   --card-yellow-border: rgba(250, 204, 21, 0.34);
   --card-blue-bg: rgba(116, 143, 252, 0.15);
@@ -625,7 +625,7 @@
 :root {
   /* Chinese & Latin typography stacks */
   --font-sans: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
-  --font-editor: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
+  --font-editor: "Noto Sans SC", "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
 
   /* Font size scale (minimum 11px for legibility) */

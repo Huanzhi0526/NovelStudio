@@ -198,15 +198,7 @@
   background-color: var(--bg-canvas);
 }
 
-.ns-board-view.is-pan-mode .react-flow__pane {
-  cursor: grab;
-}
-
-.ns-board-view.is-pan-mode .react-flow__pane:active {
-  cursor: grabbing;
-}
-
-.ns-board-view.is-select-mode .react-flow__pane {
+.ns-board-view .react-flow__pane:not(.draggable):not(.dragging) {
   cursor: default;
 }
 
@@ -407,10 +399,8 @@
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .ns-sticky-card-body.is-placeholder {
@@ -511,7 +501,8 @@
 }
 
 /* Free-Resize Background Visual Frame */
-.react-flow__node-storyFrame {
+.react-flow__node.react-flow__node-storyFrame,
+.react-flow__node-storyFrame.draggable {
   pointer-events: none;
 }
 
@@ -519,6 +510,47 @@
 .react-flow__node-storyFrame .ns-story-frame-header,
 .react-flow__node-storyFrame .ns-story-frame-hit {
   pointer-events: auto;
+}
+
+.ns-card-resize-line {
+  border-color: var(--accent-primary) !important;
+}
+
+.ns-card-resize-handle {
+  width: 8px !important;
+  height: 8px !important;
+  border-radius: 2px !important;
+  border: 1.5px solid var(--bg-surface) !important;
+  background-color: var(--accent-primary) !important;
+}
+
+/* Whiteboard Context Menu (100% Design Tokens) */
+.ns-board-context-menu {
+  position: fixed;
+  z-index: 1250;
+  min-width: 212px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ns-board-ctx-palette-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+}
+
+.ns-board-ctx-palette-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .ns-story-frame {

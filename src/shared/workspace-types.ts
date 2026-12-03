@@ -58,8 +58,22 @@ export interface BookshelfBookEntry {
   chapterCount: number;
   updatedAt: string;
   coverDataUrl?: string;
+  coverPresetId?: string;
   coverColorIndex: number;
 }
+
+export const DEFAULT_COVER_PRESET_IDS = [
+  "poster-01",
+  "poster-02",
+  "poster-03",
+  "poster-04",
+  "poster-05",
+  "poster-06",
+  "poster-07",
+  "poster-08"
+] as const;
+
+export type DefaultCoverPresetId = (typeof DEFAULT_COVER_PRESET_IDS)[number];
 
 export interface BookshelfCatalogState {
   primaryVaultPath: string | null;
@@ -75,7 +89,9 @@ export interface WorkspaceChangeEvent {
 
 export interface AppSettings {
   version: 1;
+  settingsSchemaVersion?: number;
   theme: ThemeMode;
+  primaryVaultPath?: string | null;
   lastWorkspacePath: string | null;
   recentWorkspaces: RecentWorkspaceEntry[];
   activeProviderId: ProviderPresetId;

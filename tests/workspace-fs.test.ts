@@ -102,13 +102,19 @@ describe("workspace-fs", () => {
       "第01章_雨夜破庙.md"
     ]);
 
-    // Disk filenames remain completely untouched
+    // Disk filenames remain completely untouched (including preset volume folders)
     const diskNames = readdirSync(join(bookRoot, "正文")).sort();
-    expect(diskNames).toEqual(["番外_无编号.md", "第01章_雨夜破庙.md", "第02章_残剑惊鸿.md"]);
+    expect(diskNames).toEqual([
+      "番外_无编号.md",
+      "第01章_雨夜破庙.md",
+      "第02章_残剑惊鸿.md",
+      "第一卷",
+      "第二卷"
+    ]);
 
     const treeAfter = buildWorkspaceTree(vaultDir);
     const manuscriptNode = findNode(treeAfter, "青萍剑/正文");
-    expect(manuscriptNode?.children?.map((c) => c.name)).toEqual([
+    expect(manuscriptNode?.children?.filter((c) => c.kind === "file").map((c) => c.name)).toEqual([
       "番外_无编号.md",
       "第02章_残剑惊鸿.md",
       "第01章_雨夜破庙.md"
@@ -133,7 +139,7 @@ describe("workspace-fs", () => {
 
     const tree = buildWorkspaceTree(vaultDir);
     const manuscriptNode = findNode(tree, "青萍剑/正文");
-    expect(manuscriptNode?.children?.map((c) => c.name)).toEqual([
+    expect(manuscriptNode?.children?.filter((c) => c.kind === "file").map((c) => c.name)).toEqual([
       "第01章_残剑惊鸿.md",
       "第02章_番外_无编号.md",
       "第03章_雨夜破庙.md"

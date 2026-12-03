@@ -1,4 +1,5 @@
 import { type BrowserWindow, ipcMain } from "electron";
+import { basename, dirname } from "node:path";
 import type {
   DraftRecoveryEntry,
   IpcResult,
@@ -6,9 +7,10 @@ import type {
   WorkspaceTemplateItem,
   WorkspaceViewState
 } from "../../shared/types";
-import { SandboxError } from "../book/book-sandbox-fs";
+import { isStrictlyInside, SandboxError } from "../book/book-sandbox-fs";
 import { listCustomTemplates } from "../book/template-scanner";
-import { resolveExistingDir } from "../book/workspace-scope";
+import { detectWorkspaceMode, resolveExistingDir } from "../book/workspace-scope";
+import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { DraftRecoveryStore } from "../workspace/draft-recovery-store";
 import { WorkspaceSessionStore } from "../workspace/workspace-session-store";
 import { resolveScopedBook, wrapIpc } from "./editor-ipc";
@@ -18,6 +20,7 @@ import type { PopoutFileBinding } from "./workspace-ipc";
 export interface SessionIpcDeps {
   draftStore: DraftRecoveryStore;
   sessionStore: WorkspaceSessionStore;
+  settingsStore?: AppSettingsStore;
   getWorkspaceRootForSender: (senderId: number) => string | null;
   getMainWindow: () => BrowserWindow | null;
   getPopoutFileBinding?: (senderId: number) => PopoutFileBinding | null;
@@ -95,12 +98,47 @@ export function registerSessionIpcHandlers(deps: SessionIpcDeps): void {
       })
   );
 
+  const resolveParentVaultForBook = (bookRoot: string): { vaultRoot: string; bookName: string } | null => {
+    if (!deps.settingsStore) return null;
+    const settings = deps.settingsStore.load();
+    const candidates: string[] = [];
+    if (settings.primaryVaultPath) candidates.push(settings.primaryVaultPath);
+    if (settings.lastWorkspacePath) candidates.push(settings.lastWorkspacePath);
+    for (const r of settings.recentWorkspaces) {
+      if (r.mode === "vault") candidates.push(r.path);
+    }
+    const parentDir = dirname(bookRoot);
+    for (const c of candidates) {
+      try {
+        const realVault = resolveExistingDir(c, "主书库目录");
+        const sameParent =
+          process.platform === "win32"
+            ? realVault.toLowerCase() === parentDir.toLowerCase()
+            : realVault === parentDir;
+        if (sameParent && isStrictlyInside(realVault, bookRoot) && detectWorkspaceMode(realVault) === "vault") {
+          return { vaultRoot: realVault, bookName: basename(bookRoot) };
+        }
+      } catch {
+        // ignore stale vault entry
+      }
+    }
+    return null;
+  };
+
   ipcMain.handle(
     "drafts:listForWorkspace",
     (event, workspaceRoot?: string): Promise<IpcResult<DraftRecoveryEntry[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const root = resolveAuthorizedRoot(event.sender.id, workspaceRoot);
+        const parentVault = resolveParentVaultForBook(root);
+        if (parentVault) {
+          deps.draftStore.migrateVaultBookDraftsToBookRoot(
+            parentVault.vaultRoot,
+            parentVault.bookName,
+            root
+          );
+        }
         const all = deps.draftStore.listForWorkspace(root, { pruneMatchingDisk: true });
         const binding = deps.getPopoutFileBinding?.(event.sender.id) ?? null;
         if (binding) {
@@ -120,7 +158,17 @@ export function registerSessionIpcHandlers(deps: SessionIpcDeps): void {
           mainWindow: deps.getMainWindow()
         });
         const root = resolveAuthorizedRoot(event.sender.id, workspaceRoot);
-        return deps.sessionStore.loadSession(root);
+        const direct = deps.sessionStore.loadSession(root);
+        if (direct) return direct;
+        const parentVault = resolveParentVaultForBook(root);
+        if (parentVault) {
+          return deps.sessionStore.migrateVaultBookSessionToBookRoot(
+            parentVault.vaultRoot,
+            parentVault.bookName,
+            root
+          );
+        }
+        return null;
       })
   );
 

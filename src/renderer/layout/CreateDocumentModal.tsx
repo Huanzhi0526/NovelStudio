@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, FilePlus2, FolderOpen } from "lucide-react";
+import { FilePlus, FolderOpen, WarningCircle } from "@phosphor-icons/react";
 import {
   DOC_CREATE_CATEGORIES,
   getDefaultDocContent,
@@ -66,8 +66,10 @@ export function CreateDocumentModal() {
 
   useEffect(() => {
     if (!open || !createDocModal) return;
-    initialCategoryRef.current = createDocModal.category;
-    setCategory(createDocModal.category);
+    const normalizedCat: DocCreateCategory =
+      createDocModal.category === "canvas" ? "chapter" : createDocModal.category;
+    initialCategoryRef.current = normalizedCat;
+    setCategory(normalizedCat);
     setSubmitError(null);
     setSubmitting(false);
   }, [open, createDocModal]);
@@ -160,7 +162,7 @@ export function CreateDocumentModal() {
       open={open}
       onClose={closeCreateDocModal}
       title="新建文档"
-      icon={<FilePlus2 size={16} style={{ color: "var(--accent-primary)" }} />}
+      icon={<FilePlus size={16} style={{ color: "var(--accent-primary)" }} />}
       size="md"
       footer={
         <>
@@ -180,7 +182,7 @@ export function CreateDocumentModal() {
     >
       <form id="ns-create-doc-form" className="ns-create-doc-form" onSubmit={(e) => void handleSubmit(e)}>
         <div className="ns-create-cat-grid" role="tablist" aria-label="文档分类">
-          {DOC_CREATE_CATEGORIES.map((cat) => (
+          {DOC_CREATE_CATEGORIES.filter((cat) => cat.id !== "canvas").map((cat) => (
             <button
               key={cat.id}
               type="button"
@@ -216,7 +218,7 @@ export function CreateDocumentModal() {
           />
           {inlineError && (
             <div className="ns-inline-field-error" role="alert">
-              <AlertCircle size={12} style={{ flexShrink: 0 }} />
+              <WarningCircle size={12} style={{ flexShrink: 0 }} />
               <span>{inlineError}</span>
             </div>
           )}

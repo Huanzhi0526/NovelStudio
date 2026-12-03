@@ -21,7 +21,6 @@ import { AssistantMarkdown } from "./AssistantMarkdown";
 import { FileChangeDiffCard } from "./FileChangeDiffCard";
 import { PermissionPromptCard } from "./PermissionPromptCard";
 import { ThinkingBlock } from "./ThinkingBlock";
-import { ToolStepsTrace } from "./ToolStepsTrace";
 
 export interface MessageTimelineProps {
   runtime: AssistantRuntimeState;
@@ -248,10 +247,6 @@ export function MessageTimeline({
           if (msg.role === "user") {
             return (
               <div key={msg.id} className="ns-asst-msg is-user">
-                <div className="ns-asst-msg-meta">
-                  <span>作者</span>
-                  <span className="ns-asst-msg-time">{formatRelativeTime(msg.createdAt)}</span>
-                </div>
                 {Boolean(msg.mentions?.length || msg.attachments?.length) && (
                   <div className="ns-asst-msg-chips">
                     {msg.mentions?.map((m) => (
@@ -277,23 +272,9 @@ export function MessageTimeline({
 
           return (
             <div key={msg.id} className="ns-asst-msg is-assistant">
-              <div className="ns-asst-msg-meta">
-                <span>创作助手</span>
-                {msg.text && (
-                  <button
-                    type="button"
-                    className="ns-icon-btn ns-asst-msg-copy"
-                    onClick={() => void handleCopyMessage(msg.id, msg.text)}
-                    title="复制回复"
-                    aria-label="复制回复"
-                  >
-                    {copiedId === msg.id ? <Check size={13} /> : <Copy size={13} />}
-                  </button>
-                )}
-                <span className="ns-asst-msg-time">{formatRelativeTime(msg.createdAt)}</span>
-              </div>
-              {msg.thought && <ThinkingBlock thought={msg.thought} />}
-              {msg.toolSteps && msg.toolSteps.length > 0 && <ToolStepsTrace steps={msg.toolSteps} />}
+              {(msg.thought?.trim() || (msg.toolSteps && msg.toolSteps.length > 0)) && (
+                <ThinkingBlock thought={msg.thought} steps={msg.toolSteps} />
+              )}
               {msg.text && <AssistantMarkdown content={msg.text} />}
               {msg.referenceSearch && msg.referenceSearch.hits.length > 0 && (
                 <div className="ns-asst-ref-hits">
@@ -336,7 +317,7 @@ export function MessageTimeline({
               ))}
               {msg.kbCitations && msg.kbCitations.length > 0 && (
                 <div className="ns-kb-citations-bar" aria-label="知识库参考来源">
-                  <span className="ns-kb-citations-label">知识库引用：</span>
+                  <span className="ns-kb-citations-label">参考来源：</span>
                   {msg.kbCitations.map((cit) => (
                     <button
                       key={`${cit.docId}:${cit.paragraphStart}-${cit.paragraphEnd}`}
@@ -362,22 +343,32 @@ export function MessageTimeline({
                   ))}
                 </div>
               )}
+              <div className="ns-asst-msg-footer">
+                {msg.text && (
+                  <button
+                    type="button"
+                    className="ns-icon-btn ns-asst-msg-copy"
+                    onClick={() => void handleCopyMessage(msg.id, msg.text)}
+                    title={copiedId === msg.id ? "已复制" : "复制回复"}
+                    aria-label={copiedId === msg.id ? "已复制" : "复制回复"}
+                  >
+                    {copiedId === msg.id ? <Check size={13} /> : <Copy size={13} />}
+                  </button>
+                )}
+                <span className="ns-asst-msg-time">{formatRelativeTime(msg.createdAt)}</span>
+              </div>
             </div>
           );
         })}
 
         {runtime.busy && (
           <div className="ns-asst-msg is-assistant is-streaming">
-            <div className="ns-asst-msg-meta">
-              <span className="ns-asst-live-dot" />
-              <span>{runtime.activity || "正在思考与处理…"}</span>
-            </div>
-            {runtime.partialThought && (
-              <ThinkingBlock thought={runtime.partialThought} streaming />
-            )}
-            {runtime.liveToolSteps.length > 0 && (
-              <ToolStepsTrace steps={runtime.liveToolSteps} live />
-            )}
+            <ThinkingBlock
+              thought={runtime.partialThought}
+              steps={runtime.liveToolSteps}
+              activity={runtime.activity}
+              streaming
+            />
             {runtime.partial && <AssistantMarkdown content={runtime.partial} streaming />}
             {runtime.liveFileChanges.map((ch) => (
               <FileChangeDiffCard key={ch.changeId} change={ch} busy />

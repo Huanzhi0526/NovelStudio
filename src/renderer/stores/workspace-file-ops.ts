@@ -345,8 +345,11 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
     createFile: async (relPath: string, content?: string): Promise<boolean> => {
       const api = getApi();
-      if (!api) return false;
-      const res = await api.file.create({ relPath, content });
+      const reqEpoch = workspaceEpoch;
+      const reqRoot = get().snapshot?.workspaceRoot ?? undefined;
+      if (!api || !reqRoot) return false;
+      const res = await api.file.create({ relPath, content, workspaceRoot: reqRoot });
+      if (workspaceEpoch !== reqEpoch || get().snapshot?.workspaceRoot !== reqRoot) return false;
       if (!res.ok) {
         set({ errorMessage: res.error });
         return false;
@@ -361,8 +364,11 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
     createFolder: async (relPath: string): Promise<boolean> => {
       const api = getApi();
-      if (!api) return false;
-      const res = await api.file.createFolder(relPath);
+      const reqEpoch = workspaceEpoch;
+      const reqRoot = get().snapshot?.workspaceRoot ?? undefined;
+      if (!api || !reqRoot) return false;
+      const res = await api.file.createFolder(relPath, reqRoot);
+      if (workspaceEpoch !== reqEpoch || get().snapshot?.workspaceRoot !== reqRoot) return false;
       if (!res.ok) {
         set({ errorMessage: res.error });
         return false;
@@ -380,8 +386,10 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
     createBook: async (title: string) => {
       const api = getApi();
+      const reqEpoch = workspaceEpoch;
       if (!api) return null;
       const res = await api.workspace.createBook(title);
+      if (workspaceEpoch !== reqEpoch) return null;
       if (!res.ok) {
         set({ errorMessage: res.error });
         return null;
@@ -398,7 +406,9 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
     renameEntry: async (relPath: string, newName: string): Promise<string | null> => {
       const api = getApi();
-      if (!api) return null;
+      const reqEpoch = workspaceEpoch;
+      const reqRoot = get().snapshot?.workspaceRoot ?? undefined;
+      if (!api || !reqRoot) return null;
       const openFilesNow = get().openFiles;
       for (const [k, buf] of Object.entries(openFilesNow)) {
         if ((k === relPath || k.startsWith(`${relPath}/`)) && buf.saving) {
@@ -406,7 +416,10 @@ export function createFileStoreActions(set: SetState, get: GetState) {
           return null;
         }
       }
-      const res = await api.file.rename({ relPath, newName });
+      const res = await api.file.rename({ relPath, newName, workspaceRoot: reqRoot });
+      if (workspaceEpoch !== reqEpoch || get().snapshot?.workspaceRoot !== reqRoot) {
+        return null;
+      }
       if (!res.ok) {
         set({ errorMessage: res.error });
         return null;
@@ -453,8 +466,11 @@ export function createFileStoreActions(set: SetState, get: GetState) {
 
     deleteEntry: async (relPath: string): Promise<boolean> => {
       const api = getApi();
-      if (!api) return false;
-      const res = await api.file.delete(relPath);
+      const reqEpoch = workspaceEpoch;
+      const reqRoot = get().snapshot?.workspaceRoot ?? undefined;
+      if (!api || !reqRoot) return false;
+      const res = await api.file.delete(relPath, reqRoot);
+      if (workspaceEpoch !== reqEpoch || get().snapshot?.workspaceRoot !== reqRoot) return false;
       if (!res.ok) {
         set({ errorMessage: res.error });
         return false;

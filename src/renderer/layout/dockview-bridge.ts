@@ -51,6 +51,12 @@ export async function openWorkspaceTab(
   opts?: { direction?: "right" | "below" }
 ): Promise<void> {
   const store = useWorkspaceStore.getState();
+  // Feedback #4.2: if the bottom Whiteboard drawer is maximized over the editor,
+  // opening any document immediately yields space back to the editor.
+  if (store.bottomDrawerOpen && store.bottomDrawerMaximized) {
+    store.setBottomDrawerOpen(false);
+    useWorkspaceStore.setState({ bottomDrawerMaximized: false });
+  }
   await store.openFile(relPath);
 
   if (!dockviewApi) {

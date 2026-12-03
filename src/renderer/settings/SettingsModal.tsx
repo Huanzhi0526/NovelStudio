@@ -1,4 +1,14 @@
-import { AlertCircle, Cpu, KeyRound, Library, Puzzle, RefreshCw, SlidersHorizontal, X } from "lucide-react";
+import {
+  ArrowsClockwise,
+  Books,
+  Cpu,
+  Key,
+  PuzzlePiece,
+  SlidersHorizontal,
+  WarningCircle,
+  X
+} from "@phosphor-icons/react";
+import type { Icon } from "@phosphor-icons/react";
 import { ModalShell } from "../layout/ModalShell";
 import { useSettingsStore, type SettingsTabId } from "../stores/settings-store";
 import { useUpdaterStore } from "../stores/updater-store";
@@ -9,13 +19,13 @@ import { HarnessSettingsTab } from "./HarnessSettingsTab";
 import { ReferenceShelfTab } from "./ReferenceShelfTab";
 import { SkillsManagerTab } from "./SkillsManagerTab";
 
-const TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: typeof KeyRound }> = [
-  { id: "providers", label: "API 接口", icon: KeyRound },
+const TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: Icon }> = [
+  { id: "providers", label: "API 接口", icon: Key },
   { id: "harnesses", label: "AI 引擎", icon: Cpu },
-  { id: "skills", label: "技能包", icon: Puzzle },
+  { id: "skills", label: "技能包", icon: PuzzlePiece },
   { id: "editor", label: "编辑器", icon: SlidersHorizontal },
-  { id: "reference", label: "参考书架", icon: Library },
-  { id: "about", label: "关于与更新", icon: RefreshCw }
+  { id: "reference", label: "知识库", icon: Books },
+  { id: "about", label: "关于与更新", icon: ArrowsClockwise }
 ];
 
 export function SettingsModal() {
@@ -39,7 +49,7 @@ export function SettingsModal() {
     >
       <div className="ns-settings-tabs" role="tablist">
         {TABS.map((t) => {
-          const Icon = t.icon;
+          const TabIcon = t.icon;
           const active = activeTab === t.id;
           return (
             <button
@@ -50,7 +60,7 @@ export function SettingsModal() {
               className={`ns-settings-tab ${active ? "is-active" : ""}`}
               onClick={() => setActiveTab(t.id)}
             >
-              <Icon size={13} />
+              <TabIcon size={13} />
               <span>{t.label}</span>
               {t.id === "about" && hasPendingUpdate && (
                 <span className="ns-update-dot" aria-label="有可用更新" />
@@ -62,7 +72,7 @@ export function SettingsModal() {
 
       {errorMessage && (
         <div className="ns-asst-error-banner" role="alert">
-          <AlertCircle size={13} />
+          <WarningCircle size={13} />
           <span>{errorMessage}</span>
           <button type="button" className="ns-icon-btn" onClick={clearError} aria-label="关闭错误提示">
             <X size={12} />

@@ -3,7 +3,6 @@ import { BookOpenText, ClockCounterClockwise } from "@phosphor-icons/react";
 import { APP_NAME } from "../../shared/brand";
 import { stripDocExtension } from "../../shared/doc-templates";
 import type { DraftRecoveryEntry, ThemeMode } from "../../shared/types";
-import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
 import { useCardStore } from "../stores/card-store";
 import { resolveBookIdForRelPath } from "../stores/workspace-state-types";
@@ -380,7 +379,10 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
 
       <main className="ns-popout-main">
         {isCanvas ? (
-          <CanvasBoardPane relPath={currentRelPath} standaloneBuffer={standaloneBuffer} />
+          <div className="ns-watermark">
+            <h3>白板已统一整合至主窗口底部「白板」</h3>
+            <p>请在主窗口底部打开「白板」查看或弹出独立白板窗口。</p>
+          </div>
         ) : (
           <NovelEditorPane relPath={currentRelPath} standaloneBuffer={standaloneBuffer} />
         )}

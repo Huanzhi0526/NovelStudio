@@ -156,8 +156,8 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
     {
       id: "act:board",
       kind: "action",
-      title: "切换底部故事看板",
-      subtitle: "打开或收起图形化故事看板抽屉",
+      title: "切换底部白板",
+      subtitle: "打开或收起底部图形化白板抽屉",
       shortcut: formatShortcut("Alt+B"),
       icon: BarChart3,
       run: () => deps.toggleBottomDrawer()

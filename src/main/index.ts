@@ -44,6 +44,12 @@ import { KbConnectorStore } from "./reference/kb-connector-store";
 import { KnowledgeBaseStore } from "./reference/kb-mount-manager";
 import { ReferenceShelfStore } from "./reference/shelf-store";
 import { SecretVault } from "./secret-vault";
+import {
+  attachWindowReadyWatchdog,
+  initFaultTolerantService,
+  scheduleHardExitWatchdog,
+  SingleInstanceController
+} from "./single-instance";
 import { AppUpdaterService } from "./updater/app-updater";
 import { WindowCloseCoordinator } from "./window/close-coordinator";
 import {
@@ -56,6 +62,9 @@ import { DraftRecoveryStore } from "./workspace/draft-recovery-store";
 import { WorkspaceSessionStore } from "./workspace/workspace-session-store";
 
 let mainWindow: BrowserWindow | null = null;
+let appSettingsStoreRef: AppSettingsStore | null = null;
+let appIsQuitting = false;
+let cancelHardExitWatchdog: (() => void) | null = null;
 const popoutWindows = new Map<string, BrowserWindow>();
 const popoutFileBindings = new Map<number, { workspaceRoot: string; relPath: string }>();
 const popoutBoardBindings = new Map<number, { workspaceRoot: string; bookRoot: string }>();
@@ -92,11 +101,14 @@ const closeCoordinator = new WindowCloseCoordinator({
     return res.response === 1;
   },
   onAllApprovedForQuit: () => {
+    appIsQuitting = true;
     void runAppCleanupOnce().finally(() => {
       app.quit();
     });
   }
 });
+
+let cleanupDone = false;
 
 function runAppCleanupOnce(): Promise<void> {
   if (!cleanupPromise) {
@@ -111,7 +123,9 @@ function runAppCleanupOnce(): Promise<void> {
       timeMachineService?.closeAll();
     };
     const delay = (ms: number) => new Promise<void>((resolveDelay) => setTimeout(resolveDelay, ms));
-    cleanupPromise = Promise.race([cleanupAll(), delay(3000)]);
+    cleanupPromise = Promise.race([cleanupAll(), delay(1500)]).finally(() => {
+      cleanupDone = true;
+    });
   }
   return cleanupPromise;
 }
@@ -411,9 +425,7 @@ function createMainWindow(initialTheme: ThemeMode): BrowserWindow {
       win.webContents.send("window:maximizedChanged", false);
     }
   });
-  win.once("ready-to-show", () => {
-    win.show();
-  });
+  attachWindowReadyWatchdog(win, 1800);
 
   loadRendererTarget(win);
 
@@ -453,9 +465,7 @@ function openPopoutWindow(workspaceRoot: string, relPath: string, title?: string
   popoutFileBindings.set(wcId, { workspaceRoot: canonicalRoot, relPath });
   attachExternalLinkHandler(win);
   attachCloseHandshake(win);
-  win.once("ready-to-show", () => {
-    win.show();
-  });
+  attachWindowReadyWatchdog(win, 1800);
 
   const hash = `popout?file=${encodeURIComponent(relPath)}`;
   loadRendererTarget(win, hash);
@@ -489,7 +499,7 @@ function openBoardPopoutWindow(payload?: {
     height: 740,
     minWidth: 680,
     minHeight: 480,
-    title: payload?.title ? `${payload.title} · 故事看板 - ${APP_NAME}` : `故事看板 - ${APP_NAME}`,
+    title: payload?.title ? `${payload.title} · 白板 - ${APP_NAME}` : `白板 - ${APP_NAME}`,
     autoHideMenuBar: true,
     show: false,
     webPreferences: createSharedWebPreferences()
@@ -505,9 +515,7 @@ function openBoardPopoutWindow(payload?: {
     });
   }
   attachExternalLinkHandler(win);
-  win.once("ready-to-show", () => {
-    win.show();
-  });
+  attachWindowReadyWatchdog(win, 1800);
 
   const params = new URLSearchParams();
   if (payload?.bookId) params.set("bookId", payload.bookId);
@@ -533,55 +541,121 @@ if (process.platform === "win32") {
   app.setAppUserModelId(APP_ID);
 }
 
-app.whenReady().then(() => {
-  configureApplicationMenu();
-  registerAppIpc();
-  const userDataDir = app.getPath("userData");
-  const settingsStore = new AppSettingsStore({
-    settingsPath: join(userDataDir, "settings.json")
-  });
-  const secretVault = new SecretVault({
-    vaultPath: join(userDataDir, "secrets.vault"),
-    safeStorage
-  });
-  const providerManager = new ProviderManager(secretVault, settingsStore);
-  const apiConnectionManager = new ApiConnectionManager(secretVault, settingsStore);
-  apiConnectionManager.ensureMigrated();
-  const harnessRegistry = new HarnessRegistry({ userDataDir });
-  const cliRegistry = new CliRegistry({ settingsStore });
-  const skillsManager = new SkillsManager(join(userDataDir, "skills"));
-  const initialSettings = settingsStore.load();
+const singleInstanceController = new SingleInstanceController<BrowserWindow>({
+  platform: process.platform,
+  requestSingleInstanceLock: () => app.requestSingleInstanceLock(),
+  exitProcess: (code) => app.exit(code),
+  getMainWindow: () => mainWindow,
+  recreateMainWindow: () => {
+    const theme = appSettingsStoreRef?.load().theme ?? "cornflower";
+    mainWindow = createMainWindow(theme);
+    return mainWindow;
+  },
+  isQuitting: () => appIsQuitting
+});
 
-  shelfStore = new ReferenceShelfStore({
-    dbPath: join(userDataDir, "reference-shelf", "shelf.sqlite"),
-    initialExternalDbPath: initialSettings.externalReferenceDbPath ?? null,
-    onExternalDbPathChanged: (nextPath) => {
-      settingsStore.update({ externalReferenceDbPath: nextPath });
-    }
+const hasSingleInstanceLock = singleInstanceController.acquireOrExit();
+
+if (hasSingleInstanceLock) {
+  app.on("second-instance", () => {
+    if (!app.isReady()) return;
+    singleInstanceController.handleSecondInstance();
   });
-  kbStore = new KnowledgeBaseStore({
-    dbPath: join(userDataDir, "knowledge-base", "kb-index.sqlite"),
-    onSyncProgress: (progress) => broadcastToWindows("kb:syncProgress", progress),
-    onChanged: () => {
-      void assistantService?.notifyConfigChanged();
-    }
-  });
-  kbConnectorStore = new KbConnectorStore({
-    userDataDir,
-    secretVault,
-    onChanged: () => {
-      void assistantService?.notifyConfigChanged();
-    }
-  });
-  timeMachineService = new BookTimeMachineService({
-    storageDir: join(userDataDir, "time-machine")
-  });
-  draftStore = new DraftRecoveryStore({
-    storageDir: join(userDataDir, "draft-recovery")
-  });
-  sessionStore = new WorkspaceSessionStore({
-    sessionPath: join(userDataDir, "workspace-sessions.json")
-  });
+
+  app.whenReady().then(() => {
+    try {
+      configureApplicationMenu();
+      registerAppIpc();
+      const userDataDir = app.getPath("userData");
+      const settingsStore = new AppSettingsStore({
+        settingsPath: join(userDataDir, "settings.json")
+      });
+      appSettingsStoreRef = settingsStore;
+      const secretVault = new SecretVault({
+        vaultPath: join(userDataDir, "secrets.vault"),
+        safeStorage
+      });
+      const providerManager = new ProviderManager(secretVault, settingsStore);
+      const apiConnectionManager = new ApiConnectionManager(secretVault, settingsStore);
+      try {
+        apiConnectionManager.ensureMigrated();
+      } catch (err) {
+        console.error("[NovelStudio] apiConnectionManager.ensureMigrated failed:", err);
+      }
+      const harnessRegistry = new HarnessRegistry({ userDataDir });
+      const cliRegistry = new CliRegistry({ settingsStore });
+      const skillsManager = new SkillsManager(join(userDataDir, "skills"));
+      const initialSettings = settingsStore.load();
+
+      const logAuxInitFailure = (serviceName: string, err: unknown) => {
+        console.error(`[NovelStudio] Non-fatal startup failure in ${serviceName}:`, err);
+      };
+
+      shelfStore = initFaultTolerantService(
+        "ReferenceShelfStore",
+        () =>
+          new ReferenceShelfStore({
+            dbPath: join(userDataDir, "reference-shelf", "shelf.sqlite"),
+            initialExternalDbPath: null
+          }),
+        logAuxInitFailure
+      );
+      kbStore = initFaultTolerantService(
+        "KnowledgeBaseStore",
+        () =>
+          new KnowledgeBaseStore({
+            dbPath: join(userDataDir, "knowledge-base", "kb-index.sqlite"),
+            onSyncProgress: (progress) => broadcastToWindows("kb:syncProgress", progress),
+            onChanged: () => {
+              void assistantService?.notifyConfigChanged();
+            }
+          }),
+        logAuxInitFailure
+      );
+      kbConnectorStore = initFaultTolerantService(
+        "KbConnectorStore",
+        () =>
+          new KbConnectorStore({
+            userDataDir,
+            secretVault,
+            onChanged: () => {
+              void assistantService?.notifyConfigChanged();
+            }
+          }),
+        logAuxInitFailure
+      );
+      timeMachineService = initFaultTolerantService(
+        "BookTimeMachineService",
+        () =>
+          new BookTimeMachineService({
+            storageDir: join(userDataDir, "time-machine")
+          }),
+        logAuxInitFailure
+      );
+      draftStore =
+        initFaultTolerantService(
+          "DraftRecoveryStore",
+          () =>
+            new DraftRecoveryStore({
+              storageDir: join(userDataDir, "draft-recovery")
+            }),
+          logAuxInitFailure
+        ) ??
+        new DraftRecoveryStore({
+          storageDir: join(userDataDir, "draft-recovery-fallback")
+        });
+      sessionStore =
+        initFaultTolerantService(
+          "WorkspaceSessionStore",
+          () =>
+            new WorkspaceSessionStore({
+              sessionPath: join(userDataDir, "workspace-sessions.json")
+            }),
+          logAuxInitFailure
+        ) ??
+        new WorkspaceSessionStore({
+          sessionPath: join(userDataDir, "workspace-sessions-fallback.json")
+        });
 
   assistantService = new AssistantService({
     userDataDir,
@@ -591,9 +665,9 @@ app.whenReady().then(() => {
     harnessRegistry,
     cliRegistry,
     skillsManager,
-    referenceProvider: shelfStore,
-    kbStore,
-    kbConnectorStore,
+    ...(shelfStore ? { referenceProvider: shelfStore } : {}),
+    ...(kbStore ? { kbStore } : {}),
+    ...(kbConnectorStore ? { kbConnectorStore } : {}),
     resolveAuthorizedBookScope: (scope) => {
       if (!scope) return undefined;
       const rawRoot = scope.bookRoot?.trim();
@@ -710,7 +784,7 @@ app.whenReady().then(() => {
                 popoutWindows.delete(oldKey);
                 popoutWindows.set(newKey, win);
                 if (!win.isDestroyed()) {
-                  win.setTitle(`${newRelPath} · 故事看板 - ${APP_NAME}`);
+                  win.setTitle(`${newRelPath} · 白板 - ${APP_NAME}`);
                 }
               }
             }
@@ -903,13 +977,15 @@ app.whenReady().then(() => {
   registerEditorIpcHandlers({
     getWorkspaceRootForSender,
     statsDir: userDataDir,
-    kbStore,
+    settingsStore,
+    kbStore: kbStore ?? undefined,
     broadcastExpansionChunk: (event) => broadcastToWindows("expansion:chunk", event)
   });
 
   registerBoardIpcHandlers({
     getActiveRoot: () => runtimeController?.getActiveRoot() ?? null,
     getWorkspaceRootForSender,
+    settingsStore,
     broadcastBoardChanged: (event) => broadcastToBookWindows(event.bookRoot, "board:changed", event),
     openBoardPopoutWindow,
     focusMainAndOpenFile: (relPath) => {
@@ -964,19 +1040,22 @@ app.whenReady().then(() => {
     onKbChanged: () => assistantService?.notifyConfigChanged()
   });
 
-  registerKbConnectorIpcHandlers({
-    connectorStore: kbConnectorStore,
-    settingsStore,
-    apiConnectionManager,
-    providerManager,
-    getMainWindow: () => mainWindow,
-    getWorkspaceRootForSender,
-    onKbChanged: () => assistantService?.notifyConfigChanged()
-  });
+  if (kbConnectorStore) {
+    registerKbConnectorIpcHandlers({
+      connectorStore: kbConnectorStore,
+      settingsStore,
+      apiConnectionManager,
+      providerManager,
+      getMainWindow: () => mainWindow,
+      getWorkspaceRootForSender,
+      onKbChanged: () => assistantService?.notifyConfigChanged()
+    });
+  }
 
   registerSessionIpcHandlers({
     draftStore,
     sessionStore,
+    settingsStore,
     getWorkspaceRootForSender,
     getMainWindow: () => mainWindow,
     getPopoutFileBinding: (senderId) => popoutFileBindings.get(senderId) ?? null
@@ -989,11 +1068,14 @@ app.whenReady().then(() => {
     prepareForInstallQuit: async () => {
       const approved = await closeCoordinator.requestAllWindowsApprovalForInstall();
       if (!approved) return false;
+      appIsQuitting = true;
       closeCoordinator.setQuitReady(true);
-      await runAppCleanupOnce();
+      // Do NOT dispose services prematurely here — actual bounded cleanup runs in `will-quit`
+      // once Electron commits to quitting, so a failed quitAndInstall() leaves the app intact.
       return true;
     },
     onInstallQuitFailed: () => {
+      appIsQuitting = false;
       closeCoordinator.setQuitReady(false);
       broadcastToWindows("window:quitCancelled", {});
     },
@@ -1007,21 +1089,55 @@ app.whenReady().then(() => {
   mainWindow = createMainWindow(initialSettings.theme);
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow(settingsStore.load().theme);
+    singleInstanceController.handleSecondInstance();
+  });
+    } catch (err) {
+      console.error("[NovelStudio] Fatal startup error:", err);
+      const detail = err instanceof Error ? err.message : String(err);
+      try {
+        dialog.showErrorBox(
+          `${APP_NAME}启动失败`,
+          `应用初始化时发生异常，已自动退出以避免后台残留进程。\n\n错误信息：${detail}`
+        );
+      } catch {
+        // ignore dialog errors in headless environments
+      }
+      appIsQuitting = true;
+      app.exit(1);
     }
   });
-});
 
-app.on("before-quit", (e) => {
-  const allowNow = closeCoordinator.handleBeforeQuit();
-  if (!allowNow) {
-    e.preventDefault();
-  }
-});
+  app.on("before-quit", (e) => {
+    const allowNow = closeCoordinator.handleBeforeQuit();
+    if (!allowNow) {
+      e.preventDefault();
+      return;
+    }
+    appIsQuitting = true;
+  });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
-});
+  app.on("will-quit", (e) => {
+    appIsQuitting = true;
+    if (!cleanupDone) {
+      e.preventDefault();
+      void runAppCleanupOnce().finally(() => {
+        app.quit();
+      });
+    }
+  });
+
+  app.on("quit", () => {
+    cancelHardExitWatchdog?.();
+    cancelHardExitWatchdog = scheduleHardExitWatchdog((code) => process.exit(code), 1500);
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") {
+      appIsQuitting = true;
+      closeCoordinator.setQuitReady(true);
+      void runAppCleanupOnce().finally(() => {
+        app.quit();
+      });
+    }
+  });
+}

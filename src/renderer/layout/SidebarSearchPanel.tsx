@@ -47,7 +47,11 @@ function HighlightedLine({
   );
 }
 
-export function SidebarSearchPanel() {
+export interface SidebarSearchPanelProps {
+  hideHeaderInput?: boolean;
+}
+
+export function SidebarSearchPanel({ hideHeaderInput = false }: SidebarSearchPanelProps = {}) {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const searchQuery = useWorkspaceStore((s) => s.searchQuery);
@@ -105,32 +109,34 @@ export function SidebarSearchPanel() {
   return (
     <div className="ns-search-panel">
       <div className="ns-search-controls">
-        <div className="ns-search-input-wrap">
-          <MagnifyingGlass size={13} className="ns-search-icon" />
-          <input
-            ref={inputRef}
-            type="text"
-            className="ns-search-input"
-            placeholder="搜索正文、大纲、人物与设定…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                void runSearch(searchQuery);
-              }
-            }}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              className="ns-icon-btn ns-search-clear"
-              aria-label="清空搜索"
-              onClick={() => setSearchQuery("")}
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
+        {!hideHeaderInput && (
+          <div className="ns-search-input-wrap">
+            <MagnifyingGlass size={13} className="ns-search-icon" />
+            <input
+              ref={inputRef}
+              type="text"
+              className="ns-search-input"
+              placeholder="搜索正文、大纲、人物与设定…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  void runSearch(searchQuery);
+                }
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="ns-icon-btn ns-search-clear"
+                aria-label="清空搜索"
+                onClick={() => setSearchQuery("")}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="ns-search-meta">
           {snapshot.mode === "vault" && (

@@ -37,11 +37,13 @@ export function createSessionStoreActions(
   set: SetState,
   get: GetState,
   internals: {
-    performOpenWorkspace: (targetPath?: string) => Promise<void>;
-    performCreateDemoVault: () => Promise<void>;
-    performCloseWorkspace: () => Promise<void>;
-    performOpenBookshelfBook: (entry: BookshelfBookEntry) => Promise<void>;
-    performCloseBookToHome: () => Promise<void>;
+    performOpenWorkspace: (targetPath?: string) => Promise<boolean | void>;
+    performCreateDemoVault: () => Promise<boolean | void>;
+    performCloseWorkspace: () => Promise<boolean | void>;
+    performOpenBookshelfBook: (entry: BookshelfBookEntry) => Promise<boolean | void>;
+    performSwitchBookTab: (bookRoot: string) => Promise<boolean | void>;
+    performCloseBookTab: (bookRoot: string) => Promise<boolean | void>;
+    performCloseBookToHome: () => Promise<boolean | void>;
   }
 ) {
   const openUnsavedPromptForAction = (
@@ -54,15 +56,17 @@ export function createSessionStoreActions(
       action.kind === "create-demo" ||
       action.kind === "close-workspace" ||
       action.kind === "open-bookshelf-book" ||
+      action.kind === "switch-book-tab" ||
+      action.kind === "close-book-tab" ||
       action.kind === "close-book-to-home";
 
     const title = isQuit
       ? "退出前保存未保存修改"
       : action.kind === "close-window"
         ? "关闭窗口前保存未保存修改"
-        : action.kind === "close-book-to-home"
-          ? "关闭作品并返回书架前保存未保存修改"
-          : action.kind === "open-bookshelf-book"
+        : action.kind === "close-book-to-home" || action.kind === "close-book-tab"
+          ? "关闭作品前保存未保存修改"
+          : action.kind === "open-bookshelf-book" || action.kind === "switch-book-tab"
             ? "切换作品前保存未保存修改"
             : isSwitch
               ? "切换工作区前保存未保存修改"
@@ -234,6 +238,17 @@ export function createSessionStoreActions(
         }
       } else if (choice === "discard") {
         const wsRoot = get().snapshot?.workspaceRoot;
+        const discardedSet = new Set(req.files.map((item) => item.relPath));
+        set((state) => {
+          const nextFiles = { ...state.openFiles };
+          for (const rel of discardedSet) {
+            const buf = nextFiles[rel];
+            if (buf) {
+              nextFiles[rel] = { ...buf, content: buf.savedContent, dirty: false };
+            }
+          }
+          return { openFiles: nextFiles };
+        });
         if (wsRoot && api?.drafts) {
           for (const item of req.files) {
             void api.drafts.clear({ workspaceRoot: wsRoot, relPath: item.relPath });
@@ -266,6 +281,14 @@ export function createSessionStoreActions(
       }
       if (req.action.kind === "open-bookshelf-book") {
         await internals.performOpenBookshelfBook(req.action.entry);
+        return;
+      }
+      if (req.action.kind === "switch-book-tab") {
+        await internals.performSwitchBookTab(req.action.bookRoot);
+        return;
+      }
+      if (req.action.kind === "close-book-tab") {
+        await internals.performCloseBookTab(req.action.bookRoot);
         return;
       }
       if (req.action.kind === "close-book-to-home") {

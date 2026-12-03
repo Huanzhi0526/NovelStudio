@@ -1,10 +1,12 @@
-import { AGENTS_FILENAME } from "../../shared/brand";
+import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
 import { stripDocExtension } from "../../shared/doc-templates";
 import type { FileTreeNode, WorkspaceMode } from "../../shared/types";
 
 /**
- * Recursively filters out each book's root `AGENTS.md` from the writer-facing file tree
- * without deleting it on disk (users access it via the assistant's "本书记忆" button).
+ * Sorts root-level entries in a book tree so standard creative folders stay on top
+ * while book system notes (`创作日志.md`, `AGENTS.md`) stay cleanly grouped at the bottom.
+ * Note: In v0.6.0, `AGENTS.md` is intentionally visible so writers have a direct entry
+ * to inspect and edit per-book AI memory.
  */
 export function filterHiddenBookMemoryFiles(
   nodes: readonly FileTreeNode[],
@@ -12,23 +14,37 @@ export function filterHiddenBookMemoryFiles(
   depth = 0
 ): FileTreeNode[] {
   const bookRootDepth = mode === "single-book" ? 0 : 1;
-  const filtered: FileTreeNode[] = [];
+  const mapped: FileTreeNode[] = nodes.map((node) =>
+    node.kind === "folder" && node.children
+      ? {
+          ...node,
+          children: filterHiddenBookMemoryFiles(node.children, mode, depth + 1)
+        }
+      : node
+  );
 
-  for (const node of nodes) {
-    if (depth === bookRootDepth && node.kind === "file" && node.name === AGENTS_FILENAME) {
-      continue;
-    }
-    if (node.kind === "folder" && node.children) {
-      filtered.push({
-        ...node,
-        children: filterHiddenBookMemoryFiles(node.children, mode, depth + 1)
-      });
-    } else {
-      filtered.push(node);
-    }
+  if (depth !== bookRootDepth) {
+    return mapped;
   }
 
-  return filtered;
+  const regular: FileTreeNode[] = [];
+  const systemTail: FileTreeNode[] = [];
+  for (const node of mapped) {
+    if (
+      node.kind === "file" &&
+      (node.name === AGENTS_FILENAME || node.name === CREATION_LOG_FILENAME)
+    ) {
+      systemTail.push(node);
+    } else {
+      regular.push(node);
+    }
+  }
+  systemTail.sort((a, b) => {
+    const rank = (name: string) =>
+      name === CREATION_LOG_FILENAME ? 0 : name === AGENTS_FILENAME ? 1 : 2;
+    return rank(a.name) - rank(b.name);
+  });
+  return [...regular, ...systemTail];
 }
 
 /**

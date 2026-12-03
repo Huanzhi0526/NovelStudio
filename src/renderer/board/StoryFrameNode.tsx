@@ -1,50 +1,53 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Palette, Trash } from "@phosphor-icons/react";
 import {
   NodeResizer,
-  type Node,
   type NodeProps,
   type ResizeDragEvent,
   type ResizeParams
 } from "@xyflow/react";
 import type { BookCardColor } from "../../shared/types";
 import { CARD_PALETTE_OPTIONS } from "./board-utils";
+import type { StoryFrameFlowNode, StoryFrameNodeData } from "./board-flow-builder";
 
-export interface StoryFrameNodeData extends Record<string, unknown> {
-  frameId: string;
-  title: string;
-  color?: BookCardColor;
-  onUpdateFrame: (
-    frameId: string,
-    patch: { title?: string; color?: BookCardColor }
-  ) => void;
-  onDeleteFrame: (frameId: string) => void;
-  onResizeFrameLive: (
-    frameId: string,
-    width: number,
-    height: number,
-    x: number,
-    y: number
-  ) => void;
-  onResizeFrameEnd: (
-    frameId: string,
-    width: number,
-    height: number,
-    x: number,
-    y: number
-  ) => void;
-}
-
-export type StoryFrameFlowNode = Node<StoryFrameNodeData, "storyFrame">;
+export type { StoryFrameFlowNode, StoryFrameNodeData };
 
 export function StoryFrameNode({ data, selected }: NodeProps<StoryFrameFlowNode>) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(data.title);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!paletteOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (paletteWrapRef.current && !paletteWrapRef.current.contains(e.target as Node)) {
+        setPaletteOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPaletteOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [paletteOpen]);
 
   useEffect(() => {
     setDraftTitle(data.title);
   }, [data.title]);
+
+  useEffect(() => {
+    if (data.renameRequestVersion && data.renameRequestVersion > 0) {
+      setDraftTitle(data.title);
+      setEditingTitle(true);
+    }
+  }, [data.renameRequestVersion]);
 
   const colorKey: BookCardColor = data.color ?? "gray";
 
@@ -110,6 +113,7 @@ export function StoryFrameNode({ data, selected }: NodeProps<StoryFrameFlowNode>
               onBlur={commitTitle}
               onKeyDown={(e) => {
                 e.stopPropagation();
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
                   e.preventDefault();
                   commitTitle();
@@ -135,7 +139,7 @@ export function StoryFrameNode({ data, selected }: NodeProps<StoryFrameFlowNode>
           )}
 
           <div className="ns-story-frame-actions nodrag">
-            <div className="ns-frame-palette-wrap">
+            <div ref={paletteWrapRef} className="ns-frame-palette-wrap">
               <button
                 type="button"
                 className="ns-icon-btn ns-card-mini-btn"

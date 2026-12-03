@@ -32,6 +32,7 @@ import {
 } from "./settings-migration";
 
 const MAX_RECENT_WORKSPACES = 10;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 2;
 
 export interface AppSettingsStoreOptions {
   settingsPath: string;
@@ -45,6 +46,7 @@ function createDefaultSettings(): AppSettings {
   };
   return {
     version: 1,
+    settingsSchemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
     theme: "cornflower",
     lastWorkspacePath: null,
     recentWorkspaces: [],
@@ -138,9 +140,29 @@ export class AppSettingsStore {
     const expansionPrefs = sanitizeExpansionPrefs(raw.expansionPrefs);
     const standaloneBookPaths = sanitizeStandaloneBookPaths(raw.standaloneBookPaths);
 
+    const rawSchemaVersion =
+      typeof raw.settingsSchemaVersion === "number" && Number.isFinite(raw.settingsSchemaVersion)
+        ? Math.floor(raw.settingsSchemaVersion)
+        : 1;
+    // v0.6.0 migration: legacy v0.1/v0.2 installs persisted autoSaveEnabled: false before
+    // default-on auto-save was introduced. One-time migrate legacy schema v1 -> v2 to true,
+    // while preserving explicit user opt-outs saved under schema >= 2.
+    const autoSaveEnabled =
+      rawSchemaVersion < CURRENT_SETTINGS_SCHEMA_VERSION
+        ? true
+        : typeof raw.autoSaveEnabled === "boolean"
+          ? raw.autoSaveEnabled
+          : true;
+
     return {
       version: 1,
+      settingsSchemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
       theme: isValidTheme(raw.theme) ? raw.theme : "cornflower",
+      ...(typeof raw.primaryVaultPath === "string" && raw.primaryVaultPath.trim()
+        ? { primaryVaultPath: raw.primaryVaultPath.trim() }
+        : raw.primaryVaultPath === null
+          ? { primaryVaultPath: null }
+          : {}),
       lastWorkspacePath:
         typeof raw.lastWorkspacePath === "string" && raw.lastWorkspacePath.trim()
           ? raw.lastWorkspacePath.trim()
@@ -157,7 +179,7 @@ export class AppSettingsStore {
       customClis,
       webSearchEnabled: typeof raw.webSearchEnabled === "boolean" ? raw.webSearchEnabled : true,
       autoCheckUpdates: typeof raw.autoCheckUpdates === "boolean" ? raw.autoCheckUpdates : true,
-      autoSaveEnabled: typeof raw.autoSaveEnabled === "boolean" ? raw.autoSaveEnabled : true,
+      autoSaveEnabled,
       exportTitleMode: isValidExportTitleMode(raw.exportTitleMode)
         ? raw.exportTitleMode
         : "smart_dedupe",
@@ -181,7 +203,19 @@ export class AppSettingsStore {
       if (!parsed || typeof parsed !== "object") {
         return createDefaultSettings();
       }
-      return this.normalizeObject(parsed, true);
+      const rawSchemaVersion =
+        typeof parsed.settingsSchemaVersion === "number" && Number.isFinite(parsed.settingsSchemaVersion)
+          ? Math.floor(parsed.settingsSchemaVersion)
+          : 1;
+      const normalized = this.normalizeObject(parsed, true);
+      if (rawSchemaVersion < CURRENT_SETTINGS_SCHEMA_VERSION) {
+        try {
+          this.save(normalized);
+        } catch {
+          // Ignore disk persistence error on read-only storage; keep migrated values in memory.
+        }
+      }
+      return normalized;
     } catch {
       return createDefaultSettings();
     }

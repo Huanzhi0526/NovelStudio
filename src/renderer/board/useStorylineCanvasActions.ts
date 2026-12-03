@@ -376,6 +376,48 @@ export function useStorylineCanvasActions({
     [page.frames, page.id, patchBoard]
   );
 
+  const handleResizeCardLive = useCallback(
+    (placementId: string, width: number, height: number, x: number, y: number) => {
+      setNodes((prev) =>
+        prev.map((node) =>
+          node.id === placementId
+            ? { ...node, position: { x, y }, width, height, style: { ...node.style, width, height } }
+            : node
+        )
+      );
+    },
+    [setNodes]
+  );
+
+  const handleResizeCardEnd = useCallback(
+    (placementId: string, width: number, height: number, x: number, y: number) => {
+      const latestBoard = useBoardStore.getState().board;
+      const latestPage = latestBoard?.pages.find((p) => p.id === page.id) ?? page;
+      const existing = latestPage.placements.find((pl) => pl.id === placementId);
+      if (!existing) return;
+      const updated: StoryCanvasCardPlacement = {
+        ...existing,
+        position: { x, y },
+        size: { width, height }
+      };
+      void patchBoard(
+        [{ op: "upsertPlacement", pageId: latestPage.id, placement: updated }],
+        (prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) =>
+            p.id === latestPage.id
+              ? {
+                  ...p,
+                  placements: p.placements.map((pl) => (pl.id === placementId ? updated : pl))
+                }
+              : p
+          )
+        })
+      );
+    },
+    [page, patchBoard]
+  );
+
   const handleConnect = useCallback(
     (conn: Connection) => {
       if (!conn.source || !conn.target || conn.source === conn.target) return;
@@ -594,6 +636,8 @@ export function useStorylineCanvasActions({
     handleDeleteFrame,
     handleResizeFrameLive,
     handleResizeFrameEnd,
+    handleResizeCardLive,
+    handleResizeCardEnd,
     handleNodeDragStart,
     handleNodeDrag,
     handleNodeDragStop,

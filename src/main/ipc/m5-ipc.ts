@@ -51,20 +51,40 @@ function normalizeVolumeNames(raw: unknown): string[] | undefined {
 }
 
 export interface M5IpcDeps {
-  shelfStore: ReferenceShelfStore;
-  timeMachine: BookTimeMachineService;
+  shelfStore: ReferenceShelfStore | null;
+  timeMachine: BookTimeMachineService | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
   getMainWindow: () => BrowserWindow | null;
 }
 
 export function registerM5IpcHandlers(deps: M5IpcDeps): void {
+  const requireShelfStore = (): ReferenceShelfStore => {
+    if (!deps.shelfStore) {
+      throw new SandboxError(
+        "SERVICE_UNAVAILABLE",
+        "本地参考书数据库初始化失败，请检查数据目录权限后重启应用"
+      );
+    }
+    return deps.shelfStore;
+  };
+
+  const requireTimeMachine = (): BookTimeMachineService => {
+    if (!deps.timeMachine) {
+      throw new SandboxError(
+        "SERVICE_UNAVAILABLE",
+        "历史快照数据库初始化失败，请检查数据目录权限后重启应用"
+      );
+    }
+    return deps.timeMachine;
+  };
+
   // ---- Reference Shelf ----
   ipcMain.handle(
     "reference:listOverview",
     (event): Promise<IpcResult<ReferenceShelfOverview>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return deps.shelfStore.listOverview();
+        return requireShelfStore().listOverview();
       })
   );
 
@@ -76,6 +96,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const shelfStore = requireShelfStore();
         if (typeof filePath !== "string" || !filePath.trim() || filePath.includes("\0")) {
           throw new SandboxError("INVALID_PATH", "参考书文件路径无效");
         }
@@ -91,7 +112,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
         if (lst.size > MAX_REFERENCE_IMPORT_BYTES) {
           throw new SandboxError("FILE_TOO_LARGE", "参考书文件大小超过 64MB 上限");
         }
-        return deps.shelfStore.importFile(resolved);
+        return shelfStore.importFile(resolved);
       })
   );
 
@@ -103,6 +124,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const shelfStore = requireShelfStore();
         const parent = deps.getMainWindow();
         const opts: Electron.OpenDialogOptions = {
           title: "导入本地参考书籍（TXT / EPUB / Markdown）",
@@ -113,16 +135,16 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
           ? await dialog.showOpenDialog(parent, opts)
           : await dialog.showOpenDialog(opts);
         if (picked.canceled || picked.filePaths.length === 0) {
-          return { canceled: true, imported: [], overview: deps.shelfStore.listOverview() };
+          return { canceled: true, imported: [], overview: shelfStore.listOverview() };
         }
         const imported: ReferenceWorkInfo[] = [];
         for (const p of picked.filePaths) {
-          imported.push(await deps.shelfStore.importFile(p));
+          imported.push(await shelfStore.importFile(p));
         }
         return {
           canceled: false,
           imported,
-          overview: deps.shelfStore.listOverview()
+          overview: shelfStore.listOverview()
         };
       })
   );
@@ -132,8 +154,9 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     (event, workId: string): Promise<IpcResult<ReferenceShelfOverview>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        deps.shelfStore.deleteWork(workId);
-        return deps.shelfStore.listOverview();
+        const shelfStore = requireShelfStore();
+        shelfStore.deleteWork(workId);
+        return shelfStore.listOverview();
       })
   );
 
@@ -151,7 +174,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<ReferenceSearchResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return deps.shelfStore.search(payload);
+        return requireShelfStore().search(payload);
       })
   );
 
@@ -172,7 +195,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<ReferenceReadRangeResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return deps.shelfStore.readRange(payload);
+        return requireShelfStore().readRange(payload);
       })
   );
 
@@ -181,13 +204,14 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     (event, dbPath: string | null): Promise<IpcResult<ReferenceShelfOverview>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const shelfStore = requireShelfStore();
         if (dbPath !== null) {
           throw new SandboxError(
             "FORBIDDEN_DIRECT_PATH",
             "禁止直接传入外部数据库路径，请通过系统文件选择对话框挂载"
           );
         }
-        return deps.shelfStore.setExternalDbPath(null);
+        return shelfStore.setExternalDbPath(null);
       })
   );
 
@@ -199,6 +223,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const shelfStore = requireShelfStore();
         const parent = deps.getMainWindow();
         const opts: Electron.OpenDialogOptions = {
           title: "挂载外部只读参考库（reference-v2.sqlite）",
@@ -209,9 +234,9 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
           ? await dialog.showOpenDialog(parent, opts)
           : await dialog.showOpenDialog(opts);
         if (picked.canceled || picked.filePaths.length === 0) {
-          return { canceled: true, overview: deps.shelfStore.listOverview() };
+          return { canceled: true, overview: shelfStore.listOverview() };
         }
-        const overview = deps.shelfStore.setExternalDbPath(picked.filePaths[0]);
+        const overview = shelfStore.setExternalDbPath(picked.filePaths[0]);
         return { canceled: false, overview };
       })
   );
@@ -231,11 +256,12 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<TimeMachineSnapshotMeta | null>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const timeMachine = requireTimeMachine();
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
-        return deps.timeMachine.recordSnapshot({
+        return timeMachine.recordSnapshot({
           bookRoot: scoped.bookRoot,
           relPath: payload.relPath,
           content: payload.content,
@@ -252,11 +278,12 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<TimeMachineSnapshotMeta[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const timeMachine = requireTimeMachine();
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
-        return deps.timeMachine.listSnapshots(scoped.bookRoot, payload.relPath, payload.limit);
+        return timeMachine.listSnapshots(scoped.bookRoot, payload.relPath, payload.limit);
       })
   );
 
@@ -268,11 +295,12 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<TimeMachineSnapshotDetail | null>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const timeMachine = requireTimeMachine();
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
-        return deps.timeMachine.getSnapshot(scoped.bookRoot, payload.snapshotId);
+        return timeMachine.getSnapshot(scoped.bookRoot, payload.snapshotId);
       })
   );
 
@@ -289,11 +317,12 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<TimeMachineRestoreResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const timeMachine = requireTimeMachine();
         const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
-        return deps.timeMachine.restoreSnapshot(scoped.bookRoot, payload.snapshotId, {
+        return timeMachine.restoreSnapshot(scoped.bookRoot, payload.snapshotId, {
           currentEditorContent: payload.currentEditorContent
         });
       })

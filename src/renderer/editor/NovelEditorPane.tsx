@@ -4,18 +4,18 @@ import { WarningCircle } from "@phosphor-icons/react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { stripInlineColorTags } from "../../shared/editor-formatting";
 import { countNovelNetWords } from "../../shared/markdown-clean";
-import { formatShortcut } from "../../shared/shortcut-label";
 import { useEntityLinksFeature } from "../features/entity-links/entity-links-plugin";
 import { useExpansionFeature } from "../features/expansion/expansion-plugin";
 import { useForeshadowFeature } from "../features/foreshadow/foreshadow-plugin";
-import { openWorkspaceTab } from "../layout/dockview-bridge";
+import { openWorkspaceTab, syncRenamedWorkspaceTabs } from "../layout/dockview-bridge";
 import { useIsNarrowElement } from "../layout/useLayoutBudget";
 import { useCardStore } from "../stores/card-store";
-import { useEditorPrefsStore } from "../stores/editor-prefs-store";
+import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { flattenWorkspaceFiles, resolveBookIdForRelPath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { BacklinksPanel } from "./BacklinksPanel";
+import { DocumentTitleHeader } from "./DocumentTitleHeader";
 import {
   createEditorCompartments,
   createNovelEditorState,
@@ -83,6 +83,7 @@ export function NovelEditorPane({
   const updateFileContent = useWorkspaceStore((s) => s.updateFileContent);
   const syncRestoredFileContent = useWorkspaceStore((s) => s.syncRestoredFileContent);
   const saveFile = useWorkspaceStore((s) => s.saveFile);
+  const renameEntry = useWorkspaceStore((s) => s.renameEntry);
   const setViewState = useWorkspaceStore((s) => s.setViewState);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
   const pendingEditorJump = useWorkspaceStore((s) => s.pendingEditorJump);
@@ -108,7 +109,6 @@ export function NovelEditorPane({
   const [backlinksOpen, setBacklinksOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [localToast, setLocalToast] = useState<string | null>(null);
-  const [hintDismissed, setHintDismissed] = useState(false);
   const [selectionTick, setSelectionTick] = useState(0);
   const [mountedView, setMountedView] = useState<EditorView | null>(null);
   const [editorContextMenu, setEditorContextMenu] = useState<
@@ -126,9 +126,15 @@ export function NovelEditorPane({
     return snapshot.books.find((b) => b.id === resolvedId) ?? snapshot.books[0] ?? null;
   }, [snapshot, relPath, activeBookId]);
 
-  const bookIndex = ownerBook ? bookIndexById[ownerBook.id] : undefined;
+  const bookIndex = ownerBook
+    ? bookIndexById[normalizeBookCacheKey(ownerBook.id, ownerBook.bookRoot)]
+    : undefined;
   const backlinks = useMemo(
     () => bookIndex?.backlinksByTarget[relPath] ?? [],
+    [bookIndex, relPath]
+  );
+  const outgoingLinks = useMemo(
+    () => bookIndex?.outgoingBySource?.[relPath] ?? [],
     [bookIndex, relPath]
   );
 
@@ -225,6 +231,7 @@ export function NovelEditorPane({
   const entityLinksFeature = useEntityLinksFeature({
     enabled: entityHighlightEnabled,
     isManuscript,
+    selfRelPath: relPath,
     expansionSyntax,
     expansionPrefix,
     notes: bookIndex?.notes ?? [],
@@ -249,9 +256,41 @@ export function NovelEditorPane({
   savedViewStateRef.current = savedViewState;
 
   useEffect(() => {
-    setHintDismissed(false);
     setEditorContextMenu(null);
   }, [relPath]);
+
+  const handleRenameFromHeader = useCallback(
+    async (nextFileName: string): Promise<boolean> => {
+      if (standaloneBuffer) return false;
+      const nextRel = await renameEntry(relPath, nextFileName);
+      if (!nextRel) return false;
+      syncRenamedWorkspaceTabs(relPath, nextRel);
+      const ws = useWorkspaceStore.getState();
+      if (ws.compareRelPath === relPath) {
+        ws.setCompareRelPath(nextRel);
+      }
+      return true;
+    },
+    [relPath, renameEntry, standaloneBuffer]
+  );
+
+  const handleFocusEditorBody = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.focus();
+  }, []);
+
+  const handleJumpToLine = useCallback((lineNumber: number) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const clampedLine = Math.max(1, Math.min(view.state.doc.lines, Math.floor(lineNumber)));
+    const lineObj = view.state.doc.line(clampedLine);
+    view.dispatch({
+      selection: { anchor: lineObj.from, head: lineObj.to },
+      effects: EditorView.scrollIntoView(lineObj.from, { y: "center" })
+    });
+    view.focus();
+  }, []);
 
   const closeEditorContextMenu = useCallback(() => {
     setEditorContextMenu(null);
@@ -552,16 +591,21 @@ export function NovelEditorPane({
   }
 
   return (
-    <div className="ns-editor-pane" onKeyDownCapture={handleContainerKeyDown}>
+    <div
+      className={`ns-editor-pane ${isSecondary ? "is-secondary" : ""}`}
+      onKeyDownCapture={handleContainerKeyDown}
+    >
       <EditorSubbar
         relPath={relPath}
         bookId={ownerBook?.id}
         bookRoot={ownerBook?.bookRoot}
         isManuscript={isManuscript}
+        isSecondary={isSecondary}
         localToast={localToast}
         firstLineIndent={firstLineIndent}
         entityHighlightEnabled={entityHighlightEnabled}
         typewriterMode={typewriterMode}
+        outgoingCount={outgoingLinks.length}
         backlinksCount={backlinks.length}
         backlinksOpen={backlinksOpen}
         timeMachineOpen={timeMachineOpen}
@@ -579,23 +623,17 @@ export function NovelEditorPane({
         onSave={() => onSaveRef.current()}
       />
 
-      {isManuscript && !autoSaveEnabled && buffer.dirty && buffer.savedContent.length === 0 && !hintDismissed && (
-        <div className="ns-first-edit-hint" role="status">
-          <span>
-            当前空白章节有未保存内容，请按 <kbd>{formatShortcut("Mod+S")}</kbd> 保存原稿。
-          </span>
-          <button
-            type="button"
-            className="ns-btn ns-btn-compact"
-            onClick={() => setHintDismissed(true)}
-          >
-            知道了
-          </button>
-        </div>
-      )}
-
       <div ref={mainRowRef} className="ns-editor-main-row">
         <div className="ns-cm-wrapper">
+          <DocumentTitleHeader
+            relPath={relPath}
+            fileName={buffer.name}
+            isSecondary={isSecondary}
+            readOnly={Boolean(standaloneBuffer)}
+            onRename={handleRenameFromHeader}
+            onFocusEditorBody={handleFocusEditorBody}
+            onNotify={notify}
+          />
           <div ref={hostRef} className="ns-cm-host" />
           <SelectionFloatingBar
             view={mountedView}
@@ -645,7 +683,7 @@ export function NovelEditorPane({
             onNotify={notify}
           />
         </div>
-        {isManuscript && (
+        {isManuscript && !isSecondary && (
           <TimeMachineDrawer
             open={timeMachineOpen}
             overlay={isNarrowEditor}
@@ -660,12 +698,17 @@ export function NovelEditorPane({
         )}
       </div>
 
-      <BacklinksPanel
-        open={backlinksOpen}
-        backlinks={backlinks}
-        onToggle={() => setBacklinksOpen((v) => !v)}
-        onOpenNote={handleOpenLinkedNote}
-      />
+      {!isSecondary && (
+        <BacklinksPanel
+          open={backlinksOpen}
+          backlinks={backlinks}
+          outgoingLinks={outgoingLinks}
+          isManuscript={isManuscript}
+          onToggle={() => setBacklinksOpen((v) => !v)}
+          onOpenNote={handleOpenLinkedNote}
+          onJumpToLine={handleJumpToLine}
+        />
+      )}
 
       {plugins.map((plugin) => (
         <Fragment key={plugin.id}>{plugin.overlaySlot}</Fragment>

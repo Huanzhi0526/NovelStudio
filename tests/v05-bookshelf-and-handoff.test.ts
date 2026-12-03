@@ -87,8 +87,9 @@ describe("v0.5.0 Bookshelf Catalog, Cover Validation, API Efforts, >=1-Turn Hand
       coverImagePath: pngPath
     });
     expect(created.bookId).toBe("雾港长歌");
-    expect(existsSync(join(created.bookRoot, "正文", "第一章.md"))).toBe(true);
-    writeFileSync(join(created.bookRoot, "正文", "第一章.md"), "雨落码头，灯光微弱。\n", "utf8");
+    const starterChapter = join(created.bookRoot, "正文", "第一卷", "第1章 新章节.md");
+    expect(existsSync(starterChapter)).toBe(true);
+    writeFileSync(starterChapter, "雨落码头，灯光微弱。\n", "utf8");
 
     // 2. Import standalone single-book & re-import vault book (deduplicated by realpath)
     importLocalBookFolder(settingsStore, standaloneBook);

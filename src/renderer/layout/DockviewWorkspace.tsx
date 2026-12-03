@@ -7,24 +7,23 @@ import {
   type IDockviewPanelProps
 } from "dockview-react";
 import {
+  ArrowSquareOut,
   BookOpen,
-  BookPlus,
+  BookBookmark,
   Clock,
-  ExternalLink,
-  FilePlus2,
+  FilePlus,
   FileText,
   FolderOpen,
-  LayoutGrid,
-  Share2,
-  Sparkles,
-  Trash2,
+  Graph,
+  Sparkle,
+  SquaresFour,
+  Trash,
   X
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { stripDocExtension } from "../../shared/doc-templates";
 import { formatShortcut } from "../../shared/shortcut-label";
 import type { FileTreeNode } from "../../shared/types";
-import { CanvasBoardPane } from "../canvas-graph/CanvasBoardPane";
 import { EntityGraphPane } from "../canvas-graph/EntityGraphPane";
 import { CentaureaLogo } from "../components/CentaureaLogo";
 import { NovelEditorPane } from "../editor/NovelEditorPane";
@@ -41,10 +40,33 @@ const NOVEL_DOCKVIEW_THEME: DockviewTheme = {
   dndTabIndicator: "line"
 };
 
+function LegacyCanvasRedirectPane({ relPath }: { relPath: string }) {
+  const setBottomDrawerOpen = useWorkspaceStore((s) => s.setBottomDrawerOpen);
+  return (
+    <div className="ns-watermark">
+      <SquaresFour size={32} weight="duotone" style={{ color: "var(--accent-primary)", opacity: 0.85 }} />
+      <h3>白板已统一整合至底部白板引擎</h3>
+      <p>
+        旧版文件「{stripDocExtension(relPath.split("/").pop() ?? relPath)}」的节点与连线已自动无损迁移至本书底部「白板」。
+      </p>
+      <div className="ns-watermark-actions">
+        <button
+          type="button"
+          className="ns-btn ns-btn-primary"
+          onClick={() => setBottomDrawerOpen(true)}
+        >
+          <SquaresFour size={14} />
+          <span>打开底部白板</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function MarkdownPanelRenderer(props: IDockviewPanelProps<{ relPath: string }>) {
   const relPath = props.params?.relPath ?? props.api.id;
   if (relPath.toLowerCase().endsWith(".canvas")) {
-    return <CanvasBoardPane relPath={relPath} />;
+    return <LegacyCanvasRedirectPane relPath={relPath} />;
   }
   return <NovelEditorPane relPath={relPath} />;
 }
@@ -96,38 +118,40 @@ function WorkspaceTabHeader(props: IDockviewPanelHeaderProps<{ relPath: string }
     <div className="ns-dv-tab" title={title}>
       <span className="ns-dv-tab-icon">
         {isEntityGraph ? (
-          <Share2 size={12} />
+          <Graph size={13} />
         ) : isCanvas ? (
-          <LayoutGrid size={12} />
+          <SquaresFour size={13} />
         ) : (
-          <FileText size={12} />
+          <FileText size={13} />
         )}
       </span>
       <span className="ns-dv-tab-title">{title}</span>
       {isDirty && <span className="ns-dirty-dot" title="未保存" />}
-      {!isEntityGraph && (
+      {!isEntityGraph && !isCanvas && (
         <button
           type="button"
           className="ns-dv-tab-action"
           title="弹出为独立副窗口"
+          aria-label={`弹出 ${title} 为独立副窗口`}
           onClick={(e) => {
             e.stopPropagation();
             void handlePopout();
           }}
         >
-          <ExternalLink size={11} />
+          <ArrowSquareOut size={12} />
         </button>
       )}
       <button
         type="button"
-        className="ns-dv-tab-action"
+        className="ns-dv-tab-action is-close"
         title="关闭标签页"
+        aria-label={`关闭标签页 ${title}`}
         onClick={(e) => {
           e.stopPropagation();
           handleClose();
         }}
       >
-        <X size={12} />
+        <X size={15} weight="bold" />
       </button>
     </div>
   );
@@ -196,7 +220,7 @@ function WorkspaceWatermark() {
               })
             }
           >
-            <BookPlus size={14} />
+            <BookBookmark size={14} />
             <span>新建第一部作品</span>
           </button>
           <button
@@ -228,7 +252,7 @@ function WorkspaceWatermark() {
             className="ns-btn ns-btn-primary"
             onClick={() => openCreateDocModal({ category: "chapter" })}
           >
-            <FilePlus2 size={14} />
+            <FilePlus size={14} />
             <span>新建第一章开始写作</span>
           </button>
         )}
@@ -241,7 +265,7 @@ function WorkspaceWatermark() {
           <kbd>{formatShortcut("Mod+P")}</kbd>
         </button>
         <button type="button" className="ns-btn" onClick={toggleBottomDrawer}>
-          <span>唤起故事看板</span>
+          <span>唤起白板</span>
           <kbd>{formatShortcut("Alt+B")}</kbd>
         </button>
       </div>
@@ -317,7 +341,7 @@ export function DockviewWorkspace() {
               className="ns-btn"
               onClick={() => void createDemoVault({ confirmUnsaved: true })}
             >
-              <Sparkles size={15} />
+              <Sparkle size={15} weight="duotone" />
               <span>快速新建示例书库</span>
             </button>
           </div>
@@ -356,7 +380,7 @@ export function DockviewWorkspace() {
                       aria-label={`从最近记录移除 ${item.name}`}
                       onClick={() => void removeRecentWorkspace(item.path)}
                     >
-                      <Trash2 size={13} />
+                      <Trash size={13} />
                     </button>
                   </div>
                 ))}
