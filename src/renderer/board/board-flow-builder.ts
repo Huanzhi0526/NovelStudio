@@ -32,7 +32,10 @@ export interface StickyStoryCardNodeData extends Record<string, unknown> {
   onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
   onEditPlacement: (placementId: string) => void;
   onUpdateCard?: (input: BookCardUpsertInput) => void;
-  onOpenDetailModal?: (placementId: string) => void;
+  onOpenDetailModal?: (
+    placementId: string,
+    initialDraft?: { title: string; content: string }
+  ) => void;
   onStartInlineEdit?: (placementId: string) => void;
   onStopInlineEdit?: (placementId: string) => void;
   onPinCard: (cardId: string) => void;
@@ -118,7 +121,10 @@ export interface BuildStoryFlowHandlers {
   onFocusBoardTarget: (pageId: string, nodeIds: string[]) => void;
   onEditPlacement: (placementId: string) => void;
   onUpdateCard?: (input: BookCardUpsertInput) => void;
-  onOpenDetailModal?: (placementId: string) => void;
+  onOpenDetailModal?: (
+    placementId: string,
+    initialDraft?: { title: string; content: string }
+  ) => void;
   onStartInlineEdit?: (placementId: string) => void;
   onStopInlineEdit?: (placementId: string) => void;
   onPinCard: (cardId: string) => void;

@@ -1,3 +1,4 @@
+import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import {
   APP_DEFAULT_DOMESTIC_MIRROR_PREFIXES,
@@ -15,6 +16,21 @@ import type {
   UpdateSourcePreferences,
   UpdateTrustLevel
 } from "../../shared/types";
+
+export const MAX_UPDATE_INSTALLER_BYTES = 512 * 1024 * 1024;
+export const MAX_SAFE_REDIRECT_HOPS = 6;
+
+const AUTHORITATIVE_GITHUB_HOSTS = new Set<string>([
+  "github.com",
+  "api.github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "github-releases.githubusercontent.com"
+]);
+
+export type DnsLookupImpl = (
+  hostname: string
+) => Promise<ReadonlyArray<{ address: string; family: number }>>;
 
 export type ReleaseAssetPlatformKey =
   | "win32-x64-nsis"
@@ -238,6 +254,162 @@ export function assertValidHttpsUpdateUrl(
   return res.normalized;
 }
 
+export function isValidSha512Base64(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return false;
+  return Buffer.from(trimmed, "base64").length === 64;
+}
+
+export function isAllowedPublicIp(address: string): boolean {
+  const bare = address.trim().replace(/^\[|\]$/g, "");
+  const version = isIP(bare);
+  if (version === 4) return !isDisallowedIpv4(bare);
+  if (version === 6) return !isDisallowedIpv6(bare);
+  return false;
+}
+
+export async function assertPublicHostnameResolvesSafely(
+  hostname: string,
+  lookupImpl?: DnsLookupImpl
+): Promise<void> {
+  const bare = hostname.trim().replace(/^\[|\]$/g, "").toLowerCase();
+  if (isDisallowedUpdateHostname(bare)) {
+    throw new Error(`禁止连接受限或内网更新主机 (${bare})`);
+  }
+  if (isIP(bare) !== 0) {
+    if (!isAllowedPublicIp(bare)) {
+      throw new Error(`禁止连接私网或回环地址 (${bare})`);
+    }
+    return;
+  }
+  const resolver: DnsLookupImpl =
+    lookupImpl ?? ((host) => dnsLookup(host, { all: true, verbatim: true }));
+  const records = await resolver(bare);
+  if (!records || records.length === 0) {
+    throw new Error(`无法解析更新服务器主机名 (${bare})`);
+  }
+  for (const rec of records) {
+    if (!isAllowedPublicIp(rec.address)) {
+      throw new Error(`更新服务器主机 (${bare}) 解析到了私网或保留地址，已拦截`);
+    }
+  }
+}
+
+export function validateRuntimeTransferUrl(
+  raw: string,
+  options?: { allowQuery?: boolean; fieldLabel?: string }
+): UrlValidationResult {
+  const label = options?.fieldLabel ?? "下载链接";
+  const trimmed = raw.trim();
+  if (!trimmed || /[\x00-\x1f\x7f\\]/.test(trimmed)) {
+    return { ok: false, error: `${label}包含非法字符或为空` };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: `${label}不是合法 URL` };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, error: `${label}必须使用 HTTPS 协议` };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: `${label}不允许包含账号或密码凭据` };
+  }
+  if (parsed.hash) {
+    return { ok: false, error: `${label}不允许包含锚点参数` };
+  }
+  if (!options?.allowQuery && parsed.search) {
+    return { ok: false, error: `${label}不允许包含查询参数` };
+  }
+  if (isDisallowedUpdateHostname(parsed.hostname)) {
+    return { ok: false, error: `${label}禁止指向本机、回环或局域网地址` };
+  }
+  return { ok: true, normalized: parsed.toString() };
+}
+
+export function isAuthoritativeRedirectHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  if (AUTHORITATIVE_GITHUB_HOSTS.has(lower)) return true;
+  const builtInOfficial = sanitizeCustomUpdateUrl(APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL, {
+    trailingSlash: false
+  });
+  if (builtInOfficial) {
+    try {
+      if (new URL(builtInOfficial).hostname.toLowerCase() === lower) {
+        return true;
+      }
+    } catch {
+      // ignore invalid built-in URL
+    }
+  }
+  return false;
+}
+
+export async function fetchWithSafeRedirects(
+  initialUrl: string,
+  options: {
+    fetchImpl: typeof fetch;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    allowQueryOnRedirect?: boolean;
+    authoritativeOnly?: boolean;
+    verifyDns?: boolean;
+    lookupImpl?: DnsLookupImpl;
+    maxHops?: number;
+    fieldLabel?: string;
+  }
+): Promise<Response> {
+  const maxHops = options.maxHops ?? MAX_SAFE_REDIRECT_HOPS;
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= maxHops; hop++) {
+    const validated = validateRuntimeTransferUrl(currentUrl, {
+      allowQuery: hop > 0 && Boolean(options.allowQueryOnRedirect),
+      fieldLabel: options.fieldLabel ?? "更新请求地址"
+    });
+    if (!validated.ok) {
+      throw new Error(validated.error);
+    }
+    const parsed = new URL(validated.normalized);
+    if (options.authoritativeOnly && !isAuthoritativeRedirectHost(parsed.hostname)) {
+      throw new Error(`权威更新请求被重定向至非官方主机 (${parsed.hostname})，已拒绝`);
+    }
+    if (options.verifyDns || options.lookupImpl) {
+      await assertPublicHostnameResolvesSafely(parsed.hostname, options.lookupImpl);
+    }
+
+    const res = await options.fetchImpl(validated.normalized, {
+      method: "GET",
+      headers: options.headers,
+      redirect: "manual",
+      signal: options.signal
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers?.get?.("location");
+      try {
+        await res.body?.cancel?.();
+      } catch {
+        // ignore cancel error
+      }
+      if (!location) {
+        throw new Error(`${options.fieldLabel ?? "更新请求"}返回重定向 HTTP ${res.status} 但缺少 Location`);
+      }
+      if (hop === maxHops) {
+        throw new Error(`${options.fieldLabel ?? "更新请求"}重定向次数过多（>${maxHops}）`);
+      }
+      currentUrl = new URL(location, validated.normalized).toString();
+      continue;
+    }
+
+    return res;
+  }
+
+  throw new Error(`${options.fieldLabel ?? "更新请求"}重定向超限`);
+}
+
 export function isSafeArtifactFilename(fileName: string): boolean {
   if (typeof fileName !== "string") return false;
   const trimmed = fileName.trim();
@@ -291,8 +463,8 @@ export function resolveManifestAsset(
       isSafeArtifactFilename(asset.file) &&
       Number.isSafeInteger(asset.size) &&
       asset.size > 0 &&
-      typeof asset.sha512 === "string" &&
-      asset.sha512.trim().length > 0
+      asset.size <= MAX_UPDATE_INSTALLER_BYTES &&
+      isValidSha512Base64(asset.sha512)
     ) {
       return {
         key,
@@ -310,11 +482,16 @@ export function resolveManifestAsset(
   return null;
 }
 
+function resolveBuiltInOfficialBaseUrl(): string | undefined {
+  return sanitizeCustomUpdateUrl(APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL, { trailingSlash: false });
+}
+
+function resolveUserCustomBaseUrl(prefs: UpdateSourcePreferences): string | undefined {
+  return sanitizeCustomUpdateUrl(prefs.customUpdateBaseUrl, { trailingSlash: false });
+}
+
 function resolveEffectiveOfficialBaseUrl(prefs: UpdateSourcePreferences): string | undefined {
-  return (
-    sanitizeCustomUpdateUrl(prefs.customUpdateBaseUrl, { trailingSlash: false }) ??
-    sanitizeCustomUpdateUrl(APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL, { trailingSlash: false })
-  );
+  return resolveUserCustomBaseUrl(prefs) ?? resolveBuiltInOfficialBaseUrl();
 }
 
 function resolveMirrorPrefixes(prefs: UpdateSourcePreferences): Array<{ prefix: string; label: string }> {
@@ -357,14 +534,16 @@ export function buildMetadataCheckPlan(
   mirrors: MetadataSourceCandidate[];
 } {
   const channelMode = normalizeUpdateChannelMode(prefs.updateChannelMode);
-  const officialBase = resolveEffectiveOfficialBaseUrl(prefs);
+  const builtInOfficialBase = resolveBuiltInOfficialBaseUrl();
+  const userCustomBase = resolveUserCustomBaseUrl(prefs);
   const ymlName = resolvePlatformLatestYamlName(platform);
   const authoritative: MetadataSourceCandidate[] = [];
   const mirrors: MetadataSourceCandidate[] = [];
 
-  if (channelMode !== "github-direct" && officialBase) {
+  // Only compiled-in official base URL or GitHub official endpoints may act as silent-install trust roots.
+  if (channelMode !== "github-direct" && builtInOfficialBase) {
     authoritative.push({
-      url: `${officialBase}/release-meta.json`,
+      url: `${builtInOfficialBase}/release-meta.json`,
       label: "官网主源",
       kind: "official-custom",
       trustLevel: "authoritative",
@@ -372,7 +551,7 @@ export function buildMetadataCheckPlan(
     });
     if (ymlName) {
       authoritative.push({
-        url: `${officialBase}/${ymlName}`,
+        url: `${builtInOfficialBase}/${ymlName}`,
         label: "官网主源",
         kind: "official-custom",
         trustLevel: "authoritative",
@@ -381,29 +560,45 @@ export function buildMetadataCheckPlan(
     }
   }
 
-  if (channelMode !== "official-custom") {
+  // Always check GitHub authoritative endpoints (in official-custom mode, still needed to anchor SHA-512
+  // unless a compiled-in official domain is present).
+  authoritative.push({
+    url: `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/release-meta.json`,
+    label: "GitHub 官方源",
+    kind: "github-direct",
+    trustLevel: "authoritative",
+    format: "release-meta"
+  });
+  if (ymlName) {
     authoritative.push({
-      url: `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/release-meta.json`,
+      url: `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/${ymlName}`,
       label: "GitHub 官方源",
       kind: "github-direct",
       trustLevel: "authoritative",
-      format: "release-meta"
+      format: "latest-yml"
     });
-    if (ymlName) {
-      authoritative.push({
-        url: `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/${ymlName}`,
-        label: "GitHub 官方源",
-        kind: "github-direct",
-        trustLevel: "authoritative",
-        format: "latest-yml"
-      });
-    }
-    authoritative.push({
-      url: APP_LATEST_RELEASE_API_URL,
-      label: "GitHub Releases API",
-      kind: "github-direct",
-      trustLevel: "authoritative",
-      format: "github-api"
+  }
+  authoritative.push({
+    url: APP_LATEST_RELEASE_API_URL,
+    label: "GitHub Releases API",
+    kind: "github-direct",
+    trustLevel: "authoritative",
+    format: "github-api"
+  });
+
+  // User-configured custom update base URL is strictly treated as transport/mirror for metadata
+  // (never an independent silent-install trust root), while still prioritized for fast verified binary downloads.
+  if (
+    channelMode !== "github-direct" &&
+    userCustomBase &&
+    userCustomBase !== builtInOfficialBase
+  ) {
+    mirrors.push({
+      url: `${userCustomBase}/release-meta.json`,
+      label: "自定义官网源（未核验）",
+      kind: "official-custom",
+      trustLevel: "mirror-unverified",
+      format: "release-meta"
     });
   }
 
@@ -511,7 +706,12 @@ export function resolveBestDownloadUrl(options: {
   version?: string;
   fileName?: string;
   releaseUrl?: string;
+  trustLevel?: UpdateTrustLevel;
 }): string {
+  // Never let an unverified mirror dictate an external binary download URL or tag link.
+  if (options.trustLevel === "mirror-unverified") {
+    return APP_RELEASES_URL;
+  }
   if (options.fileName && isSafeArtifactFilename(options.fileName)) {
     const candidates = buildAssetDownloadCandidates({
       prefs: options.prefs,

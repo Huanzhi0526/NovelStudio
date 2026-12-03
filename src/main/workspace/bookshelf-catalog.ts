@@ -14,7 +14,7 @@ import {
   statSync,
   writeFileSync
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   BOOK_CONFIG_DIR,
@@ -36,6 +36,7 @@ import {
   assertNoSymlinkInChain,
   assertSafePathInput,
   atomicWriteInsideRoot,
+  isSameOrInside,
   isStrictlyInside,
   SandboxError,
   walkMarkdownFiles
@@ -775,11 +776,93 @@ export function assertRegisteredBookshelfBook(
   return realBook;
 }
 
+export interface DeleteBookValidationOptions {
+  expectedTitle?: string;
+  requireTitleConfirmation?: boolean;
+  protectedPaths?: readonly string[];
+}
+
+function assertNotProtectedDeleteTarget(
+  realBookRoot: string,
+  settingsStore: AppSettingsStore,
+  primaryVaultPath: string | null,
+  extraProtectedPaths?: readonly string[]
+): void {
+  if (dirname(realBookRoot) === realBookRoot) {
+    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除系统根目录");
+  }
+
+  // Protected anchors: deleting the anchor itself OR any ancestor containing it is forbidden.
+  const ancestorProtected: Array<{ path: string; label: string }> = [
+    { path: homedir(), label: "用户主目录" },
+    { path: tmpdir(), label: "系统临时根目录" },
+    { path: dirname(settingsStore.settingsPath), label: "应用配置数据目录" }
+  ];
+  if (primaryVaultPath) {
+    ancestorProtected.push({ path: primaryVaultPath, label: "主书库根目录" });
+  }
+  for (const extra of extraProtectedPaths ?? []) {
+    if (typeof extra === "string" && extra.trim()) {
+      ancestorProtected.push({ path: extra.trim(), label: "受保护应用目录" });
+    }
+  }
+  for (const item of ancestorProtected) {
+    const canon = tryCanonicalizeExistingDir(item.path) ?? tryCanonicalizeAnyPath(item.path);
+    if (canon && isSameOrInside(realBookRoot, canon)) {
+      throw new SandboxError("FORBIDDEN_BOOK_DELETE", `严禁删除${item.label}或其父目录`);
+    }
+  }
+
+  // Protected OS/system trees: deleting the root itself or any path inside core OS dirs is forbidden.
+  const strictOsRoots =
+    process.platform === "win32"
+      ? [
+          process.env["SystemRoot"] || "C:\\Windows",
+          process.env["ProgramFiles"] || "C:\\Program Files",
+          process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)",
+          process.env["ProgramData"] || "C:\\ProgramData"
+        ]
+      : [
+          "/usr",
+          "/etc",
+          "/bin",
+          "/sbin",
+          "/lib",
+          "/lib64",
+          "/boot",
+          "/dev",
+          "/proc",
+          "/sys",
+          "/System",
+          "/Library",
+          "/Applications"
+        ];
+  for (const osRoot of strictOsRoots) {
+    const canon = tryCanonicalizeExistingDir(osRoot) ?? resolve(osRoot);
+    if (isSameOrInside(canon, realBookRoot) || isSameOrInside(realBookRoot, canon)) {
+      throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除操作系统受保护目录");
+    }
+  }
+
+  if (process.platform !== "win32") {
+    const exactOnlySystemDirs = ["/var", "/opt", "/tmp", "/home", "/Users", "/Volumes", "/mnt", "/media"];
+    for (const sysDir of exactOnlySystemDirs) {
+      const canon = tryCanonicalizeExistingDir(sysDir) ?? resolve(sysDir);
+      if (sameCanonicalPath(realBookRoot, canon)) {
+        throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除系统顶层目录");
+      }
+    }
+  }
+}
+
 export function validateDeletableBookshelfBook(
   settingsStore: AppSettingsStore,
-  bookRoot: string
+  bookRoot: string,
+  options?: DeleteBookValidationOptions
 ): {
   realBookRoot: string;
+  resolvedInputPath: string;
+  dirIdentity: string;
   matchedEntry: BookshelfBookEntry;
   catalog: BookshelfCatalogState;
 } {
@@ -800,18 +883,13 @@ export function validateDeletableBookshelfBook(
   }
 
   const realBookRoot = realpathSync(resolved);
-  if (dirname(realBookRoot) === realBookRoot) {
-    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除系统根目录");
-  }
-  const realHome = tryCanonicalizeExistingDir(homedir());
-  if (realHome && sameCanonicalPath(realBookRoot, realHome)) {
-    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除用户主目录");
-  }
-
   const catalog = listBookshelfCatalog(settingsStore);
-  if (catalog.primaryVaultPath && sameCanonicalPath(realBookRoot, catalog.primaryVaultPath)) {
-    throw new SandboxError("FORBIDDEN_BOOK_DELETE", "严禁删除主书库根目录本身");
-  }
+  assertNotProtectedDeleteTarget(
+    realBookRoot,
+    settingsStore,
+    catalog.primaryVaultPath,
+    options?.protectedPaths
+  );
 
   const matchedEntry = catalog.books.find((b) => sameCanonicalPath(b.bookRoot, realBookRoot));
   if (!matchedEntry) {
@@ -830,7 +908,27 @@ export function validateDeletableBookshelfBook(
     throw new SandboxError("FORBIDDEN_BOOK_DELETE", "目标目录不是有效的独立作品目录");
   }
 
-  return { realBookRoot, matchedEntry, catalog };
+  if (
+    matchedEntry.wordCount > 0 &&
+    (options?.requireTitleConfirmation || options?.expectedTitle !== undefined)
+  ) {
+    const provided = typeof options?.expectedTitle === "string" ? options.expectedTitle.trim() : "";
+    if (!provided || provided !== matchedEntry.title) {
+      throw new SandboxError(
+        "TITLE_CONFIRMATION_MISMATCH",
+        `作品包含 ${matchedEntry.wordCount} 字正文，必须输入完整书名「${matchedEntry.title}」确认后才能移入回收站`
+      );
+    }
+  }
+
+  const dirIdentity = `${lst.dev}:${lst.ino}`;
+  return {
+    realBookRoot,
+    resolvedInputPath: resolved,
+    dirIdentity,
+    matchedEntry,
+    catalog
+  };
 }
 
 async function defaultTrashItem(targetPath: string): Promise<void> {
@@ -844,10 +942,25 @@ async function defaultTrashItem(targetPath: string): Promise<void> {
 export async function deleteBook(
   settingsStore: AppSettingsStore,
   bookRoot: string,
-  trashItemImpl?: (targetPath: string) => Promise<void>
+  trashItemImpl?: (targetPath: string) => Promise<void>,
+  options?: DeleteBookValidationOptions
 ): Promise<DeleteBookshelfBookResult> {
-  const { realBookRoot } = validateDeletableBookshelfBook(settingsStore, bookRoot);
+  const { realBookRoot, resolvedInputPath, dirIdentity } = validateDeletableBookshelfBook(
+    settingsStore,
+    bookRoot,
+    options
+  );
   const trashFn = trashItemImpl ?? defaultTrashItem;
+
+  // Re-verify target directory identity right before invoking OS trash (TOCTOU symlink/swap guard).
+  const reStat = lstatSync(resolvedInputPath);
+  if (reStat.isSymbolicLink() || !reStat.isDirectory()) {
+    throw new SandboxError("SYMLINK_FORBIDDEN", "目标目录在删除前发生变更，已中止操作");
+  }
+  const reReal = realpathSync(resolvedInputPath);
+  if (!sameCanonicalPath(reReal, realBookRoot) || `${reStat.dev}:${reStat.ino}` !== dirIdentity) {
+    throw new SandboxError("DIR_IDENTITY_CHANGED", "目标目录身份在删除前发生变化，已中止操作");
+  }
 
   // Move to OS trash/recycle bin only; never silently fall back to irreversible rmSync.
   await trashFn(realBookRoot);

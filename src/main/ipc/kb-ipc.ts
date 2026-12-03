@@ -25,19 +25,52 @@ export interface KbIpcDeps {
   settingsStore?: AppSettingsStore;
   getMainWindow: () => BrowserWindow | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
+  getBoundBookRootForSender?: (senderId: number) => string | null;
   onKbChanged?: () => Promise<void> | void;
+}
+
+function sameBookRootPath(a: string, b: string): boolean {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+export function stripKbOverviewBookScopesForPopout(overview: KbOverview): KbOverview {
+  return {
+    ...overview,
+    mounts: overview.mounts.map((m) => ({
+      ...m,
+      bookScopes: {}
+    }))
+  };
 }
 
 /**
  * Authorizes an optional bookKey supplied by renderer IPC against the sender's
- * active workspace root (or registered bookshelf catalog for main window) so a
- * renderer cannot spoof or probe another workspace's book scope.
+ * bound popout book root, active workspace root, or (main-window only) registered
+ * bookshelf catalog so a renderer cannot spoof or probe another book's KB scope.
  */
 export function resolveAuthorizedKbBookKey(
   getWorkspaceRoot: () => string | null,
   raw: unknown,
-  options?: { allowBookshelfCatalog?: AppSettingsStore | null }
+  options?: {
+    allowBookshelfCatalog?: AppSettingsStore | null;
+    boundBookRoot?: string | null;
+  }
 ): string | null {
+  if (options?.boundBookRoot) {
+    const boundRoot = resolveExistingDir(options.boundBookRoot, "绑定作品根目录");
+    if (typeof raw !== "string") return boundRoot;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === "__global__") return boundRoot;
+    if (trimmed.includes("\0")) {
+      throw new SandboxError("INVALID_ARGUMENT", "作品路径无效");
+    }
+    const requestedBook = resolveExistingDir(trimmed, "作品根目录");
+    if (!sameBookRootPath(requestedBook, boundRoot)) {
+      throw new SandboxError("PATH_TRAVERSAL", "副窗口仅允许访问所属作品的知识库");
+    }
+    return boundRoot;
+  }
+
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed === "__global__") return null;
@@ -89,20 +122,30 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     return deps.kbStore;
   };
 
-  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
+  const isMainSender = (senderId: number): boolean => {
     const mainWin = deps.getMainWindow();
-    const isMainSender = Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
+    return Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
+  };
+
+  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
+    const main = isMainSender(senderId);
+    const boundBookRoot = main ? null : deps.getBoundBookRootForSender?.(senderId) ?? null;
     return resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey, {
-      allowBookshelfCatalog: isMainSender ? deps.settingsStore ?? null : null
+      allowBookshelfCatalog: main ? deps.settingsStore ?? null : null,
+      boundBookRoot
     });
   };
+
+  const formatOverviewForSender = (senderId: number, overview: KbOverview): KbOverview =>
+    isMainSender(senderId) ? overview : stripKbOverviewBookScopesForPopout(overview);
 
   ipcMain.handle(
     "kb:getOverview",
     (event, bookKey?: string | null): Promise<IpcResult<KbOverview>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return requireKbStore().getOverview(resolveBookForSender(event.sender.id, bookKey));
+        const overview = requireKbStore().getOverview(resolveBookForSender(event.sender.id, bookKey));
+        return formatOverviewForSender(event.sender.id, overview);
       })
   );
 
@@ -205,7 +248,10 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
       payload: { mountId: string; bookKey?: string | null }
     ): Promise<IpcResult<KbOverview>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const kbStore = requireKbStore();
         const mountId = assertValidId(payload?.mountId, "mountId");
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
@@ -228,7 +274,10 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
       }
     ): Promise<IpcResult<KbOverview>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const kbStore = requireKbStore();
         const mountId = assertValidId(payload?.mountId, "mountId");
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
@@ -264,7 +313,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const status = await kbStore.syncMount(mountId, bookKey);
         await deps.onKbChanged?.();
-        return status;
+        return isMainSender(event.sender.id) ? status : { ...status, bookScopes: {} };
       })
   );
 
@@ -277,7 +326,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
         const authorizedBookKey = resolveBookForSender(event.sender.id, bookKey);
         const overview = await kbStore.syncAll(authorizedBookKey);
         await deps.onKbChanged?.();
-        return overview;
+        return formatOverviewForSender(event.sender.id, overview);
       })
   );
 

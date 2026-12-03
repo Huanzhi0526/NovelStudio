@@ -83,7 +83,19 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     "settings:updateApp",
     (event, patch: Partial<AppSettings>): Promise<IpcResult<AppSettings>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        const mutatesUpdaterSource = Boolean(
+          patch &&
+            typeof patch === "object" &&
+            (patch.updateChannelMode !== undefined ||
+              patch.customUpdateBaseUrl !== undefined ||
+              patch.customMirrorPrefix !== undefined)
+        );
+        assertTrustedIpcSender(
+          event,
+          mutatesUpdaterSource
+            ? { requireMainWindow: true, mainWindow: deps.getMainWindow() }
+            : undefined
+        );
         const safePatch: Partial<AppSettings> = {};
         let updaterConfigTouched = false;
         if (patch && typeof patch === "object") {

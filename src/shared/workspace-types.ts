@@ -121,6 +121,8 @@ export interface AppSettings {
   externalReferenceDbPath?: string | null;
   kbPriorityEnabled?: boolean;
   kbBookScopeMigrated?: boolean;
+  kbMountsScopeMigrated?: boolean;
+  kbConnectorsScopeMigrated?: boolean;
   standaloneBookPaths?: string[];
 }
 

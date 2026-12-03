@@ -22,7 +22,7 @@ import { isSameOrInside } from "./book/book-sandbox-fs";
 import { syncBookCardLinks } from "./book/card-store";
 import { syncBookForeshadowLinks } from "./book/foreshadow-store";
 import { BookTimeMachineService } from "./book/time-machine";
-import { detectWorkspaceMode } from "./book/workspace-scope";
+import { detectWorkspaceMode, listWorkspaceBooks } from "./book/workspace-scope";
 import { registerAssistantIpcHandlers } from "./ipc/assistant-ipc";
 import { registerBoardIpcHandlers } from "./ipc/board-ipc";
 import { registerCardIpcHandlers } from "./ipc/card-ipc";
@@ -145,6 +145,33 @@ function getBoundPopoutRoot(senderId: number): string | null {
     popoutBoardBindings.get(senderId)?.workspaceRoot ??
     null
   );
+}
+
+function getBoundBookRootForSender(senderId: number): string | null {
+  const boardBinding = popoutBoardBindings.get(senderId);
+  if (boardBinding) {
+    return canonicalizePath(boardBinding.bookRoot);
+  }
+  const fileBinding = popoutFileBindings.get(senderId);
+  if (fileBinding) {
+    const wsRoot = canonicalizePath(fileBinding.workspaceRoot);
+    try {
+      if (detectWorkspaceMode(wsRoot) === "single-book") {
+        return wsRoot;
+      }
+      const firstSeg = fileBinding.relPath.replace(/\\/g, "/").split("/").filter(Boolean)[0];
+      if (firstSeg) {
+        const candidateBook = join(wsRoot, firstSeg);
+        if (existsSync(candidateBook)) {
+          return canonicalizePath(candidateBook);
+        }
+      }
+    } catch {
+      return wsRoot;
+    }
+    return wsRoot;
+  }
+  return null;
 }
 
 function getWorkspaceRootForSender(senderId: number): string | null {
@@ -634,25 +661,77 @@ if (hasSingleInstanceLock) {
         logAuxInitFailure
       );
 
-      // v0.7.0 one-time KB scope migration: preserve active legacy global mounts/connectors
-      // for existing bookshelf books while decoupling global defaults for future books.
-      if (!initialSettings.kbBookScopeMigrated && (kbStore || kbConnectorStore)) {
+      // v0.7.0 one-time per-store KB scope migration: preserve active legacy global mounts/connectors
+      // for existing bookshelf & recent workspace books while decoupling global defaults for future books.
+      const mountsAlreadyMigrated =
+        initialSettings.kbMountsScopeMigrated ?? initialSettings.kbBookScopeMigrated === true;
+      const connectorsAlreadyMigrated =
+        initialSettings.kbConnectorsScopeMigrated ?? initialSettings.kbBookScopeMigrated === true;
+      const needsMountsMigration = !mountsAlreadyMigrated && Boolean(kbStore);
+      const needsConnectorsMigration = !connectorsAlreadyMigrated && Boolean(kbConnectorStore);
+
+      if (needsMountsMigration || needsConnectorsMigration) {
         try {
           const knownBookRoots = new Set<string>();
+          const collectBooksFromWorkspace = (rawPath: string | null | undefined) => {
+            if (!rawPath || !existsSync(rawPath)) return;
+            try {
+              const canon = canonicalizePath(rawPath);
+              const mode = detectWorkspaceMode(canon);
+              if (mode === "single-book") {
+                knownBookRoots.add(canon);
+              } else {
+                for (const book of listWorkspaceBooks(canon).books) {
+                  knownBookRoots.add(canonicalizePath(book.bookRoot));
+                }
+              }
+            } catch {
+              // ignore inaccessible workspace during startup migration
+            }
+          };
+
           for (const entry of listBookshelfCatalog(settingsStore).books) {
-            knownBookRoots.add(entry.bookRoot);
+            knownBookRoots.add(canonicalizePath(entry.bookRoot));
           }
-          if (
-            initialSettings.lastWorkspacePath &&
-            existsSync(initialSettings.lastWorkspacePath) &&
-            detectWorkspaceMode(initialSettings.lastWorkspacePath) === "single-book"
-          ) {
-            knownBookRoots.add(initialSettings.lastWorkspacePath);
+          collectBooksFromWorkspace(initialSettings.lastWorkspacePath);
+          for (const recent of initialSettings.recentWorkspaces) {
+            collectBooksFromWorkspace(recent.path);
           }
+
           const roots = Array.from(knownBookRoots);
-          kbStore?.migrateLegacyGlobalDefaultsToBooks(roots);
-          kbConnectorStore?.migrateLegacyGlobalDefaultsToBooks(roots);
-          settingsStore.update({ kbBookScopeMigrated: true });
+          let nextMountsMigrated = mountsAlreadyMigrated;
+          let nextConnectorsMigrated = connectorsAlreadyMigrated;
+
+          if (needsMountsMigration && kbStore) {
+            try {
+              kbStore.migrateLegacyGlobalDefaultsToBooks(roots);
+              nextMountsMigrated = true;
+            } catch (err) {
+              console.error("[NovelStudio] KB mounts scope migration failed:", err);
+            }
+          }
+          if (needsConnectorsMigration && kbConnectorStore) {
+            try {
+              kbConnectorStore.migrateLegacyGlobalDefaultsToBooks(roots);
+              nextConnectorsMigrated = true;
+            } catch (err) {
+              console.error("[NovelStudio] KB connectors scope migration failed:", err);
+            }
+          }
+
+          const migrationPatch: Partial<import("../shared/types").AppSettings> = {};
+          if (nextMountsMigrated && !initialSettings.kbMountsScopeMigrated) {
+            migrationPatch.kbMountsScopeMigrated = true;
+          }
+          if (nextConnectorsMigrated && !initialSettings.kbConnectorsScopeMigrated) {
+            migrationPatch.kbConnectorsScopeMigrated = true;
+          }
+          if (nextMountsMigrated && nextConnectorsMigrated && !initialSettings.kbBookScopeMigrated) {
+            migrationPatch.kbBookScopeMigrated = true;
+          }
+          if (Object.keys(migrationPatch).length > 0) {
+            settingsStore.update(migrationPatch);
+          }
         } catch (err) {
           console.error("[NovelStudio] KB scope migration failed:", err);
         }
@@ -996,6 +1075,7 @@ if (hasSingleInstanceLock) {
         }
       }
     },
+    getProtectedPaths: () => [userDataDir, app.getPath("appData")],
     beforeDeleteBook: async (bookRoot) => {
       const canonicalBook = canonicalizePath(bookRoot);
       const windowsToClose = new Set<BrowserWindow>();
@@ -1038,6 +1118,14 @@ if (hasSingleInstanceLock) {
       } catch {
         // ignore time-machine close error
       }
+      try {
+        await kbStore?.stopWatchersUnder(canonicalBook);
+      } catch {
+        // ignore kb watcher stop error during deletion
+      }
+    },
+    afterDeleteBook: async (bookRoot) => {
+      const canonicalBook = canonicalizePath(bookRoot);
       try {
         draftStore?.clearWorkspaceDrafts(canonicalBook);
       } catch {
@@ -1160,6 +1248,7 @@ if (hasSingleInstanceLock) {
     settingsStore,
     getMainWindow: () => mainWindow,
     getWorkspaceRootForSender,
+    getBoundBookRootForSender,
     onKbChanged: () => assistantService?.notifyConfigChanged()
   });
 
@@ -1171,6 +1260,7 @@ if (hasSingleInstanceLock) {
       providerManager,
       getMainWindow: () => mainWindow,
       getWorkspaceRootForSender,
+      getBoundBookRootForSender,
       onKbChanged: () => assistantService?.notifyConfigChanged()
     });
   }
@@ -1208,7 +1298,9 @@ if (hasSingleInstanceLock) {
       await shell.openExternal(url);
     }
   });
-  registerUpdaterIpcHandlers(updaterService);
+  registerUpdaterIpcHandlers(updaterService, {
+    getMainWindow: () => mainWindow
+  });
   updaterService.scheduleStartupCheck(initialSettings.autoCheckUpdates !== false);
 
   mainWindow = createMainWindow(initialSettings.theme);

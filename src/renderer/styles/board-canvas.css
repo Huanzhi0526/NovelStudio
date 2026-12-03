@@ -671,12 +671,12 @@
   cursor: grabbing;
 }
 
-/* 12px inner-border drag strips offset inward from outer NodeResizer lines & corner handles */
+/* Inner-border drag strips offset inward from outer NodeResizer lines & corner handles */
 .ns-story-frame-hit-top {
   top: 3px;
   left: 14px;
   right: 14px;
-  height: 12px;
+  height: 36px;
 }
 
 .ns-story-frame-hit-bottom {
@@ -733,6 +733,7 @@
   font-weight: 600;
   color: var(--text-primary);
   min-width: 0;
+  user-select: none;
 }
 
 .ns-story-frame-title-input {

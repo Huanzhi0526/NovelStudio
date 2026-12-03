@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import type { KbConnectorStatus, KbMountStatus } from "../../shared/types";
 import { ModalShell } from "../layout/ModalShell";
+import { useAssistantStore } from "../stores/assistant-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { MinimalCheck } from "./ui";
@@ -183,6 +184,18 @@ export function BookKbMountPopover({
     };
   }, [anchorEl, mode, onClose, open, updatePopoverPosition]);
 
+  const refreshAssistantIfIdle = useCallback(() => {
+    const store = useAssistantStore.getState();
+    const rt = store.runtime;
+    if (rt && !rt.busy) {
+      void store.loadScope({
+        bookId: rt.bookId,
+        bookRoot: rt.bookRoot,
+        bookTitle: rt.bookTitle
+      });
+    }
+  }, []);
+
   const handleToggleConnector = async (conn: KbConnectorStatus, checked: boolean) => {
     const api = window.novelApi;
     if (!api?.kbConnector || savingKey) return;
@@ -206,6 +219,7 @@ export function BookKbMountPopover({
     const nextConnectors = res.data.connectors;
     setConnectors(nextConnectors);
     emitSummary(nextConnectors, mounts);
+    refreshAssistantIfIdle();
   };
 
   const handleToggleMount = async (mount: KbMountStatus, checked: boolean) => {
@@ -231,6 +245,7 @@ export function BookKbMountPopover({
     const nextMounts = res.data.mounts;
     setMounts(nextMounts);
     emitSummary(connectors, nextMounts);
+    refreshAssistantIfIdle();
   };
 
   const handleOpenSettings = () => {

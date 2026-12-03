@@ -29,15 +29,34 @@ export interface KbConnectorIpcDeps {
   providerManager: ProviderManager;
   getMainWindow: () => BrowserWindow | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
+  getBoundBookRootForSender?: (senderId: number) => string | null;
   onKbChanged?: () => Promise<void> | void;
 }
 
+export function stripConnectorOverviewBookScopesForPopout(
+  overview: KbConnectorOverview
+): KbConnectorOverview {
+  return {
+    ...overview,
+    connectors: overview.connectors.map((c) => ({
+      ...c,
+      bookScopes: {}
+    }))
+  };
+}
+
 export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
-  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
+  const isMainSender = (senderId: number): boolean => {
     const mainWin = deps.getMainWindow();
-    const isMainSender = Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
+    return Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
+  };
+
+  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
+    const main = isMainSender(senderId);
+    const boundBookRoot = main ? null : deps.getBoundBookRootForSender?.(senderId) ?? null;
     return resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey, {
-      allowBookshelfCatalog: isMainSender ? deps.settingsStore : null
+      allowBookshelfCatalog: main ? deps.settingsStore : null,
+      boundBookRoot
     });
   };
 
@@ -47,7 +66,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const authorizedBookKey = resolveBookForSender(event.sender.id, bookKey);
-        return deps.connectorStore.getOverview(authorizedBookKey);
+        const overview = deps.connectorStore.getOverview(authorizedBookKey);
+        return isMainSender(event.sender.id)
+          ? overview
+          : stripConnectorOverviewBookScopesForPopout(overview);
       })
   );
 

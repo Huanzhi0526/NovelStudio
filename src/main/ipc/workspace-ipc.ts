@@ -71,7 +71,9 @@ export interface WorkspaceIpcControllerDeps {
     renamed: ReadonlyArray<{ from: string; to: string }>;
   }) => void;
   onThemeChanged?: (theme: ThemeMode) => void;
+  getProtectedPaths?: () => readonly string[];
   beforeDeleteBook?: (bookRoot: string) => Promise<void> | void;
+  afterDeleteBook?: (bookRoot: string) => Promise<void> | void;
   onBookCreatedBindKbs?: (
     bookRoot: string,
     kbMountIds?: string[],
@@ -244,6 +246,18 @@ export class WorkspaceRuntimeController {
     }
   }
 
+  private startWatcherForActiveRoot(realRoot: string): void {
+    this.watcher = new WorkspaceFileWatcher(realRoot, (events: WorkspaceChangeEvent[]) => {
+      const filtered = events
+        .filter((ev) => !this.isSuppressedSelfWrite(realRoot, ev))
+        .map((ev) => ({ ...ev, workspaceRoot: realRoot }));
+      if (filtered.length > 0) {
+        this.broadcast("workspace:changed", filtered);
+      }
+    });
+    this.watcher.start();
+  }
+
   private async openWorkspaceInternal(targetPath: string): Promise<WorkspaceSnapshot> {
     const realRoot = resolveExistingDir(targetPath, "工作区根目录");
     const snapshot = buildWorkspaceSnapshot(realRoot);
@@ -251,15 +265,7 @@ export class WorkspaceRuntimeController {
     if (this.activeRoot !== realRoot) {
       await this.stopWatcher();
       this.activeRoot = realRoot;
-      this.watcher = new WorkspaceFileWatcher(realRoot, (events: WorkspaceChangeEvent[]) => {
-        const filtered = events
-          .filter((ev) => !this.isSuppressedSelfWrite(realRoot, ev))
-          .map((ev) => ({ ...ev, workspaceRoot: realRoot }));
-        if (filtered.length > 0) {
-          this.broadcast("workspace:changed", filtered);
-        }
-      });
-      this.watcher.start();
+      this.startWatcherForActiveRoot(realRoot);
     }
 
     // Preserve primary multi-book vault in primaryVaultPath / lastWorkspacePath / recentWorkspaces
@@ -888,31 +894,69 @@ export class WorkspaceRuntimeController {
 
     ipcMain.handle(
       "bookshelf:deleteBook",
-      (event, payload: { bookRoot: string }): Promise<IpcResult<DeleteBookshelfBookResult>> =>
+      (
+        event,
+        payload: { bookRoot: string; expectedTitle?: string }
+      ): Promise<IpcResult<DeleteBookshelfBookResult>> =>
         wrapIpc(async () => {
           assertTrustedIpcSender(event, {
             requireMainWindow: true,
             mainWindow: this.deps.getMainWindow()
           });
+          const deleteOpts = {
+            expectedTitle: payload?.expectedTitle,
+            requireTitleConfirmation: true,
+            protectedPaths: this.deps.getProtectedPaths?.()
+          };
           const { realBookRoot } = validateDeletableBookshelfBook(
             this.deps.settingsStore,
-            payload?.bookRoot
+            payload?.bookRoot,
+            deleteOpts
           );
           return this.enqueueTransition(async () => {
-            if (this.activeRoot) {
-              const sameActive =
-                process.platform === "win32"
-                  ? this.activeRoot.toLowerCase() === realBookRoot.toLowerCase()
-                  : this.activeRoot === realBookRoot;
-              if (sameActive) {
-                await this.stopWatcher();
-                this.activeRoot = null;
-              }
-            }
-            await this.deps.beforeDeleteBook?.(realBookRoot);
-            return deleteBook(this.deps.settingsStore, realBookRoot, (targetPath) =>
-              shell.trashItem(targetPath)
+            const prevActiveRoot = this.activeRoot;
+            const sameActive = Boolean(
+              prevActiveRoot &&
+                (process.platform === "win32"
+                  ? prevActiveRoot.toLowerCase() === realBookRoot.toLowerCase()
+                  : prevActiveRoot === realBookRoot)
             );
+            const activeContainsBook = Boolean(
+              prevActiveRoot && !sameActive && isStrictlyInside(prevActiveRoot, realBookRoot)
+            );
+            const pausedWatcher = sameActive || activeContainsBook;
+
+            if (pausedWatcher) {
+              await this.stopWatcher();
+            }
+
+            try {
+              // Reversible handle draining ONLY (watchers, popout windows, active turns, SQLite handle).
+              await this.deps.beforeDeleteBook?.(realBookRoot);
+              const result = await deleteBook(
+                this.deps.settingsStore,
+                realBookRoot,
+                (targetPath) => shell.trashItem(targetPath),
+                deleteOpts
+              );
+              if (sameActive) {
+                this.activeRoot = null;
+              } else if (activeContainsBook && prevActiveRoot) {
+                this.startWatcherForActiveRoot(prevActiveRoot);
+              }
+              // Destructive cleanup (drafts, KB book scopes) runs ONLY after trashItem succeeds.
+              await this.deps.afterDeleteBook?.(realBookRoot);
+              return result;
+            } catch (err) {
+              if (pausedWatcher && prevActiveRoot) {
+                try {
+                  this.startWatcherForActiveRoot(prevActiveRoot);
+                } catch {
+                  // ignore watcher restart failure on error path
+                }
+              }
+              throw err;
+            }
           });
         })
     );

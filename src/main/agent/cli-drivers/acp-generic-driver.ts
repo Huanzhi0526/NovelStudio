@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   CLI_DEFAULT_MODEL_ID,
   type AssistantToolStep,
@@ -10,7 +10,7 @@ import {
 } from "../../../shared/types";
 import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normalizer";
 import { AcpClient, type AcpPermissionParams, type AcpSessionUpdate } from "../acp-client";
-import { checkAcpManuscriptGuard } from "./acp-permission-guard";
+import { checkAcpManuscriptGuard, selectRejectOutcome } from "./acp-permission-guard";
 import {
   assertSafeCliModelId,
   buildExternalCliEnv,
@@ -94,13 +94,21 @@ export function isAcpAuthError(err: unknown, stderrTail = ""): boolean {
 
 export function resolveAcpAuthHint(
   cliId: string,
-  fallbackHint = "请在终端先完成对应 CLI 的登录认证后重试。"
+  fallbackHint = "请在终端先完成对应 CLI 的登录认证后重试。",
+  commandPath?: string | null
 ): string {
   switch (cliId) {
     case "codebuddy":
       return "请在终端运行 codebuddy 完成登录后重试";
-    case "qoder":
-      return "请在终端运行 qodercli 登录或配置 QODER_PERSONAL_ACCESS_TOKEN 后重试";
+    case "qoder": {
+      const leaf = commandPath
+        ? basename(commandPath)
+            .replace(/\.(?:exe|cmd|bat)$/i, "")
+            .toLowerCase()
+        : "";
+      const cmdLabel = leaf === "qoder" ? "qoder" : "qodercli";
+      return `请在终端运行 ${cmdLabel} 登录或配置 QODER_PERSONAL_ACCESS_TOKEN 后重试`;
+    }
     default:
       return fallbackHint;
   }
@@ -263,7 +271,8 @@ export class AcpGenericDriver implements CliDriver {
       useExactEnv: true,
       stripEnvPrefixes: spec.stripPrefixes,
       initializeTimeoutMs: 12_000,
-      requestTimeoutMs: 12_000
+      requestTimeoutMs: 12_000,
+      onPermissionRequest: async (params) => selectRejectOutcome(params.options)
     });
 
     try {
@@ -293,7 +302,7 @@ export class AcpGenericDriver implements CliDriver {
           cliId: instance.id,
           status: "auth_required",
           available: true,
-          authHint: resolveAcpAuthHint(instance.id, this.defaultAuthHint),
+          authHint: resolveAcpAuthHint(instance.id, this.defaultAuthHint, instance.commandPath),
           models: mergeModelOptions([], instance.customConfig?.customModels),
           defaultModelId: instance.customConfig?.defaultModel,
           commandPath: instance.commandPath,
@@ -383,7 +392,9 @@ export class AcpGenericDriver implements CliDriver {
         input.onAcpClientRetired?.();
         if (isAcpAuthError(err, stderr)) {
           const msg = err instanceof Error ? err.message : String(err);
-          throw new Error(`${msg}（${resolveAcpAuthHint(input.instance.id, this.defaultAuthHint)}）`);
+          throw new Error(
+            `${msg}（${resolveAcpAuthHint(input.instance.id, this.defaultAuthHint, input.instance.commandPath)}）`
+          );
         }
         throw err;
       }
@@ -447,7 +458,9 @@ export class AcpGenericDriver implements CliDriver {
       input.onAcpClientRetired?.();
       if (isAcpAuthError(err, stderr)) {
         const msg = err instanceof Error ? err.message : String(err);
-        throw new Error(`${msg}（${resolveAcpAuthHint(input.instance.id, this.defaultAuthHint)}）`);
+        throw new Error(
+          `${msg}（${resolveAcpAuthHint(input.instance.id, this.defaultAuthHint, input.instance.commandPath)}）`
+        );
       }
       throw err;
     }
@@ -470,7 +483,7 @@ export class AcpGenericDriver implements CliDriver {
           input.onChunk(upd.content.text);
         }
       },
-      onPermissionRequest: async () => ({ outcome: "cancelled" })
+      onPermissionRequest: async (params) => selectRejectOutcome(params.options)
     });
 
     try {
@@ -532,7 +545,11 @@ export class AcpGenericDriver implements CliDriver {
     } catch (err) {
       if (isAcpAuthError(err, client.lastStderr)) {
         const msg = err instanceof Error ? err.message : String(err);
-        const hint = resolveAcpAuthHint(input.instance.id, this.defaultAuthHint);
+        const hint = resolveAcpAuthHint(
+          input.instance.id,
+          this.defaultAuthHint,
+          input.instance.commandPath
+        );
         throw new Error(`${msg}（${hint}）`);
       }
       throw err;

@@ -21,6 +21,7 @@ import { ModalShell } from "../layout/ModalShell";
 export interface CardDetailEditorModalProps {
   open: boolean;
   card: BookCard | null;
+  initialDraft?: { title: string; content: string } | null;
   activeBook: BookContextInfo | null;
   snapshot: WorkspaceSnapshot | null;
   isPopout?: boolean;
@@ -48,6 +49,7 @@ function parseTagsInput(raw: string): string[] {
 export function CardDetailEditorModal({
   open,
   card,
+  initialDraft,
   activeBook,
   isPopout = false,
   isFloatingPinned = false,
@@ -70,12 +72,12 @@ export function CardDetailEditorModal({
 
   useEffect(() => {
     if (!open || !card) return;
-    setTitle(card.title);
-    setContent(card.content);
+    setTitle(initialDraft?.title ?? card.title);
+    setContent(initialDraft?.content ?? card.content);
     setColor(card.color);
     setTagsText(card.tags.join(" "));
     setSaving(false);
-  }, [open, card?.id]);
+  }, [open, card?.id, initialDraft]);
 
   if (!open || !card) return null;
 

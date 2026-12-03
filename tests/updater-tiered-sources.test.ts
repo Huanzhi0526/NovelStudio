@@ -138,13 +138,20 @@ describe("update-source-resolver SSRF & tiered source rules", () => {
       },
       "win32"
     );
+    // User-configured customUpdateBaseUrl is never an independent silent-install trust root:
+    // authoritative metadata comes from compiled-in official endpoints or GitHub, while
+    // user custom URL stays in mirrors for metadata and #1 in verified binary downloads.
     expect(autoPlan.authoritative[0]).toMatchObject({
-      url: "https://dl.centaurea.example.com/releases/release-meta.json",
-      kind: "official-custom",
+      url: `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/release-meta.json`,
+      kind: "github-direct",
       trustLevel: "authoritative"
     });
-    expect(autoPlan.authoritative.some((c) => c.kind === "github-direct")).toBe(true);
     expect(autoPlan.mirrors[0]).toMatchObject({
+      url: "https://dl.centaurea.example.com/releases/release-meta.json",
+      kind: "official-custom",
+      trustLevel: "mirror-unverified"
+    });
+    expect(autoPlan.mirrors[1]).toMatchObject({
       url: `https://mirror.example.com/${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/release-meta.json`,
       kind: "mirror",
       trustLevel: "mirror-unverified"
@@ -348,15 +355,16 @@ describe("AppUpdaterService tiered workflow & security invariants", () => {
   });
 
   it("parses electron-builder latest*.yml into manifest structure", () => {
+    const sampleHash = sha512Base64(Buffer.from("sample-installer-payload"));
     const parsed = parseLatestYamlToManifest(
       [
         "version: 0.7.0",
         "files:",
         "  - url: Centaurea-0.7.0-win-x64.exe",
-        "    sha512: abcdef==",
+        `    sha512: ${sampleHash}`,
         "    size: 123456",
         "path: Centaurea-0.7.0-win-x64.exe",
-        "sha512: abcdef==",
+        `sha512: ${sampleHash}`,
         "releaseDate: '2026-12-04T00:00:00.000Z'"
       ].join("\n")
     );
@@ -364,11 +372,11 @@ describe("AppUpdaterService tiered workflow & security invariants", () => {
     expect(parsed?.assets["win32-x64-nsis"]).toEqual({
       file: "Centaurea-0.7.0-win-x64.exe",
       size: 123456,
-      sha512: "abcdef=="
+      sha512: sampleHash
     });
   });
 
-  it("checks official custom source -> verified download -> prepareForInstallQuit -> launchVerifiedInstaller", async () => {
+  it("anchors SHA-512 on authoritative GitHub metadata -> verified download via custom CDN -> prepareForInstallQuit -> launchVerifiedInstaller", async () => {
     const userDataDir = makeTempDir("ns-updater-user-");
     const binary = Buffer.from("fake-nsis-installer-content-for-v0.7.0");
     const hash512 = sha512Base64(binary);
@@ -391,7 +399,7 @@ describe("AppUpdaterService tiered workflow & security invariants", () => {
 
     const fetchMock = vi.fn(async (url: string | URL | Request) => {
       const u = String(url);
-      if (u === "https://dl.centaurea.example.com/releases/release-meta.json") {
+      if (u === `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/release-meta.json`) {
         return new Response(JSON.stringify(manifest), { status: 200 });
       }
       if (u === "https://dl.centaurea.example.com/releases/Centaurea-0.7.0-win-x64.exe") {
@@ -425,7 +433,7 @@ describe("AppUpdaterService tiered workflow & security invariants", () => {
     const checked = await service.checkForUpdates();
     expect(checked.status).toBe("available");
     expect(checked.trustLevel).toBe("authoritative");
-    expect(checked.activeSourceLabel).toBe("官网主源");
+    expect(checked.activeSourceLabel).toBe("GitHub 官方源");
     expect(checked.availableVersion).toBe("0.7.0");
 
     const downloaded = await service.downloadUpdate();
@@ -487,8 +495,8 @@ describe("AppUpdaterService tiered workflow & security invariants", () => {
     await expect(service.installUpdate()).rejects.toThrow(/禁止应用内静默安装/);
 
     const openRes = await service.openDownloadUrl();
-    expect(openRes.url).toContain("https://ghfast.top/");
-    expect(opened).toEqual([openRes.url]);
+    expect(openRes.url).toBe(APP_RELEASES_URL);
+    expect(opened).toEqual([APP_RELEASES_URL]);
   });
 
   it("skips domestic mirrors in github-direct mode and updates channelMode via updateSourcePreferences", async () => {

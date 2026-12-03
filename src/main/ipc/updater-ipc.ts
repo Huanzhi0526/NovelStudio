@@ -1,7 +1,11 @@
-import { ipcMain } from "electron";
+import { BrowserWindow, ipcMain } from "electron";
 import type { IpcResult, UpdateStateSnapshot } from "../../shared/types";
 import type { AppUpdaterService } from "../updater/app-updater";
 import { assertTrustedIpcSender } from "./ipc-guard";
+
+export interface UpdaterIpcOptions {
+  getMainWindow?: () => BrowserWindow | null;
+}
 
 function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
   return Promise.resolve()
@@ -16,7 +20,15 @@ function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
     });
 }
 
-export function registerUpdaterIpcHandlers(updaterService: AppUpdaterService): void {
+export function registerUpdaterIpcHandlers(
+  updaterService: AppUpdaterService,
+  options?: UpdaterIpcOptions
+): void {
+  const mainGuard = () => ({
+    requireMainWindow: true as const,
+    mainWindow: options?.getMainWindow?.() ?? null
+  });
+
   ipcMain.handle("updater:getState", (event): Promise<IpcResult<UpdateStateSnapshot>> =>
     wrapIpc(() => {
       assertTrustedIpcSender(event);
@@ -26,23 +38,23 @@ export function registerUpdaterIpcHandlers(updaterService: AppUpdaterService): v
 
   ipcMain.handle(
     "updater:check",
-    (event, options?: { silent?: boolean }): Promise<IpcResult<UpdateStateSnapshot>> =>
+    (event, checkOptions?: { silent?: boolean }): Promise<IpcResult<UpdateStateSnapshot>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return updaterService.checkForUpdates({ silent: Boolean(options?.silent) });
+        return updaterService.checkForUpdates({ silent: Boolean(checkOptions?.silent) });
       })
   );
 
   ipcMain.handle("updater:download", (event): Promise<IpcResult<UpdateStateSnapshot>> =>
     wrapIpc(() => {
-      assertTrustedIpcSender(event);
+      assertTrustedIpcSender(event, mainGuard());
       return updaterService.downloadUpdate();
     })
   );
 
   ipcMain.handle("updater:install", (event): Promise<IpcResult<{ started: boolean }>> =>
     wrapIpc(() => {
-      assertTrustedIpcSender(event);
+      assertTrustedIpcSender(event, mainGuard());
       return updaterService.installUpdate();
     })
   );

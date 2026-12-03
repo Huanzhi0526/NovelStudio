@@ -169,7 +169,10 @@ export interface NovelBridgeApi {
     }): Promise<IpcResult<BookshelfCatalogState>>;
     clearCover(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
     removeFromShelf(payload: { bookRoot: string }): Promise<IpcResult<BookshelfCatalogState>>;
-    deleteBook(payload: { bookRoot: string }): Promise<IpcResult<DeleteBookshelfBookResult>>;
+    deleteBook(payload: {
+      bookRoot: string;
+      expectedTitle?: string;
+    }): Promise<IpcResult<DeleteBookshelfBookResult>>;
     revealFolder(payload: { bookRoot: string }): Promise<IpcResult<{ revealed: boolean }>>;
   };
   drafts: {

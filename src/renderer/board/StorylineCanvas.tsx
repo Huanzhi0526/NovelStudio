@@ -85,6 +85,10 @@ function StorylineCanvasInner({
   const [editingPlacementId, setEditingPlacementId] = useState<string | null>(null);
   const [inlineEditPlacementId, setInlineEditPlacementId] = useState<string | null>(null);
   const [detailCardId, setDetailCardId] = useState<string | null>(null);
+  const [detailInitialDraft, setDetailInitialDraft] = useState<{
+    title: string;
+    content: string;
+  } | null>(null);
   const [exportDocTarget, setExportDocTarget] = useState<ExportCardToDocTarget | null>(null);
   const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
@@ -144,13 +148,14 @@ function StorylineCanvasInner({
   );
 
   const handleOpenDetailModal = useCallback(
-    (placementId: string) => {
+    (placementId: string, initialDraft?: { title: string; content: string }) => {
       const placement = page.placements.find((p) => p.id === placementId);
       if (!placement || !cardsById[placement.cardId]) return;
       setInlineEditPlacementId(null);
       setEditingEdgeId(null);
       setEditingFrameId(null);
       setEditingPlacementId(placementId);
+      setDetailInitialDraft(initialDraft ?? null);
       setDetailCardId(placement.cardId);
     },
     [cardsById, page.placements]
@@ -291,6 +296,7 @@ function StorylineCanvasInner({
     setEditingPlacementId(null);
     setInlineEditPlacementId(null);
     setDetailCardId(null);
+    setDetailInitialDraft(null);
     setExportDocTarget(null);
     setEditingFrameId(null);
     setEditingEdgeId(null);
@@ -624,18 +630,23 @@ function StorylineCanvasInner({
       <CardDetailEditorModal
         open={Boolean(detailCard)}
         card={detailCard}
+        initialDraft={detailInitialDraft}
         activeBook={activeBook}
         snapshot={snapshot}
         isPopout={isPopout}
         isFloatingPinned={detailCard ? floatingCardIds.includes(detailCard.id) : false}
         isBrokenLink={isBrokenBoardLink(detailCardDocRel, mdChoices)}
-        onClose={() => setDetailCardId(null)}
+        onClose={() => {
+          setDetailCardId(null);
+          setDetailInitialDraft(null);
+        }}
         onSave={async (input) => useCardStore.getState().upsertCard(input)}
         onTogglePin={actions.handlePinCard}
         onOpenLinkedFile={handleOpenFile}
         onFocusBoardTarget={handleFocusBoardTarget}
         onRequestExportToMd={(draft) => {
           setDetailCardId(null);
+          setDetailInitialDraft(null);
           setExportDocTarget(draft);
         }}
       />

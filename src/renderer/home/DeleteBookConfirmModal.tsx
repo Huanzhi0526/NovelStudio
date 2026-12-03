@@ -44,8 +44,10 @@ export function DeleteBookConfirmModal({
 
     setSubmitting(true);
     setError(null);
-    await useWorkspaceStore.getState().closeBookTab(entry.bookRoot, { confirmUnsaved: false });
-    const res = await api.bookshelf.deleteBook({ bookRoot: entry.bookRoot });
+    const res = await api.bookshelf.deleteBook({
+      bookRoot: entry.bookRoot,
+      expectedTitle: requiresTitleMatch ? confirmTitle.trim() : entry.title
+    });
     setSubmitting(false);
 
     if (!res.ok) {
@@ -53,6 +55,7 @@ export function DeleteBookConfirmModal({
       return;
     }
 
+    await useWorkspaceStore.getState().closeBookTab(entry.bookRoot, { confirmUnsaved: false });
     onDeleted(res.data);
     onClose();
   };

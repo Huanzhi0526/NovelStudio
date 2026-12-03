@@ -205,6 +205,12 @@ export class AppSettingsStore {
       ...(typeof raw.kbBookScopeMigrated === "boolean"
         ? { kbBookScopeMigrated: raw.kbBookScopeMigrated }
         : {}),
+      ...(typeof raw.kbMountsScopeMigrated === "boolean"
+        ? { kbMountsScopeMigrated: raw.kbMountsScopeMigrated }
+        : {}),
+      ...(typeof raw.kbConnectorsScopeMigrated === "boolean"
+        ? { kbConnectorsScopeMigrated: raw.kbConnectorsScopeMigrated }
+        : {}),
       ...(expansionPrefs ? { expansionPrefs } : {}),
       ...(typeof raw.externalReferenceDbPath === "string" && raw.externalReferenceDbPath.trim()
         ? { externalReferenceDbPath: raw.externalReferenceDbPath.trim() }

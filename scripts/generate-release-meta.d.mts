@@ -8,6 +8,7 @@ export interface GenerateReleaseMetaOptions {
   version?: string;
   publishedAt?: string;
   dryRun?: boolean;
+  strict?: boolean;
 }
 
 export function classifyArtifactFilename(fileName: string): string | null;

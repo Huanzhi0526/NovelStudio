@@ -14,6 +14,118 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(SCRIPT_DIR, "..");
 const SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const REQUIRED_STRICT_ASSET_KEYS = [
+  "win32-x64-nsis",
+  "linux-x64-appimage",
+  "linux-x64-deb",
+  "darwin-arm64-dmg",
+  "darwin-x64-dmg"
+];
+
+function unquoteYaml(raw) {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"'))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function parseSimpleLatestYaml(rawText) {
+  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+  let version = "";
+  const files = [];
+  let inFiles = false;
+  let current = null;
+  for (const line of lines) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const topMatch = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+    if (topMatch) {
+      inFiles = topMatch[1] === "files";
+      current = null;
+      if (topMatch[1] === "version") {
+        version = unquoteYaml(topMatch[2]).replace(/^v/i, "");
+      }
+      continue;
+    }
+    if (inFiles) {
+      const start = /^\s*-\s+([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+      if (start) {
+        current = {};
+        files.push(current);
+        const k = start[1];
+        const v = unquoteYaml(start[2]);
+        if (k === "url") current.url = v;
+        else if (k === "sha512") current.sha512 = v;
+        else if (k === "size") current.size = Number(v);
+        continue;
+      }
+      const prop = /^\s+([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+      if (prop && current) {
+        const k = prop[1];
+        const v = unquoteYaml(prop[2]);
+        if (k === "url") current.url = v;
+        else if (k === "sha512") current.sha512 = v;
+        else if (k === "size") current.size = Number(v);
+      }
+    }
+  }
+  return { version, files };
+}
+
+function validateStrictArtifacts({ artifactsDir, version, assets }) {
+  const missingKeys = REQUIRED_STRICT_ASSET_KEYS.filter((k) => !assets[k]);
+  if (missingKeys.length > 0) {
+    throw new Error(
+      `Strict release-meta check failed: missing required platform artifacts: ${missingKeys.join(", ")}`
+    );
+  }
+
+  for (const [key, asset] of Object.entries(assets)) {
+    if (!asset.file.includes(version)) {
+      throw new Error(
+        `Strict release-meta check failed: asset "${key}" filename "${asset.file}" does not contain version "${version}"`
+      );
+    }
+  }
+
+  const ymlChecks = [
+    { ymlName: "latest.yml", assetKey: "win32-x64-nsis" },
+    { ymlName: "latest-linux.yml", assetKey: "linux-x64-appimage" }
+  ];
+
+  for (const { ymlName, assetKey } of ymlChecks) {
+    const ymlPath = join(artifactsDir, ymlName);
+    if (!existsSync(ymlPath)) {
+      throw new Error(`Strict release-meta check failed: missing required update manifest ${ymlName}`);
+    }
+    const parsed = parseSimpleLatestYaml(readFileSync(ymlPath, "utf8"));
+    if (parsed.version !== version) {
+      throw new Error(
+        `Strict release-meta check failed: ${ymlName} version "${parsed.version}" !== "${version}"`
+      );
+    }
+    const expectedAsset = assets[assetKey];
+    const matched = parsed.files.find((f) => f.url === expectedAsset.file);
+    if (!matched) {
+      throw new Error(
+        `Strict release-meta check failed: ${ymlName} does not reference "${expectedAsset.file}"`
+      );
+    }
+    if (matched.size !== expectedAsset.size) {
+      throw new Error(
+        `Strict release-meta check failed: ${ymlName} size (${matched.size}) !== actual (${expectedAsset.size}) for ${expectedAsset.file}`
+      );
+    }
+    if (matched.sha512 !== expectedAsset.sha512) {
+      throw new Error(
+        `Strict release-meta check failed: ${ymlName} sha512 mismatch for ${expectedAsset.file}`
+      );
+    }
+  }
+}
 
 export function classifyArtifactFilename(fileName) {
   if (!fileName || !SAFE_FILENAME_RE.test(fileName)) return null;
@@ -130,8 +242,14 @@ export async function generateReleaseMeta(options = {}) {
     throw new Error(`Artifacts directory not found: ${artifactsDir}`);
   }
 
+  const strict = Boolean(options.strict);
+
   if (!dryRun && Object.keys(assets).length === 0) {
     throw new Error(`No release artifacts found in: ${artifactsDir}`);
+  }
+
+  if (strict) {
+    validateStrictArtifacts({ artifactsDir, version, assets });
   }
 
   const manifest = {
@@ -157,12 +275,15 @@ function parseCliArgs(argv) {
     outPath: undefined,
     notesPath: undefined,
     version: undefined,
-    dryRun: false
+    dryRun: false,
+    strict: false
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dry-run") {
       args.dryRun = true;
+    } else if (arg === "--strict") {
+      args.strict = true;
     } else if (arg === "--dir") {
       args.dir = argv[++i];
     } else if (arg === "--out") {
@@ -192,7 +313,8 @@ if (isMainModule) {
       outPath: parsed.dryRun ? undefined : parsed.outPath ?? defaultOut,
       notesPath: parsed.notesPath,
       version: parsed.version,
-      dryRun: parsed.dryRun
+      dryRun: parsed.dryRun,
+      strict: parsed.strict
     });
     if (parsed.dryRun) {
       console.log(JSON.stringify(manifest, null, 2));

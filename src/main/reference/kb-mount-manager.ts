@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import chokidar, { type FSWatcher } from "chokidar";
+import { isSameOrInside } from "../book/book-sandbox-fs";
 import type {
   KbDocKind,
   KbMountConfig,
@@ -566,6 +567,36 @@ export class KnowledgeBaseStore {
 
     this.safeNotifyChanged();
     return legacyMounts.length;
+  }
+
+  async stopWatchersUnder(bookRoot: string): Promise<number> {
+    if (this.closing || this.closed) return 0;
+    let canonBook: string;
+    try {
+      canonBook = realpathSync(resolve(bookRoot));
+    } catch {
+      canonBook = resolve(bookRoot);
+    }
+    const records = this.loadAllMountRecords();
+    const closes: Array<Promise<void>> = [];
+    for (const rec of records) {
+      let canonMount: string;
+      try {
+        canonMount = realpathSync(resolve(rec.rootPath));
+      } catch {
+        canonMount = resolve(rec.rootPath);
+      }
+      if (!isSameOrInside(canonBook, canonMount)) continue;
+      const watcher = this.watchers.get(rec.id);
+      if (watcher) {
+        this.watchers.delete(rec.id);
+        closes.push(watcher.close().catch(() => {}));
+      }
+    }
+    if (closes.length > 0) {
+      await Promise.allSettled(closes);
+    }
+    return closes.length;
   }
 
   cleanupBookScope(bookRoot: string): number {

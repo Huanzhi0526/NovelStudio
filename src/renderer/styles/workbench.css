@@ -1846,9 +1846,15 @@ dialog.ns-dialog {
   overflow: visible;
 }
 
+dialog.ns-dialog:modal {
+  overscroll-behavior: contain;
+}
+
 dialog.ns-dialog::backdrop {
   background-color: var(--overlay-backdrop);
   backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 dialog.ns-dialog-sm {

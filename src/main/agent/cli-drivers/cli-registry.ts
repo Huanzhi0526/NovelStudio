@@ -119,12 +119,15 @@ export class CliRegistry {
     if (cached !== undefined) return cached;
 
     let found: string | null = null;
-    if (envOverrideKey && this.env[envOverrideKey]?.trim()) {
-      found = resolveCommandBinary(this.env[envOverrideKey]!.trim(), this.env, this.platform);
+    const explicitOverride = envOverrideKey ? this.env[envOverrideKey]?.trim() : "";
+    if (explicitOverride) {
+      // Never silently fall back to PATH default when user explicitly pinned an override path.
+      found = resolveCommandBinary(explicitOverride, this.env, this.platform);
+      this.pathCache.set(cacheKey, found);
+      return found;
     }
-    if (!found) {
-      found = resolveCommandBinary(command, this.env, this.platform);
-    }
+
+    found = resolveCommandBinary(command, this.env, this.platform);
     if (!found && fallbackCommands) {
       for (const fallbackCmd of fallbackCommands) {
         found = resolveCommandBinary(fallbackCmd, this.env, this.platform);
@@ -141,7 +144,8 @@ export class CliRegistry {
     commandPath: string | null,
     curatedModels: readonly CliModelOption[] = [],
     customModels: readonly string[] = [],
-    defaultModel?: string
+    defaultModel?: string,
+    envOverrideKey?: string
   ): CliProbeResult {
     const cached = this.probeCache.get(id);
     if (cached && cached.commandPath === commandPath) {
@@ -154,6 +158,7 @@ export class CliRegistry {
 
     const models = mergeModelOptions(curatedModels, customModels);
     if (!commandPath) {
+      const explicitOverride = envOverrideKey ? this.env[envOverrideKey]?.trim() : "";
       return {
         cliId: id,
         status: "not_installed",
@@ -161,7 +166,9 @@ export class CliRegistry {
         models,
         defaultModelId: defaultModel ?? models[0]?.id,
         commandPath: null,
-        message: `未检测到 ${command}`
+        message: explicitOverride
+          ? `环境变量 ${envOverrideKey} 指定的路径无效或不可执行：${explicitOverride}`
+          : `未检测到 ${command}`
       };
     }
 
@@ -218,7 +225,11 @@ export class CliRegistry {
       const probe = this.buildInitialProbe(
         preset.id,
         preset.command,
-        commandPath
+        commandPath,
+        [],
+        [],
+        undefined,
+        preset.envOverrideKey
       );
       instances.push({
         id: preset.id,

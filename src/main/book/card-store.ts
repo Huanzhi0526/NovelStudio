@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import {
   BOOK_CONFIG_DIR,
@@ -34,6 +34,7 @@ export const CARDS_REL_PATH = `${BOOK_CONFIG_DIR}/${CARDS_CONFIG_FILENAME}`;
 export const MAX_CARDS = 10_000;
 export const MAX_CARD_TITLE_CHARS = 160;
 export const MAX_CARD_CONTENT_CHARS = 100_000;
+export const MAX_DIRECT_EXPORT_MD_CHARS = 500_000;
 const MAX_ANCHOR_SNIPPET_CHARS = 500;
 const MAX_CARD_TAGS = 20;
 const MAX_TAG_CHARS = 40;
@@ -585,10 +586,18 @@ export function exportBookCardToMarkdown(
         : card.title)
     : assertValidString(opts.title, "title").trim().slice(0, MAX_CARD_TITLE_CHARS);
 
-  const exportContent =
+  const rawContent =
     opts.content !== undefined
-      ? assertValidString(opts.content, "content", true).slice(0, MAX_CARD_CONTENT_CHARS)
+      ? assertValidString(opts.content, "content", true)
       : (card?.content ?? "");
+  const maxContentBudget = card ? MAX_CARD_CONTENT_CHARS : MAX_DIRECT_EXPORT_MD_CHARS;
+  if (rawContent.length > maxContentBudget) {
+    throw new SandboxError(
+      "INVALID_CONTENT",
+      `导出内容超过 ${maxContentBudget.toLocaleString("en-US")} 字上限，请精简或分批导出`
+    );
+  }
+  const exportContent = rawContent;
 
   const exportTags = card?.tags ?? [];
   const cleanTargetDir = validateCardExportTargetDir(adapter, opts.targetDir);
@@ -596,14 +605,14 @@ export function exportBookCardToMarkdown(
   const baseName = sanitizeCardExportBaseName(exportTitle);
   const targetDirAbs = resolve(adapter.bookRoot, ...cleanTargetDir.split("/"));
   assertNoSymlinkInChain(adapter.bookRoot, targetDirAbs);
-  let attempt = 1;
-  let fileName = `${baseName}.md`;
-  while (existsSync(join(targetDirAbs, fileName))) {
-    attempt += 1;
-    fileName = `${baseName} (${attempt}).md`;
+  if (!existsSync(targetDirAbs)) {
+    mkdirSync(targetDirAbs, { recursive: true });
+  }
+  const realTargetDir = realpathSync(targetDirAbs);
+  if (!isStrictlyInside(adapter.bookRoot, realTargetDir)) {
+    throw new SandboxError("PATH_TRAVERSAL", "导出目标目录越界");
   }
 
-  const relPath = `${cleanTargetDir}/${fileName}`;
   const fmLines = ["---", `title: "${escapeYamlDoubleQuoted(exportTitle)}"`];
   if (exportTags.length > 0) {
     fmLines.push(`tags: [${exportTags.map((t) => `"${escapeYamlDoubleQuoted(t)}"`).join(", ")}]`);
@@ -615,28 +624,63 @@ export function exportBookCardToMarkdown(
     ? `${fmLines.join("\n")}\n\n# ${exportTitle}\n\n${body}\n`
     : `${fmLines.join("\n")}\n\n# ${exportTitle}\n`;
 
-  const snapshot = adapter.writeMaterialFile(relPath, mdContent);
+  let relPath = "";
+  let created = false;
+  for (let attempt = 1; attempt <= 1000; attempt++) {
+    const fileName = attempt === 1 ? `${baseName}.md` : `${baseName} (${attempt}).md`;
+    const candidateAbs = join(realTargetDir, fileName);
+    if (!isStrictlyInside(adapter.bookRoot, candidateAbs)) {
+      throw new SandboxError("PATH_TRAVERSAL", "导出文件路径越界");
+    }
+    try {
+      writeFileSync(candidateAbs, mdContent, { encoding: "utf8", flag: "wx" });
+      relPath = `${cleanTargetDir}/${fileName}`;
+      created = true;
+      break;
+    } catch (err) {
+      if (err && typeof err === "object" && "code" in err && err.code === "EEXIST") {
+        continue;
+      }
+      throw err;
+    }
+  }
+  if (!created || !relPath) {
+    throw new SandboxError("EXPORT_CONFLICT", "导出目录中同名文件过多，请更换卡片标题后重试");
+  }
 
   if (card && opts.bindOrigin !== false) {
-    const updatedRes = adapter.upsertCard({
-      id: card.id,
-      title: exportTitle,
-      content: exportContent,
-      color: card.color,
-      tags: card.tags,
-      ...(card.pinnedTop !== undefined ? { pinnedTop: card.pinnedTop } : {}),
-      origin: { kind: "doc-whole", relPath: snapshot.relPath }
-    });
-    return {
-      relPath: snapshot.relPath,
-      title: exportTitle,
-      card: updatedRes.card,
-      collection: updatedRes.collection
-    };
+    try {
+      const latestCollection = adapter.readCards();
+      const latestCard = latestCollection.cards.find((c) => c.id === card.id);
+      if (!latestCard) {
+        throw new SandboxError("CARD_NOT_FOUND", `找不到指定卡片: ${card.id}`);
+      }
+      const updatedRes = adapter.upsertCard({
+        id: latestCard.id,
+        title: latestCard.title,
+        content: latestCard.content,
+        color: latestCard.color,
+        tags: latestCard.tags,
+        ...(latestCard.pinnedTop !== undefined ? { pinnedTop: latestCard.pinnedTop } : {}),
+        origin: { kind: "doc-whole", relPath }
+      });
+      return {
+        relPath,
+        title: exportTitle,
+        card: updatedRes.card,
+        collection: updatedRes.collection
+      };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new SandboxError(
+        "EXPORT_BIND_FAILED",
+        `文档已导出至 ${relPath}，但自动绑定卡片来源失败：${detail}`
+      );
+    }
   }
 
   return {
-    relPath: snapshot.relPath,
+    relPath,
     title: exportTitle
   };
 }

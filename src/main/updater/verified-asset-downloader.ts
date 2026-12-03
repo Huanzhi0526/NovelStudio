@@ -9,7 +9,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { UpdateDownloadProgress } from "../../shared/types";
-import { isSafeArtifactFilename, validateHttpsUpdateUrl } from "./update-source-resolver";
+import {
+  fetchWithSafeRedirects,
+  isSafeArtifactFilename,
+  MAX_UPDATE_INSTALLER_BYTES,
+  validateHttpsUpdateUrl,
+  type DnsLookupImpl
+} from "./update-source-resolver";
 
 export const DEFAULT_CONNECT_TIMEOUT_MS = 8_000;
 export const DEFAULT_LOW_SPEED_WINDOW_MS = 10_000;
@@ -28,6 +34,8 @@ export interface VerifiedAssetDownloadOptions {
   expectedSize: number;
   expectedSha512: string;
   fetchImpl?: typeof fetch;
+  lookupImpl?: DnsLookupImpl;
+  verifyDns?: boolean;
   connectTimeoutMs?: number;
   lowSpeedWindowMs?: number;
   minBytesPerSecond?: number;
@@ -100,6 +108,9 @@ export async function verifyFileIntegrity(
     throw new Error("缺少有效的期望文件体积，无法校验安装包。");
   }
   const stat = statSync(filePath);
+  if (expectedSize > MAX_UPDATE_INSTALLER_BYTES) {
+    throw new Error("安装包期望体积超过安全上限，已拒绝校验。");
+  }
   if (stat.size !== expectedSize) {
     throw new Error(`安装包体积不匹配（期望 ${expectedSize} 字节，实际 ${stat.size} 字节）。`);
   }
@@ -125,6 +136,8 @@ async function downloadFromSingleCandidate(
     expectedSize: number;
     expectedSha512Buf: Buffer;
     fetchImpl: typeof fetch;
+    lookupImpl?: DnsLookupImpl;
+    verifyDns: boolean;
     connectTimeoutMs: number;
     lowSpeedWindowMs: number;
     minBytesPerSecond: number;
@@ -164,24 +177,19 @@ async function downloadFromSingleCandidate(
   let completed = false;
 
   try {
-    const response = await options.fetchImpl(urlValidation.normalized, {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal
+    const response = await fetchWithSafeRedirects(urlValidation.normalized, {
+      fetchImpl: options.fetchImpl,
+      signal: controller.signal,
+      allowQueryOnRedirect: true,
+      authoritativeOnly: false,
+      verifyDns: options.verifyDns,
+      lookupImpl: options.lookupImpl,
+      fieldLabel: candidate.label
     });
 
     if (connectTimer) {
       clearTimeout(connectTimer);
       connectTimer = null;
-    }
-
-    if (response.url) {
-      const redirected = validateHttpsUpdateUrl(response.url, {
-        fieldLabel: `${candidate.label} 重定向目标`
-      });
-      if (!redirected.ok) {
-        throw new Error(redirected.error);
-      }
     }
 
     if (!response.ok) {
@@ -344,8 +352,12 @@ export async function downloadVerifiedAsset(
   if (!isSafeArtifactFilename(options.fileName)) {
     throw new Error(`非法更新包文件名：${options.fileName}`);
   }
-  if (!Number.isSafeInteger(options.expectedSize) || options.expectedSize <= 0) {
-    throw new Error("缺少权威清单提供的有效文件大小，已拒绝下载。");
+  if (
+    !Number.isSafeInteger(options.expectedSize) ||
+    options.expectedSize <= 0 ||
+    options.expectedSize > MAX_UPDATE_INSTALLER_BYTES
+  ) {
+    throw new Error("权威清单提供的文件体积无效或超出安全上限，已拒绝下载。");
   }
   const expectedSha512Buf = decodeValidSha512Base64(options.expectedSha512);
   if (!Array.isArray(options.candidates) || options.candidates.length === 0) {
@@ -355,6 +367,7 @@ export async function downloadVerifiedAsset(
   mkdirSync(options.destDir, { recursive: true });
 
   const fetchImpl = options.fetchImpl ?? fetch;
+  const verifyDns = options.verifyDns ?? !options.fetchImpl;
   const connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
   const lowSpeedWindowMs = options.lowSpeedWindowMs ?? DEFAULT_LOW_SPEED_WINDOW_MS;
   const minBytesPerSecond = options.minBytesPerSecond ?? DEFAULT_MIN_BYTES_PER_SECOND;
@@ -371,6 +384,8 @@ export async function downloadVerifiedAsset(
         expectedSize: options.expectedSize,
         expectedSha512Buf,
         fetchImpl,
+        lookupImpl: options.lookupImpl,
+        verifyDns,
         connectTimeoutMs,
         lowSpeedWindowMs,
         minBytesPerSecond,

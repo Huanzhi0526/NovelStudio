@@ -116,17 +116,23 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
     exitInlineEditing();
   }, [card, exitInlineEditing]);
 
+  const cardRef = useRef(card);
+  cardRef.current = card;
+  const commitAndExitRef = useRef(commitAndExit);
+  commitAndExitRef.current = commitAndExit;
+
   useEffect(() => {
-    if (!isInlineEditing || !card) return;
+    const activeCard = cardRef.current;
+    if (!isInlineEditing || !activeCard) return;
     finishedEditRef.current = false;
-    setDraftTitle(card.title);
-    setDraftContent(card.content);
+    setDraftTitle(activeCard.title);
+    setDraftContent(activeCard.content);
 
     const rafId = requestAnimationFrame(() => {
       const isFreshBlankCard =
-        card.origin.kind === "manual" &&
-        !card.content.trim() &&
-        card.title.startsWith("新剧情卡 ");
+        activeCard.origin.kind === "manual" &&
+        !activeCard.content.trim() &&
+        activeCard.title.startsWith("新剧情卡 ");
       if (isFreshBlankCard || focusPreferenceRef.current === "title") {
         const input = titleInputRef.current;
         if (input) {
@@ -146,7 +152,7 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
     const onOutsidePointerDown = (ev: MouseEvent) => {
       const target = ev.target as Node | null;
       if (target && cardRootRef.current?.contains(target)) return;
-      commitAndExit();
+      commitAndExitRef.current();
     };
     window.addEventListener("mousedown", onOutsidePointerDown, true);
 
@@ -154,7 +160,7 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
       cancelAnimationFrame(rafId);
       window.removeEventListener("mousedown", onOutsidePointerDown, true);
     };
-  }, [isInlineEditing, card?.id, commitAndExit]);
+  }, [isInlineEditing, card?.id]);
 
   const resizer = (
     <NodeResizer
@@ -247,11 +253,16 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
 
   const handleOpenDetailModal = (e: React.MouseEvent) => {
     e.stopPropagation();
+    let initialDraft: { title: string; content: string } | undefined;
     if (isInlineEditing) {
+      initialDraft = {
+        title: latestDraftRef.current.title.trim() || card.title || "未命名卡片",
+        content: latestDraftRef.current.content
+      };
       commitAndExit();
     }
     if (data.onOpenDetailModal) {
-      data.onOpenDetailModal(data.placementId);
+      data.onOpenDetailModal(data.placementId, initialDraft);
     } else {
       data.onEditPlacement(data.placementId);
     }

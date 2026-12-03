@@ -1,7 +1,6 @@
-import { constants, accessSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync, renameSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type {
   ActiveHarnessConfig,
   HarnessDetectionInfo,
@@ -10,6 +9,7 @@ import type {
   ProviderProtocol,
   ResolvedHarnessId
 } from "../../shared/types";
+import { resolveCommandBinary } from "./cli-drivers/binary-discovery";
 
 export interface HarnessRegistryOptions {
   userDataDir: string;
@@ -45,72 +45,20 @@ export interface AcpLaunchSpec {
   stripEnvPrefixes?: string[];
 }
 
-function isExecutableFile(filePath: string, plat: NodeJS.Platform): boolean {
-  if (!existsSync(filePath)) return false;
-  try {
-    if (!statSync(filePath).isFile()) return false;
-    if (plat === "win32") return true;
-    accessSync(filePath, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function binaryCandidatesForName(name: string, plat: NodeJS.Platform): string[] {
-  if (plat === "win32") {
-    return [`${name}.exe`, `${name}.cmd`, `${name}.bat`, name];
-  }
-  return [name];
-}
-
-function collectSearchDirs(env: NodeJS.ProcessEnv, plat: NodeJS.Platform): string[] {
-  const dirs: string[] = [];
-  const rawPath = env.PATH || env.Path || "";
-  for (const part of rawPath.split(delimiter)) {
-    const clean = part.trim();
-    if (clean) dirs.push(clean);
-  }
-
-  const home = env.HOME || env.USERPROFILE || homedir();
-  if (plat === "win32") {
-    const localAppData = env.LOCALAPPDATA || join(home, "AppData", "Local");
-    const appData = env.APPDATA || join(home, "AppData", "Roaming");
-    dirs.push(
-      join(appData, "npm"),
-      join(localAppData, "Programs", "opencode"),
-      join(localAppData, "agy", "bin"),
-      join(localAppData, "Programs", "agy", "bin"),
-      join(home, ".opencode", "bin"),
-      join(home, ".local", "bin")
-    );
-  } else {
-    dirs.push(
-      join(home, ".local", "bin"),
-      join(home, ".opencode", "bin"),
-      join(home, ".npm-global", "bin"),
-      join(home, ".bun", "bin"),
-      "/opt/homebrew/bin",
-      "/usr/local/bin"
-    );
-  }
-
-  return Array.from(new Set(dirs));
-}
-
-function findBinaryInDirs(
-  name: string,
-  dirs: readonly string[],
-  plat: NodeJS.Platform
+function resolveHarnessBinary(
+  env: NodeJS.ProcessEnv,
+  plat: NodeJS.Platform,
+  commands: readonly string[],
+  envOverrideKey?: string
 ): string | null {
-  const candidates = binaryCandidatesForName(name, plat);
-  for (const dir of dirs) {
-    for (const fileName of candidates) {
-      const full = join(dir, fileName);
-      if (isExecutableFile(full, plat)) {
-        return resolve(full);
-      }
-    }
+  const explicitOverride = envOverrideKey ? env[envOverrideKey]?.trim() : "";
+  if (explicitOverride) {
+    // Respect explicit env override strictly without silently falling back to PATH.
+    return resolveCommandBinary(explicitOverride, env, plat);
+  }
+  for (const cmd of commands) {
+    const resolved = resolveCommandBinary(cmd, env, plat);
+    if (resolved) return resolved;
   }
   return null;
 }
@@ -135,28 +83,28 @@ export class HarnessRegistry {
       return this.cachedDetections;
     }
 
-    const dirs = collectSearchDirs(this.env, this.platform);
-
-    const systemOpencode = findBinaryInDirs("opencode", dirs, this.platform);
-    const geminiPath = findBinaryInDirs("gemini", dirs, this.platform);
-    const claudePath = findBinaryInDirs("claude", dirs, this.platform);
-    const codexPath = findBinaryInDirs("codex", dirs, this.platform);
-    const agyPath =
-      (this.env.NOVEL_STUDIO_AGY_BIN &&
-        isExecutableFile(this.env.NOVEL_STUDIO_AGY_BIN, this.platform) &&
-        resolve(this.env.NOVEL_STUDIO_AGY_BIN)) ||
-      findBinaryInDirs("agy", dirs, this.platform);
-    const codebuddyPath =
-      (this.env.NOVEL_STUDIO_CODEBUDDY_BIN &&
-        isExecutableFile(this.env.NOVEL_STUDIO_CODEBUDDY_BIN, this.platform) &&
-        resolve(this.env.NOVEL_STUDIO_CODEBUDDY_BIN)) ||
-      findBinaryInDirs("codebuddy", dirs, this.platform);
-    const qoderPath =
-      (this.env.NOVEL_STUDIO_QODER_BIN &&
-        isExecutableFile(this.env.NOVEL_STUDIO_QODER_BIN, this.platform) &&
-        resolve(this.env.NOVEL_STUDIO_QODER_BIN)) ||
-      findBinaryInDirs("qodercli", dirs, this.platform) ||
-      findBinaryInDirs("qoder", dirs, this.platform);
+    const systemOpencode = resolveHarnessBinary(this.env, this.platform, ["opencode"]);
+    const geminiPath = resolveHarnessBinary(this.env, this.platform, ["gemini"]);
+    const claudePath = resolveHarnessBinary(this.env, this.platform, ["claude"]);
+    const codexPath = resolveHarnessBinary(this.env, this.platform, ["codex"]);
+    const agyPath = resolveHarnessBinary(
+      this.env,
+      this.platform,
+      ["agy"],
+      "NOVEL_STUDIO_AGY_BIN"
+    );
+    const codebuddyPath = resolveHarnessBinary(
+      this.env,
+      this.platform,
+      ["codebuddy"],
+      "NOVEL_STUDIO_CODEBUDDY_BIN"
+    );
+    const qoderPath = resolveHarnessBinary(
+      this.env,
+      this.platform,
+      ["qodercli", "qoder"],
+      "NOVEL_STUDIO_QODER_BIN"
+    );
 
     const list: HarnessDetectionInfo[] = [
       {
@@ -426,15 +374,13 @@ export class HarnessRegistry {
           envVars: {}
         };
       case "claude": {
-        const dirs = collectSearchDirs(this.env, this.platform);
-        const adapter = findBinaryInDirs("claude-agent-acp", dirs, this.platform);
+        const adapter = resolveCommandBinary("claude-agent-acp", this.env, this.platform);
         return adapter
           ? { harnessId, command: adapter, args: [], envVars: {} }
           : { harnessId, command: info.commandPath, args: ["--acp"], envVars: {} };
       }
       case "codex": {
-        const dirs = collectSearchDirs(this.env, this.platform);
-        const adapter = findBinaryInDirs("codex-acp", dirs, this.platform);
+        const adapter = resolveCommandBinary("codex-acp", this.env, this.platform);
         return adapter
           ? { harnessId, command: adapter, args: [], envVars: {} }
           : { harnessId, command: info.commandPath, args: ["--acp"], envVars: {} };
