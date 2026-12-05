@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync, gzipSync } from "node:zlib";
@@ -9,6 +9,7 @@ import { isManuscriptWriteChannelIsolated } from "../src/main/agent/assistant-cl
 import { AssistantModeStore } from "../src/main/agent/assistant-mode-store";
 import { parseWindowsCmdShimTarget } from "../src/main/agent/cli-drivers/binary-discovery";
 import { readCodeBuddyCustomModels } from "../src/main/agent/cli-drivers/codebuddy-driver";
+import * as sessionRecordHelpers from "../src/main/agent/session-record-helpers";
 import { loadVerifiedCheckpointsFile, writeSignedCheckpointsFile } from "../src/main/agent/session-record-helpers";
 import { AssistantSessionStore } from "../src/main/agent/session-store";
 import { SkillsManager } from "../src/main/agent/skills-manager";
@@ -25,7 +26,7 @@ import { generateReleaseMeta } from "../scripts/generate-release-meta.mjs";
 const tempDirs: string[] = [];
 
 function makeTempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), prefix));
   tempDirs.push(dir);
   return dir;
 }
@@ -38,7 +39,6 @@ afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
-      try { chmodSync(dir, 0o755); } catch { /* ignore */ }
       rmSync(dir, { recursive: true, force: true });
     }
   }
@@ -402,11 +402,14 @@ describe("v0.9.0 GPT Sol security review regressions (P0 / P1 / P2)", () => {
       "utf8"
     );
     const modeStore = new AssistantModeStore(modesPath);
-    // Make parent dir read-only so atomicWriteJson fails transiently
-    chmodSync(modesDir, 0o555);
-    expect(() => modeStore.listModes()).toThrow();
-    // Restore permissions -> subsequent saveMode must retain existing custom mode!
-    chmodSync(modesDir, 0o755);
+    // Inject a transient write failure independent of filesystem permission semantics.
+    const writeSpy = vi.spyOn(sessionRecordHelpers, "atomicWriteJson")
+      .mockImplementationOnce(() => { throw new Error("simulated modes write failure"); });
+    try {
+      expect(() => modeStore.listModes()).toThrow("simulated modes write failure");
+    } finally {
+      writeSpy.mockRestore();
+    }
     modeStore.saveMode({
       id: "second-custom",
       name: "第二模式",
@@ -834,9 +837,7 @@ describe("v0.9.0 GPT Sol security review regressions (P0 / P1 / P2)", () => {
     const rec1 = recoverInterruptedUndoJournal({ journalPath: j1, bookRoot: r1, integrityKey: key, checkpoints: cp1 });
     expect(rec1.changed).toBe(true);
     expect(rec1.clearJournal).toBe(true);
-    expect(existsSync(join(r1, "角色", "hero.md"))).toBe(true);
-    expect(existsSync(join(r1, "角色", "Hero.md"))).toBe(false);
-    expect(existsSync(join(r1, "角色", ".__ns_undo_tmp.tmp"))).toBe(false);
+    expect(readdirSync(join(r1, "角色"))).toEqual(["hero.md"]);
 
     // 2. Undo recovery: temp + destination hard-link crash (crashed between link(tmp,dst) & unlink(tmp))
     const r2 = makeTempDir("ns-r4-tmp-dst-");

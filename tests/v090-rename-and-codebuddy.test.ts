@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBookSystemPrompt } from "../src/main/agent/assistant-context";
@@ -26,7 +26,7 @@ import { AppSettingsStore } from "../src/main/workspace/app-settings-store";
 const tempDirs: string[] = [];
 
 function makeTempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), prefix));
   tempDirs.push(dir);
   return dir;
 }
@@ -529,25 +529,31 @@ rl.on("line", (line) => {
 
     // Native write/bash hard-rejected, read-only forwarded to caller permission evaluator
     const driver = registry.getDriverForInstance("codebuddy") as CodeBuddyCliDriver;
-    const turnRes = await driver.runChatTurn({
-      instance: initialInst,
-      modelId: "__cli_default__",
-      systemPrompt: "sys",
-      userPrompt: "hi",
-      cwd: join(root, "cwd"),
-      bookRoot: join(root, "book"),
-      mcpUrl: "http://127.0.0.1:1/mcp",
-      mcpToken: "tok",
-      signal: new AbortController().signal,
-      onDelta: () => {},
-      onThought: () => {},
-      onToolStep: () => {},
-      onPermissionRequest: async (perm) => {
-        const allow = perm.options?.find((o) => o.kind === "allow_once");
-        return allow ? { outcome: "selected", optionId: allow.optionId } : { outcome: "cancelled" };
-      }
-    });
-    expect(turnRes.text).toBe("W=deny,B=deny,R=allow");
+    let closeClient: (() => Promise<void>) | undefined;
+    try {
+      const turnRes = await driver.runChatTurn({
+        instance: initialInst,
+        modelId: "__cli_default__",
+        systemPrompt: "sys",
+        userPrompt: "hi",
+        cwd: join(root, "cwd"),
+        bookRoot: join(root, "book"),
+        mcpUrl: "http://127.0.0.1:1/mcp",
+        mcpToken: "tok",
+        signal: new AbortController().signal,
+        onAcpClientCreated: (client) => { closeClient = () => client.close(); },
+        onDelta: () => {},
+        onThought: () => {},
+        onToolStep: () => {},
+        onPermissionRequest: async (perm) => {
+          const allow = perm.options?.find((o) => o.kind === "allow_once");
+          return allow ? { outcome: "selected", optionId: allow.optionId } : { outcome: "cancelled" };
+        }
+      });
+      expect(turnRes.text).toBe("W=deny,B=deny,R=allow");
+    } finally {
+      await closeClient?.();
+    }
 
     // Channel isolation allows codebuddy while blocking generic ACP CLIs
     expect(isManuscriptWriteChannelIsolated({ kind: "builtin-pi", providerId: "deepseek", modelId: "deepseek-chat" })).toBe(true);
