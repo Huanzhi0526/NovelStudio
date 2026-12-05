@@ -25,6 +25,8 @@
 - **防范围扩张与高权限隔离**：`remapPopoutFileBindings`、`remapPopoutBoardBinding` 与 `window:openPopout` 创建/复用路径严格继承并复验授权 `bookRoot`（按 `makePopoutFileKey` 隔离且复核 `matchesFilePopoutBinding`），即使多书库出现顶层 `正文/` 也不会将子书副窗扩大至整个书库或复用主窗宽作用域副窗；`assistant:*`、`skills:list`、`workspace:listTemplates` 与 `kb:progress` 限定主窗口；扩写 `requestId` 归一化防跨窗碰撞且 `expansion:chunk` 仅发往发起窗口；`DraftRecoveryStore.listForWorkspace(..., { onlyRelPath })` 改为 O(1) 哈希直查杜绝读取兄弟草稿。
 - **全量回归与门禁验证**：新增 `tests/v071-refactor-and-fixes.test.ts` 与 `tests/v071-review-fixes.test.ts`，本地门禁与 GPT Sol 独立复核全绿（`check-licenses` 692 包 0 违规、`typecheck` 0 errors、`vitest` **53/53 套件 277/277 用例全绿**、`electron-vite build` 与 `npm run package:dir` 通过、`app.asar` 35 MB、运行时循环依赖 0）。
 
+- **Stage 4 首轮 CI/Release 修复**：macOS 测试夹具使用规范化临时目录，Windows 时光机测试直接打开服务创建的 SQLite 文件，知识库测试使用单事务写入 80 条测试数据，避免逐条提交耗尽超时预算。 [首轮 CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492363094) · [首轮 Release](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492365854)
+
 ## v0.7.0 里程碑交付记录（2026-12-04）
 
 ### v0.7.0 Stage 1（Milestone 1–4 研发与主进程集成落地）

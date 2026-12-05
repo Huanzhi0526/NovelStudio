@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -379,10 +378,9 @@ describe("BookTimeMachineService & BookExporter", () => {
       expect(snap1).not.toBeNull();
 
       // Open a second SQLite reader connection holding a read transaction so wal_checkpoint(TRUNCATE) returns busy=1
-      const realBook = realpathSync(bookRoot);
-      const bookHash = createHash("sha256").update(realBook, "utf8").digest("hex").slice(0, 16);
-      const dbPath = join(storageDir, `${bookHash}.sqlite`);
-      readerDb = new DatabaseSync(dbPath);
+      const databases = readdirSync(storageDir).filter((name) => name.endsWith(".sqlite"));
+      expect(databases).toHaveLength(1);
+      readerDb = new DatabaseSync(join(storageDir, databases[0]));
       readerDb.exec("BEGIN");
       const countWhileLocked = readerDb.prepare("SELECT COUNT(*) AS c FROM snapshots").get() as { c: number };
       expect(countWhileLocked.c).toBe(1);

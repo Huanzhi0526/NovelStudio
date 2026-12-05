@@ -171,11 +171,12 @@ describe("m4-v04-kb-connector", () => {
     // Enforce row cap (<= 50) & byte cap (<= 24KB)
     const bigDbPath = join(kbDir, "large.sqlite");
     const bigDb = new DatabaseSync(bigDbPath);
-    bigDb.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, payload TEXT);");
+    bigDb.exec("BEGIN; CREATE TABLE items (id INTEGER PRIMARY KEY, payload TEXT);");
     const ins = bigDb.prepare("INSERT INTO items (id, payload) VALUES (?, ?)");
     for (let i = 1; i <= 80; i++) {
       ins.run(i, `第${i}条：` + "测试长文本".repeat(160));
     }
+    bigDb.exec("COMMIT");
     bigDb.close();
 
     const bigRes = querySqliteReadOnly(dirConn, "SELECT id, payload FROM items", {

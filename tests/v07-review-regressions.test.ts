@@ -52,7 +52,7 @@ import { generateReleaseMeta } from "../scripts/generate-release-meta.mjs";
 const tempDirs: string[] = [];
 
 function makeTempDir(prefix = "ns-v07-reg-"): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), prefix));
   tempDirs.push(dir);
   return dir;
 }
