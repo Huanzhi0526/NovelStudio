@@ -36,8 +36,9 @@
 
 ## 已知观察项与下一阶段入口
 
-- **后续迭代观察项**：
-  1. 收集 `v0.8.0` 真实创作试用反馈（5 大创作模式与 4 套内置技能的实战效果、受控正文改写协作流畅度、手风琴目录树与扩写常驻文风体验），归档至 `docs/feedback/v0.8.0.md`。
+- **下一版本（`v0.9.0`）立项已就绪**：
+  1. 已完成 `v0.8.0` 桌面端实测 12 项图文反馈整理归档：[`docs/feedback/v0.8.0.md`](docs/feedback/v0.8.0.md)。
+  2. 已完成 `/grill-me` 全分支设计决策对齐并落盘开发蓝图与架构决策记录：[`docs/plans/v0.9.0.md`](docs/plans/v0.9.0.md) · [`ADR 0010`](docs/adr/0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md)（涵盖四大模式首轮契约与 v2 写作技能覆盖升级、`book_rename_file` 与区分文体 GFM 表格无源码感渲染、独立 `CodeBuddyCliDriver`、`huanzhi.me` 主源与 `.blockmap` 差分增量更新及双备案挂载、顶栏全区域拖拽、目录树递归纯文档计数与 APCA 6 主题长时护眼调优）。
 
 ---
 
