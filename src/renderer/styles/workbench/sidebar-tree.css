@@ -134,12 +134,18 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   padding: 0 2px;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .ns-tree-row:hover .ns-tree-folder-count,
 .ns-tree-row:focus-within .ns-tree-folder-count,
 .ns-tree-row:has(.ns-tree-folder-actions.is-open) .ns-tree-folder-count {
-  display: none;
+  opacity: 0;
+  width: 0;
+  padding: 0;
+  margin-left: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .ns-tree-row:hover {

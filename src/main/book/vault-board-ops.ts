@@ -11,7 +11,9 @@ import {
   BOARD_CONFIG_FILENAME,
   BOARD_LEGACY_BACKUP_FILENAME,
   BOOK_CONFIG_DIR,
-  CARDS_CONFIG_FILENAME
+  CARDS_CONFIG_FILENAME,
+  FORESHADOWS_CONFIG_FILENAME,
+  ORDER_CONFIG_FILENAME
 } from "../../shared/brand";
 import type {
   BoardPatchOp,
@@ -30,7 +32,8 @@ import {
   createEmptyBoard,
   validateBoardV1,
   validateBoardV2,
-  validateBoardV3
+  validateBoardV3,
+  validateOrderConfig
 } from "./book-config-schema";
 import {
   atomicWriteInsideRoot,
@@ -42,7 +45,8 @@ import {
   writeBookConfigJson
 } from "./book-sandbox-fs";
 import { CARDS_REL_PATH, readBookCards, validateCardCollection } from "./card-store";
-import type { RestoreSnapshotInput } from "./vault-path-ops";
+import { validateForeshadowStore } from "./foreshadow-store";
+import { resolveVaultWritableTarget, type RestoreSnapshotInput, type VaultWriteOptions } from "./vault-path-ops";
 
 export const BOARD_REL_PATH = `${BOOK_CONFIG_DIR}/${BOARD_CONFIG_FILENAME}`;
 const legacyCanvasCheckedStampByBookRoot = new Map<string, string>();
@@ -328,4 +332,68 @@ export function patchVaultBoard(
   const nextBoard = applyBoardPatch(readVaultBoard(bookRoot), ops);
   const snapshot = writeBookConfigJson(bookRoot, BOARD_CONFIG_FILENAME, BOARD_REL_PATH, nextBoard);
   return { ...snapshot, board: nextBoard };
+}
+
+/**
+ * Preflight-validates that a snapshot restore target is inside the pinned book sandbox
+ * and (for config JSONs) parses & passes schema validation without mutating disk.
+ */
+export function preflightValidateSnapshotRestore(
+  bookRoot: string,
+  materialFolders: ReadonlySet<string>,
+  input: RestoreSnapshotInput,
+  options: VaultWriteOptions = {}
+): void {
+  const normRel = input.relPath.split(/[\\/]+/).filter(Boolean).join("/");
+  const orderRel = `${BOOK_CONFIG_DIR}/${ORDER_CONFIG_FILENAME}`;
+  const foreshadowsRel = `${BOOK_CONFIG_DIR}/${FORESHADOWS_CONFIG_FILENAME}`;
+  const isConfig =
+    normRel === BOARD_REL_PATH ||
+    normRel === CARDS_REL_PATH ||
+    normRel === orderRel ||
+    normRel === foreshadowsRel;
+
+  if (isConfig) {
+    const filename =
+      normRel === CARDS_REL_PATH
+        ? CARDS_CONFIG_FILENAME
+        : normRel === orderRel
+          ? ORDER_CONFIG_FILENAME
+          : normRel === foreshadowsRel
+            ? FORESHADOWS_CONFIG_FILENAME
+            : BOARD_CONFIG_FILENAME;
+    const targetAbs = resolveBookConfigFile(bookRoot, filename);
+    resolveCanonicalBookRelPath(bookRoot, targetAbs, { allowManuscript: false, allowConfigJson: true });
+    if (!input.existedBefore) return;
+    const raw = input.beforeContent ?? "";
+    if (typeof raw !== "string" || raw.includes("\0")) {
+      throw new SandboxError("INVALID_SNAPSHOT", `${filename} 快照内容无效，无法恢复`);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      throw new BookConfigValidationError("INVALID_JSON", `${filename} 快照不是合法 JSON`);
+    }
+    if (normRel === CARDS_REL_PATH) validateCardCollection(parsed);
+    else if (normRel === orderRel) validateOrderConfig(parsed);
+    else if (normRel === foreshadowsRel) validateForeshadowStore(parsed);
+    else if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, unknown>;
+      if (rec.version === 1) validateBoardV1(rec);
+      else if (rec.version === 2) validateBoardV2(rec);
+      else validateBoardV3(parsed);
+    } else {
+      validateBoardV3(parsed);
+    }
+    return;
+  }
+
+  resolveVaultWritableTarget(bookRoot, materialFolders, input.relPath, options);
+  if (input.existedBefore) {
+    const raw = input.beforeContent ?? "";
+    if (typeof raw !== "string" || raw.includes("\0")) {
+      throw new SandboxError("INVALID_SNAPSHOT", "快照内容无效，无法恢复");
+    }
+  }
 }

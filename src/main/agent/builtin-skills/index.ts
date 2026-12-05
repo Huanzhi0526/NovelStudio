@@ -5,6 +5,8 @@ import { OUTLINE_PRESET_SKILL } from "./outline-skill";
 import { PLOT_PRESET_SKILL } from "./plot-skill";
 import { TOPIC_PRESET_SKILL } from "./topic-skill";
 
+export const BUILTIN_SKILL_SEED_VERSION = 2;
+
 export interface BuiltinPresetSkillSeed {
   id: BuiltinPresetSkillId;
   presetModeId: BuiltinAssistantModeId;

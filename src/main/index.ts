@@ -232,6 +232,16 @@ if (singleInstanceController.acquireOrExit()) {
           sessionPath: join(userDataDir, "workspace-sessions-fallback.json")
         });
 
+      const { onAssistantFileRenamed, ...workspaceSyncHooks } = createWorkspaceSyncHooks({
+        windowManager,
+        getActiveWorkspaceRoot: () => runtimeController?.getActiveRoot() ?? null,
+        getAssistantService: () => assistantService,
+        getTimeMachineService: () => timeMachineService,
+        getDraftStore: () => draftStore,
+        getKbStore: () => kbStore,
+        getKbConnectorStore: () => kbConnectorStore
+      });
+
       assistantService = new AssistantService({
         userDataDir,
         settingsStore,
@@ -274,7 +284,8 @@ if (singleInstanceController.acquireOrExit()) {
         onBoardChanged: (event) =>
           windowManager.broadcastToBookWindows(event.bookRoot, "board:changed", event),
         onCardsChanged: (event) =>
-          windowManager.broadcastToBookWindows(event.bookRoot, "cards:changed", event)
+          windowManager.broadcastToBookWindows(event.bookRoot, "cards:changed", event),
+        onFileRenamed: onAssistantFileRenamed
       });
 
       const expansionRunner = new StatelessExpansionRunner({
@@ -301,14 +312,7 @@ if (singleInstanceController.acquireOrExit()) {
         onThemeChanged: (nextTheme) =>
           updateMainWindowTitleBarOverlay(windowManager.mainWindow, nextTheme),
         getProtectedPaths: () => [userDataDir, app.getPath("appData")],
-        ...createWorkspaceSyncHooks({
-          windowManager,
-          getAssistantService: () => assistantService,
-          getTimeMachineService: () => timeMachineService,
-          getDraftStore: () => draftStore,
-          getKbStore: () => kbStore,
-          getKbConnectorStore: () => kbConnectorStore
-        })
+        ...workspaceSyncHooks
       });
       runtimeController.registerHandlers();
 

@@ -1,15 +1,19 @@
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   createReadStream,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   statSync,
   writeFileSync
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { inflateRawSync } from "node:zlib";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(SCRIPT_DIR, "..");
@@ -125,6 +129,13 @@ function validateStrictArtifacts({ artifactsDir, version, assets }) {
       );
     }
   }
+
+  const winAsset = assets["win32-x64-nsis"];
+  if (!winAsset?.blockmap || !existsSync(join(artifactsDir, winAsset.blockmap.file))) {
+    throw new Error(
+      `Strict release-meta check failed: missing required .blockmap for win32-x64-nsis (${winAsset?.file ?? "unknown"})`
+    );
+  }
 }
 
 export function classifyArtifactFilename(fileName) {
@@ -204,6 +215,37 @@ function resolveReleaseNotes({ notesPath, version, projectRoot }) {
   return "";
 }
 
+function extractEmbeddedAppImageBlockmapMeta(fullPath, fileName) {
+  let fd = null;
+  try {
+    const fileSize = statSync(fullPath).size;
+    if (fileSize <= 8) return undefined;
+    fd = openSync(fullPath, "r");
+    const lenBuf = Buffer.allocUnsafe(4);
+    if (readSync(fd, lenBuf, 0, 4, fileSize - 4) !== 4) return undefined;
+    const bmSize = lenBuf.readUInt32BE(0);
+    if (bmSize <= 0 || bmSize > 16 * 1024 * 1024 || bmSize + 4 >= fileSize) return undefined;
+    const rawBm = Buffer.allocUnsafe(bmSize);
+    if (readSync(fd, rawBm, 0, bmSize, fileSize - 4 - bmSize) !== bmSize) return undefined;
+    const parsed = JSON.parse(inflateRawSync(rawBm, { maxOutputLength: 32 * 1024 * 1024 }).toString("utf8"));
+    if (!parsed || parsed.version !== "2" || !Array.isArray(parsed.files) || parsed.files.length === 0) {
+      return undefined;
+    }
+    return {
+      file: fileName,
+      size: bmSize,
+      sha256: createHash("sha256").update(rawBm).digest("hex"),
+      embedded: true
+    };
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== null) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
+
 export async function generateReleaseMeta(options = {}) {
   const projectRoot = options.projectRoot ? resolve(options.projectRoot) : PROJECT_ROOT;
   const packageJsonPath = join(projectRoot, "package.json");
@@ -231,11 +273,25 @@ export async function generateReleaseMeta(options = {}) {
       }
       const fullPath = join(artifactsDir, entry.name);
       const digests = await computeFileDigests(fullPath);
+      const blockmapFilename = `${basename(entry.name)}.blockmap`;
+      const blockmapPath = join(artifactsDir, blockmapFilename);
+      let blockmap;
+      if (existsSync(blockmapPath) && statSync(blockmapPath).isFile()) {
+        const bmDigests = await computeFileDigests(blockmapPath);
+        blockmap = {
+          file: blockmapFilename,
+          size: bmDigests.size,
+          sha256: bmDigests.sha256
+        };
+      } else if (key === "linux-x64-appimage") {
+        blockmap = extractEmbeddedAppImageBlockmapMeta(fullPath, basename(entry.name));
+      }
       assets[key] = {
         file: basename(entry.name),
         size: digests.size,
         sha512: digests.sha512,
-        sha256: digests.sha256
+        sha256: digests.sha256,
+        ...(blockmap ? { blockmap } : {})
       };
     }
   } else if (!dryRun || explicitDir) {

@@ -1,6 +1,6 @@
-import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 export function isExecutableFile(filePath: string, plat: NodeJS.Platform): boolean {
   if (!existsSync(filePath)) return false;
@@ -36,6 +36,8 @@ export function collectCliSearchDirs(env: NodeJS.ProcessEnv, plat: NodeJS.Platfo
     const appData = env.APPDATA || join(home, "AppData", "Roaming");
     dirs.push(
       join(appData, "npm"),
+      join(localAppData, "codebuddy", "bin"),
+      join(home, ".codebuddy", "bin"),
       join(localAppData, "Programs", "opencode"),
       join(localAppData, "agy", "bin"),
       join(localAppData, "Programs", "agy", "bin"),
@@ -45,6 +47,7 @@ export function collectCliSearchDirs(env: NodeJS.ProcessEnv, plat: NodeJS.Platfo
   } else {
     dirs.push(
       join(home, ".local", "bin"),
+      join(home, ".codebuddy", "bin"),
       join(home, ".opencode", "bin"),
       join(home, ".npm-global", "bin"),
       join(home, ".bun", "bin"),
@@ -86,30 +89,130 @@ export interface ResolvedSpawnSpec {
   env: NodeJS.ProcessEnv;
 }
 
+function isInsideDir(parentDir: string, targetPath: string): boolean {
+  const rel = relative(parentDir, targetPath);
+  return Boolean(rel) && rel !== "." && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+const EXACT_NODE_SHEBANG_RE =
+  /^#!\s*(?:\/usr\/bin\/env(?:\s+-S)?\s+node(?:\.exe)?|(?:[A-Za-z]:)?(?:[\\/][^\\/\s]+)*[\\/]node(?:\.exe)?)(?:\s|$)/i;
+
+function hasExactNodeShebang(filePath: string): boolean {
+  const openFlags = constants.O_RDONLY | (typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0);
+  let fd: number | null = null;
+  try {
+    fd = openSync(filePath, openFlags);
+    if (!fstatSync(fd).isFile()) return false;
+    const buf = Buffer.alloc(256);
+    const bytesRead = readSync(fd, buf, 0, 256, 0);
+    if (bytesRead <= 0) return false;
+    const firstLine = buf.subarray(0, bytesRead).toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] ?? "";
+    return EXACT_NODE_SHEBANG_RE.test(firstLine);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
+
+function resolveContainedShimTarget(
+  shimDir: string,
+  rawRel: string,
+  kind: "js" | "extensionless" | "exe"
+): string | null {
+  const cleanRel = rawRel.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (
+    !cleanRel ||
+    /[\x00-\x1f"'|&;<>`$%:]/.test(cleanRel) ||
+    cleanRel.split("/").some((seg) => seg === "." || seg === "..")
+  ) {
+    return null;
+  }
+  const segments = cleanRel.split("/").filter(Boolean);
+  if (segments.length === 0) return null;
+  const leaf = segments[segments.length - 1];
+  if (kind === "js" && !/\.(?:js|mjs|cjs)$/i.test(leaf)) return null;
+  if (kind === "exe" && (!/\.exe$/i.test(leaf) || leaf.toLowerCase() === "node.exe")) return null;
+  if (kind === "extensionless" && /\.(?:exe|cmd|bat|ps1|dll|node|vbs|wsf|com)$/i.test(leaf)) {
+    return null;
+  }
+
+  try {
+    const realShim = realpathSync(shimDir);
+    let cursor = realShim;
+    for (let i = 0; i < segments.length; i++) {
+      cursor = join(cursor, segments[i]);
+      if (!existsSync(cursor)) return null;
+      const lst = lstatSync(cursor);
+      if (lst.isSymbolicLink()) return null;
+      if (i < segments.length - 1) {
+        if (!lst.isDirectory()) return null;
+      } else if (!lst.isFile()) {
+        return null;
+      }
+    }
+    const realTarget = realpathSync(cursor);
+    if (!isInsideDir(realShim, realTarget)) return null;
+    if (kind === "extensionless" && !hasExactNodeShebang(realTarget)) return null;
+    return realTarget;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Extracts the real JS entry file from a Windows npm/pnpm/yarn `.cmd`/`.bat` shim
+ * Extracts the real JS/Node/EXE entry file from a Windows npm/pnpm/yarn `.cmd`/`.bat` shim
  * so Node 22+ can execute it with `shell: false` (avoiding CVE-2024-27980 `EINVAL`
- * and shell metacharacter injection).
+ * and shell metacharacter injection). Enforces strict shimDir containment and no-symlink traversal
+ * across every executable branch.
  */
 export function parseWindowsCmdShimTarget(cmdFilePath: string): string | null {
   try {
     const content = readFileSync(cmdFilePath, "utf8");
     const shimDir = dirname(cmdFilePath);
-    const patterns = [
-      /"%dp0%\\([^"\r\n]+\.(?:js|mjs|cjs))"/i,
-      /"%~dp0\\([^"\r\n]+\.(?:js|mjs|cjs))"/i,
-      /%~dp0([^"\s\r\n]+\.(?:js|mjs|cjs))/i,
-      /"%dp0%\\([^"\r\n]+\.exe)"/i,
-      /"%~dp0\\([^"\r\n]+\.exe)"/i
+    const activeLines = content
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !/^(?:@?rem\b|::)/i.test(l));
+    const filteredContent = activeLines.join("\n");
+
+    const jsPatterns = [
+      /"%dp0%[\\/]([^"\r\n]+\.(?:js|mjs|cjs))"/gi,
+      /"%~dp0[\\/]([^"\r\n]+\.(?:js|mjs|cjs))"/gi,
+      /%~dp0[\\/]?([^"\s\r\n]+\.(?:js|mjs|cjs))/gi
     ];
-    for (const re of patterns) {
-      const match = re.exec(content);
-      if (match && match[1]) {
-        const rel = match[1].replace(/\\/g, "/");
-        const candidate = resolve(shimDir, rel);
-        if (existsSync(candidate) && statSync(candidate).isFile()) {
-          return candidate;
-        }
+    for (const re of jsPatterns) {
+      for (const match of filteredContent.matchAll(re)) {
+        if (!match[1]) continue;
+        const resolvedTarget = resolveContainedShimTarget(shimDir, match[1], "js");
+        if (resolvedTarget) return resolvedTarget;
+      }
+    }
+
+    const genericDp0Patterns = [
+      /"%dp0%[\\/]([^"\r\n]+)"/gi,
+      /"%~dp0[\\/]([^"\r\n]+)"/gi,
+      /%~dp0[\\/]([^"\s\r\n]+)/gi
+    ];
+    for (const re of genericDp0Patterns) {
+      for (const match of filteredContent.matchAll(re)) {
+        if (!match[1]) continue;
+        const resolvedTarget = resolveContainedShimTarget(shimDir, match[1], "extensionless");
+        if (resolvedTarget) return resolvedTarget;
+      }
+    }
+
+    const exePatterns = [
+      /"%dp0%[\\/]([^"\r\n]+\.exe)"/gi,
+      /"%~dp0[\\/]([^"\r\n]+\.exe)"/gi
+    ];
+    for (const re of exePatterns) {
+      for (const match of filteredContent.matchAll(re)) {
+        if (!match[1]) continue;
+        const resolvedTarget = resolveContainedShimTarget(shimDir, match[1], "exe");
+        if (resolvedTarget) return resolvedTarget;
       }
     }
   } catch {
@@ -139,7 +242,11 @@ export function resolveSpawnCommand(
     if (/\.exe$/i.test(target)) {
       return { command: target, args: [...args], env };
     }
-    // Prefer real node.exe on PATH; fallback to current Electron binary in node mode
+    // Prefer sibling node.exe or real node.exe on PATH for native .node prebuild ABI compatibility
+    const siblingNode = join(dirname(command), "node.exe");
+    if (isExecutableFile(siblingNode, plat)) {
+      return { command: siblingNode, args: [target, ...args], env };
+    }
     const nodeBin = resolveCommandBinary("node", env, plat);
     if (nodeBin && /\.exe$/i.test(nodeBin)) {
       return { command: nodeBin, args: [target, ...args], env };

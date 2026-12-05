@@ -220,7 +220,8 @@ rl.on("line", (line) => {
 
     const cbProbe = await registry.probeInstance("codebuddy");
     expect(cbProbe.status).toBe("auth_required");
-    expect(cbProbe.authHint).toBe("请在终端运行 codebuddy 完成登录后重试");
+    expect(cbProbe.authHint).toContain("请在终端运行 codebuddy");
+    expect(cbProbe.authHint).toContain("models.json");
 
     // Test qoder ready probe + zero-tool expansion
     const qdProbe = await registry.probeInstance("qoder");

@@ -5,12 +5,14 @@ import {
   lstatSync,
   mkdirSync,
   opendirSync,
+  readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   utimesSync,
   writeFileSync
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { MAX_SKILL_ENTRY_BYTES, MAX_SKILL_TOTAL_BYTES } from "./skills-archive-importer";
 import {
   MAX_SKILL_LIST_FILES,
@@ -110,9 +112,10 @@ export function swapStagedDirSafe(
   realParentDir: string,
   stagingDir: string,
   destDir: string,
-  label: string
+  label: string,
+  presetBackupDir?: string
 ): { backupDir: string | null } {
-  const backupDir = join(realParentDir, `.backup-${label}-${randomUUID()}`);
+  const backupDir = presetBackupDir ?? join(realParentDir, `.backup-${label}-${randomUUID()}`);
   let movedExisting = false;
   let published = false;
   try {
@@ -139,6 +142,155 @@ export function swapStagedDirSafe(
     throw err;
   } finally {
     if (!published) rmSync(stagingDir, { recursive: true, force: true });
+  }
+}
+
+export interface PresetMigrationJournalEntry {
+  skillId: string;
+  destName: string;
+  stagingName: string;
+  backupName: string;
+}
+
+const MIGRATION_JOURNAL_FILE = ".preset-migration-journal.json";
+
+function isDirectChildName(name: unknown): name is string {
+  return typeof name === "string" && Boolean(name) && !name.includes("/") && !name.includes("\\") && name !== "." && name !== "..";
+}
+
+export function writePresetMigrationJournal(
+  realSkillsDir: string,
+  entries: readonly PresetMigrationJournalEntry[]
+): string {
+  const journalPath = join(realSkillsDir, MIGRATION_JOURNAL_FILE);
+  const tmp = `${journalPath}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify({ version: 1, entries }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+    renameSync(tmp, journalPath);
+    return journalPath;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+export function clearPresetMigrationJournal(realSkillsDir: string): void {
+  const journalPath = join(realSkillsDir, MIGRATION_JOURNAL_FILE);
+  if (existsSync(journalPath) && !lstatSync(journalPath).isSymbolicLink()) {
+    rmSync(journalPath, { force: true });
+  }
+}
+
+export function recoverInterruptedPresetMigration(skillsDir: string): void {
+  if (!existsSync(skillsDir) || lstatSync(skillsDir).isSymbolicLink()) return;
+  const realSkillsDir = realpathSync(skillsDir);
+  const journalPath = join(realSkillsDir, MIGRATION_JOURNAL_FILE);
+  if (!existsSync(journalPath)) return;
+  const jLst = lstatSync(journalPath);
+  if (jLst.isSymbolicLink() || !jLst.isFile()) return;
+
+  try {
+    const parsed = JSON.parse(readFileSync(journalPath, "utf8")) as { version?: unknown; entries?: unknown };
+    if (parsed?.version !== 1 || !Array.isArray(parsed.entries)) return;
+    let fullyRecovered = true;
+    for (const raw of parsed.entries) {
+      if (!raw || typeof raw !== "object") continue;
+      const e = raw as Partial<PresetMigrationJournalEntry>;
+      if (!isDirectChildName(e.destName) || !isDirectChildName(e.backupName) || !isDirectChildName(e.stagingName)) {
+        continue;
+      }
+      const destDir = join(realSkillsDir, e.destName);
+      const backupDir = join(realSkillsDir, e.backupName);
+      const stagingDir = join(realSkillsDir, e.stagingName);
+      const isSafeChild = (p: string) => {
+        const rel = relative(realSkillsDir, p);
+        return Boolean(rel) && !rel.startsWith("..") && basename(p) === rel;
+      };
+      if (!isSafeChild(destDir) || !isSafeChild(backupDir) || !isSafeChild(stagingDir)) continue;
+
+      if (!existsSync(destDir) && existsSync(backupDir) && !lstatSync(backupDir).isSymbolicLink()) {
+        try {
+          renameSync(backupDir, destDir);
+        } catch {
+          fullyRecovered = false;
+        }
+      }
+      if (existsSync(destDir) && existsSync(backupDir) && !lstatSync(backupDir).isSymbolicLink()) {
+        try {
+          rmSync(backupDir, { recursive: true, force: true });
+        } catch {
+          fullyRecovered = false;
+        }
+      }
+      if (existsSync(stagingDir) && !lstatSync(stagingDir).isSymbolicLink()) {
+        try {
+          rmSync(stagingDir, { recursive: true, force: true });
+        } catch {
+          fullyRecovered = false;
+        }
+      }
+    }
+    if (fullyRecovered) rmSync(journalPath, { force: true });
+  } catch {
+    // Keep journal intact for manual inspection on unexpected parse error
+  }
+}
+
+export interface SkillsConfigFile {
+  version: 1;
+  builtinSeedVersion?: number;
+  disabledGlobal: string[];
+  bookOverrides: Record<string, Record<string, boolean>>;
+  seededBuiltins: string[];
+}
+
+export function loadSkillsConfigStrict(
+  configPath: string
+): { config: SkillsConfigFile; state: "absent" | "valid" | "corrupt" } {
+  const empty: SkillsConfigFile = { version: 1, disabledGlobal: [], bookOverrides: {}, seededBuiltins: [] };
+  if (!existsSync(configPath)) return { config: empty, state: "absent" };
+  const lst = lstatSync(configPath);
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    throw new Error(`技能配置文件路径异常（禁止符号链接）: ${configPath}`);
+  }
+  try {
+    const raw = JSON.parse(readFileSync(configPath, "utf8")) as Partial<SkillsConfigFile>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || raw.version !== 1) {
+      return { config: empty, state: "corrupt" };
+    }
+    return {
+      state: "valid",
+      config: {
+        version: 1,
+        ...(typeof raw.builtinSeedVersion === "number" && Number.isFinite(raw.builtinSeedVersion)
+          ? { builtinSeedVersion: raw.builtinSeedVersion }
+          : {}),
+        disabledGlobal: Array.isArray(raw.disabledGlobal)
+          ? raw.disabledGlobal.filter((x): x is string => typeof x === "string")
+          : [],
+        bookOverrides:
+          raw.bookOverrides && typeof raw.bookOverrides === "object" && !Array.isArray(raw.bookOverrides)
+            ? raw.bookOverrides
+            : {},
+        seededBuiltins: Array.isArray(raw.seededBuiltins)
+          ? raw.seededBuiltins.filter((x): x is string => typeof x === "string")
+          : []
+      }
+    };
+  } catch {
+    return { config: empty, state: "corrupt" };
+  }
+}
+
+export function saveSkillsConfigStrict(configPath: string, cfg: SkillsConfigFile): void {
+  if (existsSync(configPath) && lstatSync(configPath).isSymbolicLink()) {
+    throw new Error(`技能配置文件为符号链接，已拒绝写入: ${configPath}`);
+  }
+  const tmp = `${configPath}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+    renameSync(tmp, configPath);
+  } finally {
+    try { rmSync(tmp, { force: true }); } catch { /* ignore */ }
   }
 }
 

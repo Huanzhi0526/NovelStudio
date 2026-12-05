@@ -1,60 +1,32 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync
-} from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { parseSimpleFrontmatter } from "../../shared/markdown-clean";
 import type { SkillPackageInfo, SkillsOverviewState } from "../../shared/types";
-import { BUILTIN_PRESET_SKILLS, getBuiltinPresetSkill } from "./builtin-skills";
+import { BUILTIN_PRESET_SKILLS, BUILTIN_SKILL_SEED_VERSION, getBuiltinPresetSkill, type BuiltinPresetSkillSeed } from "./builtin-skills";
 import {
-  assertValidSafeSkillId,
-  importSkillFolderArchive,
-  importSkillZipArchive,
-  MAX_SKILL_ENTRY_BYTES,
-  MAX_SKILL_TOTAL_BYTES,
-  MAX_SKILL_ZIP_BYTES,
-  MAX_SKILL_ZIP_ENTRIES,
-  resolveStrictSkillDestDir
+  assertValidSafeSkillId, importSkillFolderArchive, importSkillZipArchive,
+  MAX_SKILL_ENTRY_BYTES, MAX_SKILL_TOTAL_BYTES, MAX_SKILL_ZIP_BYTES, MAX_SKILL_ZIP_ENTRIES, resolveStrictSkillDestDir
 } from "./skills-archive-importer";
 import {
   assertNoSymlinkPath,
+  clearPresetMigrationJournal,
   copySkillTreeStrict,
+  loadSkillsConfigStrict,
+  recoverInterruptedPresetMigration,
+  saveSkillsConfigStrict,
   stagePresetSkillDir,
   swapStagedDirSafe,
-  writePresetSkillAtomic
+  writePresetMigrationJournal,
+  writePresetSkillAtomic,
+  type SkillsConfigFile
 } from "./skills-fs-ops";
 import {
-  computeSkillDirectoryHash,
-  isSkillReadAutoApproved,
-  isSkillToolCallAutoApproved,
-  listSkillRelativeFiles,
-  MAX_SKILL_FILE_READ_BYTES,
-  readBoundedUtf8File,
-  readStrictSkillRelativeFile
+  computeSkillDirectoryHash, isSkillReadAutoApproved, isSkillToolCallAutoApproved,
+  listSkillRelativeFiles, MAX_SKILL_FILE_READ_BYTES, readBoundedUtf8File, readStrictSkillRelativeFile
 } from "./skills-security";
 
-export {
-  isSkillReadAutoApproved,
-  isSkillToolCallAutoApproved,
-  MAX_SKILL_ENTRY_BYTES,
-  MAX_SKILL_TOTAL_BYTES,
-  MAX_SKILL_ZIP_BYTES,
-  MAX_SKILL_ZIP_ENTRIES
-};
-
-interface SkillsConfigFile {
-  version: 1;
-  disabledGlobal: string[];
-  bookOverrides: Record<string, Record<string, boolean>>;
-  seededBuiltins: string[];
-}
+export { isSkillReadAutoApproved, isSkillToolCallAutoApproved, MAX_SKILL_ENTRY_BYTES, MAX_SKILL_TOTAL_BYTES, MAX_SKILL_ZIP_BYTES, MAX_SKILL_ZIP_ENTRIES };
 
 /**
  * Open SKILL.md container manager: ships 4 sanitized built-in preset skills & supports user folder / .zip import.
@@ -69,52 +41,48 @@ export class SkillsManager {
   }
 
   private ensureDir(): void {
+    if (existsSync(this.skillsDir) && lstatSync(this.skillsDir).isSymbolicLink()) {
+      throw new Error(`禁止将技能根目录设为符号链接: ${this.skillsDir}`);
+    }
     mkdirSync(this.skillsDir, { recursive: true });
+    if (lstatSync(this.skillsDir).isSymbolicLink()) {
+      throw new Error(`禁止将技能根目录设为符号链接: ${this.skillsDir}`);
+    }
+  }
+
+  private loadConfigStrict() {
+    return loadSkillsConfigStrict(this.configPath);
   }
 
   private loadConfig(): SkillsConfigFile {
-    if (!existsSync(this.configPath)) {
-      return { version: 1, disabledGlobal: [], bookOverrides: {}, seededBuiltins: [] };
-    }
-    try {
-      const raw = JSON.parse(readFileSync(this.configPath, "utf8")) as Partial<SkillsConfigFile>;
-      return {
-        version: 1,
-        disabledGlobal: Array.isArray(raw.disabledGlobal)
-          ? raw.disabledGlobal.filter((x): x is string => typeof x === "string")
-          : [],
-        bookOverrides:
-          raw.bookOverrides && typeof raw.bookOverrides === "object" ? raw.bookOverrides : {},
-        seededBuiltins: Array.isArray(raw.seededBuiltins)
-          ? raw.seededBuiltins.filter((x): x is string => typeof x === "string")
-          : []
-      };
-    } catch {
-      return { version: 1, disabledGlobal: [], bookOverrides: {}, seededBuiltins: [] };
-    }
+    return loadSkillsConfigStrict(this.configPath).config;
   }
 
   private saveConfig(cfg: SkillsConfigFile): void {
     this.ensureDir();
-    const tmp = `${this.configPath}.${randomUUID()}.tmp`;
-    try {
-      writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-      renameSync(tmp, this.configPath);
-    } finally {
-      try {
-        rmSync(tmp, { force: true });
-      } catch {
-        // ignore
-      }
-    }
+    saveSkillsConfigStrict(this.configPath, cfg);
   }
 
   /**
-   * Seeds built-in preset skills ONLY if never seeded before; never overwrites user edits or deletions.
+   * Seeds built-in preset skills on first run or upgrades older seed versions in place;
+   * once at BUILTIN_SKILL_SEED_VERSION, subsequent launches preserve user edits and deletions.
+   * Refuses destructive preset overwrite if an existing config file is unreadable/corrupt.
    */
   seedBuiltinPresets(): void {
     this.ensureDir();
-    const cfg = this.loadConfig();
+    recoverInterruptedPresetMigration(this.skillsDir);
+    const { config: cfg, state } = this.loadConfigStrict();
+    if (state === "corrupt") {
+      return;
+    }
+    if ((cfg.builtinSeedVersion ?? 1) < BUILTIN_SKILL_SEED_VERSION) {
+      this.applyPresetTargetsTransactionally([...BUILTIN_PRESET_SKILLS], {
+        reenableGlobal: false,
+        setSeedVersion: BUILTIN_SKILL_SEED_VERSION
+      });
+      return;
+    }
+
     const seededSet = new Set(cfg.seededBuiltins);
     let changed = false;
 
@@ -149,6 +117,16 @@ export class SkillsManager {
         })()
       : [...BUILTIN_PRESET_SKILLS];
 
+    this.applyPresetTargetsTransactionally(targets, {
+      reenableGlobal: true,
+      ...(skillId ? {} : { setSeedVersion: BUILTIN_SKILL_SEED_VERSION })
+    });
+  }
+
+  private applyPresetTargetsTransactionally(
+    targets: readonly BuiltinPresetSkillSeed[],
+    options: { reenableGlobal: boolean; setSeedVersion?: number }
+  ): void {
     // Phase 1: validate every target path & stage all presets before mutating any destination
     const planned = targets.map((preset) => {
       const { realSkillsDir, destDir } = resolveStrictSkillDestDir(this.skillsDir, preset.id);
@@ -158,7 +136,13 @@ export class SkillsManager {
           throw new Error(`目标内置技能路径异常: ${preset.id}`);
         }
       }
-      return { preset, realSkillsDir, destDir, stagingDir: "" };
+      return {
+        preset,
+        realSkillsDir,
+        destDir,
+        stagingDir: "",
+        backupDir: join(realSkillsDir, `.backup-${preset.id}-${randomUUID()}`)
+      };
     });
 
     try {
@@ -172,6 +156,19 @@ export class SkillsManager {
       throw err;
     }
 
+    const journalRoot = planned[0]?.realSkillsDir;
+    if (journalRoot) {
+      writePresetMigrationJournal(
+        journalRoot,
+        planned.map((item) => ({
+          skillId: item.preset.id,
+          destName: basename(item.destDir),
+          stagingName: basename(item.stagingDir),
+          backupName: basename(item.backupDir)
+        }))
+      );
+    }
+
     // Phase 2: swap all staged targets with transactional rollback on partial failure
     const swapped: Array<{ destDir: string; backupDir: string | null }> = [];
     try {
@@ -180,7 +177,8 @@ export class SkillsManager {
           item.realSkillsDir,
           item.stagingDir,
           item.destDir,
-          item.preset.id
+          item.preset.id,
+          item.backupDir
         );
         swapped.push({ destDir: item.destDir, backupDir });
       }
@@ -190,25 +188,33 @@ export class SkillsManager {
       const disabledSet = new Set(cfg.disabledGlobal);
       for (const preset of targets) {
         seededSet.add(preset.id);
-        disabledSet.delete(preset.id);
+        if (options.reenableGlobal) {
+          disabledSet.delete(preset.id);
+        }
       }
       cfg.seededBuiltins = Array.from(seededSet);
-      cfg.disabledGlobal = Array.from(disabledSet);
+      if (options.reenableGlobal) {
+        cfg.disabledGlobal = Array.from(disabledSet);
+      }
+      if (options.setSeedVersion !== undefined) {
+        cfg.builtinSeedVersion = options.setSeedVersion;
+      }
       this.saveConfig(cfg);
     } catch (err) {
+      let allRolledBack = true;
       for (const item of swapped.reverse()) {
         if (item.backupDir && existsSync(item.backupDir)) {
           try {
             rmSync(item.destDir, { recursive: true, force: true });
             renameSync(item.backupDir, item.destDir);
           } catch {
-            // Keep backupDir intact if rollback fails
+            allRolledBack = false;
           }
         } else if (!item.backupDir && existsSync(item.destDir)) {
           try {
             rmSync(item.destDir, { recursive: true, force: true });
           } catch {
-            // ignore cleanup error for newly created target
+            allRolledBack = false;
           }
         }
       }
@@ -217,6 +223,7 @@ export class SkillsManager {
           rmSync(item.stagingDir, { recursive: true, force: true });
         }
       }
+      if (journalRoot && allRolledBack) clearPresetMigrationJournal(journalRoot);
       throw err;
     }
 
@@ -225,10 +232,12 @@ export class SkillsManager {
         rmSync(item.backupDir, { recursive: true, force: true });
       }
     }
+    if (journalRoot) clearPresetMigrationJournal(journalRoot);
   }
 
   listSkills(bookKey?: string): SkillsOverviewState {
     this.ensureDir();
+    recoverInterruptedPresetMigration(this.skillsDir);
     const cfg = this.loadConfig();
     const disabledSet = new Set(cfg.disabledGlobal);
     const bookMap = bookKey ? (cfg.bookOverrides[bookKey] ?? {}) : {};

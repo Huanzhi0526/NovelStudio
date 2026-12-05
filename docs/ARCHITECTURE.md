@@ -23,9 +23,9 @@ flowchart LR
     Boot["bootstrap/\nMainWindowManager / IPC 装配 / 同步钩子"]
     IPC["ipc/\n15 领域 IPC 处理器 (全量 assertTrustedIpcSender)"]
     Book["book/ & workspace/\n沙盒 FS / 书架 / 索引 / 卡片 / 白板 / 时光机 / 导出"]
-    Agent["agent/ & llm/\nPi Harness / 外部 CLI / 32 工具回合级 HTTP MCP / 5 模式与预设技能 / 扩写引擎"]
+    Agent["agent/ & llm/\nPi Harness / 外部 CLI(含 CodeBuddy) / 33 工具回合级 HTTP MCP / 5 模式与 v2 技能 / 扩写引擎"]
     Ref["reference/\n外部知识库连接器 + 本地参考书架 (node:sqlite FTS5)"]
-    Upd["updater/\n三级多源安全更新 + SHA-512 校验"]
+    Upd["updater/\nhuanzhi.me 主源 + Pinned-DNS .blockmap 差分更新 + SHA-512"]
   end
 
   subgraph S["src/shared/ (零 Node / DOM 依赖)"]
@@ -50,17 +50,17 @@ flowchart LR
 - **`src/main/`**：
   - `bootstrap/`：窗口生命周期与三角色隔离管理（`window-manager.ts`、`window-security-helpers.ts`）、领域 IPC 装配（`ipc-wiring.ts`、`app-ipc.ts`）、跨模块同步钩子（`workspace-sync-hooks.ts`）与 KB 迁移（`kb-scope-migration.ts`）。
   - `ipc/`：按领域拆分的 15 组 IPC 处理器与统一错误封装（`ipc-wrap.ts`）、信任发送者门禁（`ipc-guard.ts`）、文件/副窗访问校验（`workspace-request-helpers.ts`）。
-  - `book/`：单书沙盒文件系统（`book-sandbox-fs.ts`、`vault-book-adapter.ts`）、目录与文件读写（`workspace-fs.ts`、`workspace-file-io.ts`、`workspace-snapshot.ts`）、索引与图谱（`book-index.ts`、`entity-graph.ts`）、伏笔/卡片/白板持久化与旧版 `.canvas` 迁移、本地时光机（`time-machine.ts`）、多格式导出（`book-exporter.ts`）。
+  - `book/`：单书沙盒文件系统（`book-sandbox-fs.ts`、`vault-book-adapter.ts`）、事务化预计算重命名与全书双链/配置同步（`vault-rename-plan.ts`、`vault-rename-ops.ts`）、目录与文件读写（`workspace-fs.ts`、`workspace-file-io.ts`、`workspace-snapshot.ts`）、索引与图谱（`book-index.ts`、`entity-graph.ts`）、伏笔/卡片/白板持久化与旧版 `.canvas` 迁移、本地时光机（`time-machine.ts`）、多格式导出（`book-exporter.ts`）。
   - `workspace/`：书架聚合、未绑主书库时默认书库（`<Documents>/矢车菊书库`）惰性排他初始化与回收站删书（`bookshelf-catalog.ts`、`bookshelf-roots.ts`、`default-vault-path.ts`）、应用设置与迁移（`app-settings-store.ts`）、崩溃草稿恢复（`draft-recovery-store.ts`）、会话恢复（`workspace-session-store.ts`）、`chokidar` 文件监听（`file-watcher.ts`）。
-  - `agent/` & `llm/`：内置纯 TS **Pi Harness**（`pi-assistant-runner.ts`、`pi-model-factory.ts`）、多协议外部 CLI 驱动（`cli-drivers/` 含 Codex/Claude/Gemini/OpenCode/Antigravity/CodeBuddy/Qoder + ACP）、32 工具本地回环回合级 Bearer 鉴权 HTTP MCP Server（含 `skill_read`）、5 套内置创作模式 + 自定义模式（`assistant-mode-store.ts`）、4 套脱敏开源内置技能预设（`builtin-skills/`）、`SecretVault` HMAC 密封的隔离授权存储（`manuscript-permission-store.ts`）与隔离 Checkpoint 撤回账本（`assistant-checkpoints/`）、通用 API 连接池与无状态原位扩写引擎（支持常驻文风提示词）。
+  - `agent/` & `llm/`：内置纯 TS **Pi Harness**（`pi-assistant-runner.ts`、`pi-model-factory.ts`）、多协议外部 CLI 驱动（`cli-drivers/` 含 Codex/Claude/Gemini/OpenCode/Antigravity/专职 `CodeBuddyCliDriver`/Qoder + ACP 及统一边界校验的 Windows `.cmd` 垫片解析）、33 工具本地回环回合级 Bearer 鉴权 HTTP MCP Server（含 `book_rename_file` 与 `skill_read`）、5 套内置首轮契约创作模式 + 自定义模式（`assistant-mode-store.ts`）、4 套 v2 脱敏开源内置技能预设与带崩溃恢复日志的迁移器（`builtin-skills/`、`skills-manager.ts`、`skills-fs-ops.ts`）、`SecretVault` HMAC 密封的隔离授权存储（`manuscript-permission-store.ts`）与隔离 Checkpoint 事务撤回引擎（`checkpoint-undo-engine.ts`、`assistant-checkpoints/`）、通用 API 连接池与无状态原位扩写引擎。
   - `reference/`：双轨只读参考资料——外部「知识库连接器」（本地目录/SQLite/只读 MCP/HTTP API + 自动识库建档）与本地「参考书架」（TXT/EPUB/DOCX/MD 分块 + `node:sqlite` FTS5 繁简检索）。
-  - `updater/`：三级多源安全更新底座（官网主源预留 → 国内镜像加速池 → GitHub 官方源）与权威 SHA-512 校验。
+  - `updater/`：三级多源安全更新底座（`https://huanzhi.me/releases/latest` 权威主源 → 国内镜像加速池 → GitHub 官方源）、纯 Node Pinned-DNS `.blockmap` HTTP `206 Range` 差分更新引擎（`blockmap-engine.ts`、`differential-updater.ts`、`pinned-https-transport.ts`）与双次权威 SHA-512 校验。
   - `utils/`：主进程公共原子写入（`atomic-fs.ts`）与规范化路径/非漂移字符串比较（`path-utils.ts`）。
 - **`src/preload/`**：`sandbox: true` 下拆分为 `workspace` / `book` / `agent` / `kb` / `events` 5 个领域桥接模块，汇总暴露 `window.novelApi`。
 - **`src/renderer/`**：
   - 按需懒加载重型模块（Dockview 布局及 161 KB 样式表、白板引擎、关系图谱、设置中心、弹窗与副窗口入口），首屏入口 JS 保持在 ~6.5 KB。
-  - `editor/` 与 `features/{expansion,foreshadow,entity-links}/` 严守**单向插件解耦**：核心编辑器通过 `EditorFeaturePlugin` 协议接入外围特性，绝不反向依赖 `features/*`，各特性之间亦零横向依赖。
-  - `styles/` 采用 6 套一体式 Design Tokens（`tokens.css`）+ 8 组按模块拆分的子样式目录（`workbench`/`editor`/`board`/`cards`/`assistant`/`settings`/`home`/`kb`）。
+  - `editor/` 与 `features/{expansion,foreshadow,entity-links}/` 严守**单向插件解耦**：核心编辑器通过 `EditorFeaturePlugin` 协议接入外围特性，按 `isManuscriptProsePath` 自动分流 `manuscript`（稿纸+缩进）与 `structured`（清爽排版+`live-preview-tables.ts` GFM 表格/列表渲染）双文体，绝不反向依赖 `features/*`。
+  - `styles/` 采用 6 套经 APCA 对比度校准的一体式 Design Tokens（`tokens.css`）+ 8 组按模块拆分的子样式目录（`workbench`/`editor`/`board`/`cards`/`assistant`/`settings`/`home`/`kb`）。
 
 ## 2. 数据持久化布局
 
@@ -92,7 +92,7 @@ flowchart LR
 3. 章节重命名或 `workspace:normalizeChapters` 触发 `workspace-sync-hooks.ts` 串行同步白板、卡片、伏笔、时光机与副窗口绑定，并向匹配窗口广播 `workspace:entriesRenamed`。
 
 ### 3.2 AI 创作助手与原位扩写双通道
-- **创作助手（有状态）**：`AssistantService` 根据 `assistantTarget` 路由至内置 `PiAssistantRunner` 或外部 CLI 驱动（通过按回合签发/撤销 Bearer 凭据的本地回环 HTTP MCP 暴露 32 项受控工具，含渐进式披露 `skill_read`）；支持 5 套内置 + 自定义创作模式及模式绑定技能包隔离；所有文件写入经 `VaultBookAdapter` 生成 HMAC 密封的隔离 Checkpoint 支持逆序撤回（正文默认只读，可选显式授权时强制写前 `ai_before_write` 时光机快照）；对话 `>= 1` 轮后切模型自动组装 `<handoff_context>` 即时交接。
+- **创作助手（有状态）**：`AssistantService` 根据 `assistantTarget` 路由至内置 `PiAssistantRunner` 或外部 CLI 驱动（通过按回合签发/撤销 Bearer 凭据的本地回环 HTTP MCP 暴露 33 项受控工具，含 `book_rename_file` 与渐进式披露 `skill_read`）；支持 5 套内置首轮契约模式 + 自定义模式及模式绑定技能包隔离；所有文件写入与重命名经 `VaultBookAdapter` 事务化预计算并生成 HMAC 密封的隔离 Checkpoint，由 `checkpoint-undo-engine.ts` 支持跨关联文件传递闭包逆序撤回与异常回滚；对话 `>= 1` 轮后切模型自动组装 `<handoff_context>` 即时交接。
 - **原位扩写（无状态）**：`StatelessExpansionRunner` 零工具、不读写助手会话，支持编辑器顶栏快捷浮层就近调整通道/模型/篇幅/语法与常驻文风要求；扩写 `requestId` 归一化隔离归属窗口，流式分片 `expansion:chunk` 仅定向发往发起窗口。
 
 ### 3.3 打包体积与运行态依赖边界

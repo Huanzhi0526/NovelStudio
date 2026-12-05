@@ -14,7 +14,10 @@ import { evaluateAcpPermission } from "./assistant-acp-runner";
 import { recordEntryKbCitation } from "./assistant-context";
 import { ensureEntryMcpServer, issueExternalCliMcpGrant } from "./assistant-mcp-grant";
 import type { AssistantModeStore } from "./assistant-mode-store";
-import type { AssistantServiceExtendedOptions } from "./assistant-target-resolver";
+import {
+  syncBoardOrCardsOnFileChange,
+  type AssistantServiceExtendedOptions
+} from "./assistant-target-resolver";
 import type { BookEntry } from "./assistant-types";
 import type { CliRegistry } from "./cli-drivers/cli-registry";
 import type { CliDriverTurnInput } from "./cli-drivers/types";
@@ -25,9 +28,11 @@ import type { ToolExecutionContext } from "./mcp-tools";
 export { ensureEntryMcpServer };
 
 /**
- * Only channels with guaranteed native filesystem/shell isolation (in-process Pi Harness,
+ * Only channels with verified process-level filesystem/shell isolation (in-process Pi Harness,
  * Claude CLI with `--disallowedTools Write,Edit,MultiEdit,NotebookEdit,Bash`, or Codex CLI
  * with `--sandbox read-only`) may exercise controlled MCP manuscript writes.
+ * CodeBuddy CLI runs over `--acp` without verified OS/CLI-level native tool disablement,
+ * so it remains manuscript read-only under Rule #1.
  */
 export function isManuscriptWriteChannelIsolated(target: AiChannelTarget): boolean {
   if (target.kind === "builtin-pi") return true;
@@ -114,7 +119,19 @@ export function buildEntryToolExecutionContext(params: {
     isWebSearchEnabled: () => opts.settingsStore.load().webSearchEnabled,
     onWriteSnapshot: (snapshot, summary, stagedChangeId) => ({
       changeId: recordWriteCheckpoint(entry, snapshot, summary, stagedChangeId).changeId
-    })
+    }),
+    onFileRenamed: (info) => {
+      if (!entry.adapter) return;
+      for (const rf of info.relatedFiles ?? []) {
+        syncBoardOrCardsOnFileChange(opts, entry, rf.relPath, true);
+      }
+      opts.onFileRenamed?.({
+        bookId: entry.bookId,
+        bookRoot: entry.adapter.bookRoot,
+        oldRelPath: info.oldRelPath,
+        newRelPath: info.newRelPath
+      });
+    }
   };
 }
 

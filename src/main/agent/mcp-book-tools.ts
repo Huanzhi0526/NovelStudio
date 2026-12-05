@@ -1,3 +1,4 @@
+import type { AssistantCheckpointRelatedFile } from "../../shared/agent-types";
 import {
   isBookCardColor,
   type BoardPatchOp,
@@ -6,7 +7,10 @@ import {
 } from "../../shared/types";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
 import {
+  abortStagedIfClean,
   assertActiveTurnIfManuscript,
+  assertManuscriptSnapshotGuard,
+  buildBeforeRenameGuard,
   buildBeforeWriteGuard,
   collectBoardLinkedWarnings,
   finishBookWrite
@@ -41,10 +45,24 @@ export interface BookToolExecutionContext {
     content: string;
   }) => void;
   stageWriteCheckpoint?: (
-    meta: { relPath: string; existedBefore: boolean; beforeContent: string; afterContent: string },
+    meta: {
+      opKind?: "write" | "rename";
+      relPath: string;
+      renamedFrom?: string;
+      tempRenamePath?: string;
+      existedBefore: boolean;
+      beforeContent: string;
+      afterContent: string;
+      relatedFiles?: AssistantCheckpointRelatedFile[];
+    },
     summary: string
   ) => { changeId: string };
   abortWriteCheckpoint?: (changeId: string) => void;
+  onFileRenamed?: (info: {
+    oldRelPath: string;
+    newRelPath: string;
+    relatedFiles?: AssistantCheckpointRelatedFile[];
+  }) => void;
   readSkillFile?: (
     skillId: string,
     filePath?: string
@@ -108,7 +126,7 @@ export async function executeBookDomainTool(
           stagedChangeId
         );
       } catch (err) {
-        if (stagedChangeId) ctx.abortWriteCheckpoint?.(stagedChangeId);
+        abortStagedIfClean(ctx, stagedChangeId, err);
         throw err;
       }
     }
@@ -139,7 +157,65 @@ export async function executeBookDomainTool(
           stagedChangeId
         );
       } catch (err) {
-        if (stagedChangeId) ctx.abortWriteCheckpoint?.(stagedChangeId);
+        abortStagedIfClean(ctx, stagedChangeId, err);
+        throw err;
+      }
+    }
+
+    case "book_rename_file": {
+      const adapter = requireAdapter();
+      const targetPath = String(args.path ?? "");
+      const newTitle = String(args.newTitle ?? "");
+      const allowManuscriptWrite = assertActiveTurnIfManuscript(ctx, targetPath);
+      let stagedChangeId: string | undefined;
+      try {
+        const diff = adapter.renameBookFile(targetPath, newTitle, {
+          allowManuscriptWrite,
+          onBeforeRename: buildBeforeRenameGuard(ctx, adapter, args.summary, (id) => {
+            stagedChangeId = id;
+          }),
+          onBeforeWrite: (info) =>
+            assertManuscriptSnapshotGuard(
+              ctx,
+              adapter,
+              info.relPath,
+              info.beforeContent,
+              info.existedBefore
+            )
+        });
+        if (diff.renamedFrom === diff.relPath) {
+          if (stagedChangeId) ctx.abortWriteCheckpoint?.(stagedChangeId);
+          return {
+            handled: true,
+            result: {
+              ok: true,
+              unchanged: true,
+              relPath: diff.relPath,
+              renamedFrom: diff.renamedFrom,
+              addedLines: 0,
+              removedLines: 0
+            }
+          };
+        }
+        const res = finishBookWrite(
+          ctx,
+          diff,
+          args.summary,
+          `重命名 ${diff.renamedFrom ?? targetPath} → ${diff.relPath}`,
+          {
+            renamedFrom: diff.renamedFrom,
+            relatedFilesCount: diff.relatedFiles?.length ?? 0
+          },
+          stagedChangeId
+        );
+        ctx.onFileRenamed?.({
+          oldRelPath: diff.renamedFrom ?? targetPath,
+          newRelPath: diff.relPath,
+          relatedFiles: diff.relatedFiles
+        });
+        return res;
+      } catch (err) {
+        abortStagedIfClean(ctx, stagedChangeId, err);
         throw err;
       }
     }

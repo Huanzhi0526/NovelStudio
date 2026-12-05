@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import type { AssistantCheckpointRelatedFile } from "../../shared/agent-types";
 import {
   DEFAULT_ASSISTANT_MODE_ID,
   type AssistantCheckpoint,
@@ -10,10 +11,15 @@ import {
   type AssistantThreadSummary,
   type LineDiffOp
 } from "../../shared/types";
-import { isStrictlyInside, SandboxError } from "../book/book-sandbox-fs";
-import type { VaultBookAdapter } from "../book/vault-book-adapter";
 import { normalizePathKey, sameCanonicalPath } from "../utils/path-utils";
+import {
+  collectLaterActiveCheckpoints,
+  executeCheckpointUndoChain,
+  reconcilePendingCheckpointsOnDisk
+} from "./checkpoint-undo-engine";
 import { computeIntegrityMac, isSafeThreadId, verifyIntegrityMac } from "./integrity-seal";
+
+export { collectLaterActiveCheckpoints, executeCheckpointUndoChain, reconcilePendingCheckpointsOnDisk };
 
 export function atomicWriteJson(filePath: string, data: unknown): void {
   mkdirSync(dirname(filePath), { recursive: true });
@@ -87,10 +93,14 @@ export function buildCheckpointRecord(params: {
   changeId: string;
   threadId: string;
   bookRoot: string | null;
+  opKind?: "write" | "rename";
   relPath: string;
+  renamedFrom?: string;
+  tempRenamePath?: string;
   existedBefore: boolean;
   beforeContent: string;
   afterContent: string;
+  relatedFiles?: AssistantCheckpointRelatedFile[];
   addedLines?: number;
   removedLines?: number;
   diffLines?: LineDiffOp[];
@@ -98,23 +108,31 @@ export function buildCheckpointRecord(params: {
   createdAt?: string;
   pending?: boolean;
 }): AssistantCheckpoint {
+  const defaultSummary =
+    params.opKind === "rename" && params.renamedFrom
+      ? `重命名 ${params.renamedFrom} → ${params.relPath}`
+      : params.existedBefore
+        ? `更新 ${params.relPath}`
+        : `新建 ${params.relPath}`;
   return {
     changeId: params.changeId,
     threadId: params.threadId,
     ...(params.bookRoot ? { bookRoot: params.bookRoot } : {}),
     origin: "controlled-tool",
     ...(params.pending ? { pending: true } : {}),
+    ...(params.opKind ? { opKind: params.opKind } : {}),
     relPath: params.relPath,
+    ...(params.renamedFrom ? { renamedFrom: params.renamedFrom } : {}),
+    ...(params.tempRenamePath ? { tempRenamePath: params.tempRenamePath } : {}),
     existedBefore: params.existedBefore,
     beforeContent: params.beforeContent,
     afterContent: params.afterContent,
+    ...(params.relatedFiles?.length ? { relatedFiles: params.relatedFiles } : {}),
     addedLines: params.addedLines ?? 0,
     removedLines: params.removedLines ?? 0,
     diffLines: params.diffLines ?? [],
     undone: false,
-    summary:
-      params.summary.trim() ||
-      (params.existedBefore ? `更新 ${params.relPath}` : `新建 ${params.relPath}`),
+    summary: params.summary.trim() || defaultSummary,
     createdAt: params.createdAt ?? new Date().toISOString()
   };
 }
@@ -124,6 +142,13 @@ export function isManuscriptRelPath(relPath: string): boolean {
     .split(/[\\/]+/)
     .filter(Boolean);
   return parts.length >= 2 && parts[0] === MANUSCRIPT_DIR_NAME;
+}
+
+export function checkpointTouchesManuscript(cp: AssistantCheckpoint): boolean {
+  if (isManuscriptRelPath(cp.relPath)) return true;
+  if (cp.renamedFrom && isManuscriptRelPath(cp.renamedFrom)) return true;
+  if (cp.tempRenamePath && isManuscriptRelPath(cp.tempRenamePath)) return true;
+  return Boolean(cp.relatedFiles?.some((rf) => isManuscriptRelPath(rf.relPath)));
 }
 
 export function isTrustedManuscriptCheckpoint(
@@ -184,6 +209,8 @@ export function loadVerifiedCheckpointsFile(params: {
 }): { items: AssistantCheckpoint[]; changed: boolean } {
   if (!existsSync(params.filePath)) return { items: [], changed: false };
   try {
+    const lst = lstatSync(params.filePath);
+    if (lst.isSymbolicLink() || !lst.isFile()) return { items: [], changed: false };
     const parsed = JSON.parse(readFileSync(params.filePath, "utf8")) as {
       version?: number;
       items?: unknown;
@@ -200,12 +227,17 @@ export function loadVerifiedCheckpointsFile(params: {
           parsed.hmac
         )
     );
+    // Isolated ledger MUST pass HMAC verification wholesale; never sanitize or re-sign tampered records
+    if (params.fromIsolatedLedger && !macValid) {
+      return { items: [], changed: false };
+    }
     const sanitized = sanitizeLoadedCheckpoints(
       parsed.items,
       params.expectedBookRoot,
       params.fromIsolatedLedger && macValid,
       params.maxItems,
-      params.allowedThreadIds
+      params.allowedThreadIds,
+      !params.fromIsolatedLedger
     );
     return reconcilePendingCheckpointsOnDisk(sanitized, params.expectedBookRoot);
   } catch {
@@ -213,76 +245,13 @@ export function loadVerifiedCheckpointsFile(params: {
   }
 }
 
-export function reconcilePendingCheckpointsOnDisk(
-  checkpoints: AssistantCheckpoint[],
-  bookRoot: string | null | undefined
-): { items: AssistantCheckpoint[]; changed: boolean } {
-  if (!checkpoints.some((c) => c.pending)) return { items: checkpoints, changed: false };
-  const realRoot = bookRoot && existsSync(bookRoot) ? realpathSync(bookRoot) : null;
-  let changed = false;
-  const out: AssistantCheckpoint[] = [];
-  for (const cp of checkpoints) {
-    if (!cp.pending) {
-      out.push(cp);
-      continue;
-    }
-    if (!realRoot) {
-      out.push(cp);
-      continue;
-    }
-    const parts = cp.relPath.split(/[\\/]+/).filter(Boolean);
-    if (parts.length === 0 || parts.some((p) => p === "." || p === "..")) {
-      out.push(cp);
-      continue;
-    }
-    const target = resolve(realRoot, ...parts);
-    const fileExists = existsSync(target);
-    if (!fileExists) {
-      if (!cp.existedBefore) {
-        changed = true;
-        continue; // create never landed on disk
-      }
-      // Original existed before but vanished on disk: preserve pending conflict state
-      out.push(cp);
-      continue;
-    }
-    try {
-      const lst = lstatSync(target);
-      if (lst.isSymbolicLink() || !lst.isFile()) {
-        out.push(cp);
-        continue;
-      }
-      const realTarget = realpathSync(target);
-      if (!isStrictlyInside(realRoot, realTarget)) {
-        out.push(cp);
-        continue;
-      }
-      const onDisk = readFileSync(realTarget, "utf8");
-      if (cp.existedBefore && onDisk === cp.beforeContent) {
-        changed = true;
-        continue; // write never landed on disk
-      }
-      if (onDisk === cp.afterContent) {
-        changed = true;
-        const { pending: _p, ...committed } = cp;
-        out.push(committed); // write cleanly landed -> promote to committed undoable checkpoint
-        continue;
-      }
-      // Diverged conflict state: keep pending: true so undoCheckpoint refuses blind overwrite
-      out.push(cp);
-    } catch {
-      out.push(cp);
-    }
-  }
-  return { items: out, changed };
-}
-
 export function sanitizeLoadedCheckpoints(
   rawItems: unknown,
   expectedBookRoot: string | null | undefined,
   trustedManuscriptLedger: boolean,
   maxItems: number,
-  allowedThreadIds?: ReadonlySet<string>
+  allowedThreadIds?: ReadonlySet<string>,
+  legacySingleFileOnly = false
 ): AssistantCheckpoint[] {
   if (!Array.isArray(rawItems)) return [];
   const out: AssistantCheckpoint[] = [];
@@ -306,16 +275,46 @@ export function sanitizeLoadedCheckpoints(
     }
     const bookRoot = typeof rec.bookRoot === "string" && rec.bookRoot.trim() ? rec.bookRoot.trim() : undefined;
     const origin = rec.origin === "controlled-tool" ? "controlled-tool" : undefined;
+    const opKind = rec.opKind === "rename" ? "rename" : rec.opKind === "write" ? "write" : undefined;
+    const renamedFrom =
+      typeof rec.renamedFrom === "string" && rec.renamedFrom.trim() && !rec.renamedFrom.includes("\0")
+        ? rec.renamedFrom
+        : undefined;
+    const tempRenamePath =
+      typeof rec.tempRenamePath === "string" && rec.tempRenamePath.trim() && !rec.tempRenamePath.includes("\0")
+        ? rec.tempRenamePath
+        : undefined;
+    const isValidRf = (rf: unknown): rf is AssistantCheckpointRelatedFile =>
+      Boolean(rf && typeof rf === "object" && !Array.isArray(rf)) &&
+      typeof (rf as AssistantCheckpointRelatedFile).relPath === "string" &&
+      !(rf as AssistantCheckpointRelatedFile).relPath.includes("\0") &&
+      typeof (rf as AssistantCheckpointRelatedFile).existedBefore === "boolean" &&
+      typeof (rf as AssistantCheckpointRelatedFile).beforeContent === "string" &&
+      typeof (rf as AssistantCheckpointRelatedFile).afterContent === "string";
+    const relatedFiles = Array.isArray(rec.relatedFiles) ? rec.relatedFiles.filter(isValidRf) : undefined;
+
+    // Unsigned legacy migration only allows historical single-file non-manuscript writes
+    if (
+      legacySingleFileOnly &&
+      (opKind === "rename" || Boolean(renamedFrom) || Boolean(tempRenamePath) || Boolean(relatedFiles?.length))
+    ) {
+      continue;
+    }
+
     const cp: AssistantCheckpoint = {
       changeId: rec.changeId.trim(),
       threadId: rec.threadId,
       ...(bookRoot ? { bookRoot } : {}),
       ...(origin ? { origin } : {}),
       ...(rec.pending === true ? { pending: true } : {}),
+      ...(opKind ? { opKind } : {}),
       relPath: rec.relPath,
+      ...(renamedFrom ? { renamedFrom } : {}),
+      ...(tempRenamePath ? { tempRenamePath } : {}),
       existedBefore: rec.existedBefore,
       beforeContent: rec.beforeContent,
       afterContent: rec.afterContent,
+      ...(relatedFiles && relatedFiles.length > 0 ? { relatedFiles } : {}),
       addedLines: typeof rec.addedLines === "number" && Number.isFinite(rec.addedLines) ? rec.addedLines : 0,
       removedLines: typeof rec.removedLines === "number" && Number.isFinite(rec.removedLines) ? rec.removedLines : 0,
       diffLines: Array.isArray(rec.diffLines) ? (rec.diffLines as LineDiffOp[]) : [],
@@ -323,65 +322,10 @@ export function sanitizeLoadedCheckpoints(
       summary: typeof rec.summary === "string" ? rec.summary : "",
       createdAt: typeof rec.createdAt === "string" ? rec.createdAt : new Date().toISOString()
     };
-    if (isManuscriptRelPath(cp.relPath) && !isTrustedManuscriptCheckpoint(cp, expectedBookRoot, trustedManuscriptLedger)) {
+    if (checkpointTouchesManuscript(cp) && !isTrustedManuscriptCheckpoint(cp, expectedBookRoot, trustedManuscriptLedger)) {
       continue;
     }
     out.push(cp);
   }
   return out.slice(-maxItems);
-}
-
-export function planCheckpointUndoRestores(
-  toUndo: readonly AssistantCheckpoint[],
-  adapter: VaultBookAdapter,
-  options: { allowManuscriptWrite?: boolean } = {}
-): Array<{ relPath: string; existedBefore: boolean; beforeContent: string }> {
-  const allowManuscriptWrite = Boolean(options.allowManuscriptWrite);
-  const grouped = new Map<string, AssistantCheckpoint[]>();
-  for (const cp of toUndo) {
-    const normPath = cp.relPath.split(/[\\/]+/).filter(Boolean).join("/");
-    const list = grouped.get(normPath) ?? [];
-    list.push(cp);
-    grouped.set(normPath, list);
-  }
-
-  const plannedRestores: Array<{
-    relPath: string;
-    existedBefore: boolean;
-    beforeContent: string;
-  }> = [];
-
-  for (const [relPath, items] of grouped.entries()) {
-    const newest = items[0];
-    const oldest = items[items.length - 1];
-
-    for (let i = 0; i < items.length - 1; i++) {
-      const later = items[i];
-      const earlier = items[i + 1];
-      if (!later.existedBefore || later.beforeContent !== earlier.afterContent) {
-        throw new SandboxError(
-          "CHECKPOINT_CONFLICT",
-          `文件 ${relPath} 的历史快照链不连续，已中止撤回以保护当前内容`
-        );
-      }
-    }
-
-    const disk = adapter.readCurrentFileForConflictCheck(relPath, {
-      allowManuscriptWrite
-    });
-    if (!disk.exists || disk.content !== newest.afterContent) {
-      throw new SandboxError(
-        "CHECKPOINT_CONFLICT",
-        `文件 ${relPath} 在 AI 修改后已被手动修改或删除，已中止撤回以保护后续手写内容`
-      );
-    }
-
-    plannedRestores.push({
-      relPath: oldest.relPath,
-      existedBefore: oldest.existedBefore,
-      beforeContent: oldest.beforeContent
-    });
-  }
-
-  return plannedRestores;
 }

@@ -236,6 +236,10 @@ export class AssistantService {
     if (!entry.adapter) throw new SandboxError("NO_BOOK_SELECTED", "当前未绑定作品目录，无法撤回文件修改");
     const undone = entry.store.undoCheckpoint(changeId, includeLater, entry.adapter);
     syncBoardOrCardsOnFileChange(this.opts, entry, undone.relPath, true);
+    for (const rel of undone.touchedRelatedPaths) syncBoardOrCardsOnFileChange(this.opts, entry, rel, true);
+    for (const pair of undone.renamedPairs) {
+      this.opts.onFileRenamed?.({ bookId: entry.bookId, bookRoot: entry.adapter.bookRoot, oldRelPath: pair.from, newRelPath: pair.to });
+    }
     const state = this.buildRuntimeState(entry);
     this.emit({ bookKey: entry.bookKey, type: "snapshot", state });
     return state;

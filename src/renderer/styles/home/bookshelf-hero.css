@@ -7,10 +7,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
-  -webkit-app-region: no-drag;
+  -webkit-app-region: drag;
 }
 
 .ns-header-nav-tab {
@@ -29,6 +30,7 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  -webkit-app-region: no-drag;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard),
@@ -55,13 +57,14 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
   padding-left: 6px;
   border-left: 1px solid var(--border-subtle);
   overflow-x: auto;
   scrollbar-width: none;
-  -webkit-app-region: no-drag;
+  -webkit-app-region: drag;
 }
 
 .ns-header-book-tabs-strip::-webkit-scrollbar {

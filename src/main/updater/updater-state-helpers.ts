@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { APP_RELEASES_URL } from "../../shared/brand";
+import { APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL, APP_RELEASES_URL } from "../../shared/brand";
 import type {
   UpdateChannelMode,
   UpdateSourcePreferences,
@@ -13,6 +13,7 @@ import {
   isValidSha512Base64,
   normalizeUpdateChannelMode,
   resolveBestDownloadUrl,
+  resolveBuiltInOfficialBaseUrl,
   resolveManifestAsset,
   sanitizeCustomUpdateUrl,
   type DnsLookupImpl,
@@ -71,6 +72,11 @@ export function buildMetadataTransition(options: {
       })
     : null;
 
+  const sourceKind = candidate.kind === "official-custom" ? "official-custom" : "github-direct";
+  const sourceBaseUrl =
+    sourceKind === "official-custom"
+      ? resolveBuiltInOfficialBaseUrl()
+      : `${APP_RELEASES_URL}/download/v${encodeURIComponent(outcome.version)}`;
   const pendingVerifiedAsset: PendingVerifiedAsset | null =
     candidate.trustLevel === "authoritative" &&
     resolvedAsset &&
@@ -80,7 +86,10 @@ export function buildMetadataTransition(options: {
           version: outcome.version,
           file: resolvedAsset.asset.file,
           size: resolvedAsset.asset.size,
-          sha512: resolvedAsset.asset.sha512
+          sha512: resolvedAsset.asset.sha512,
+          sourceKind,
+          ...(sourceBaseUrl ? { sourceBaseUrl } : {}),
+          ...(resolvedAsset.asset.blockmap ? { blockmap: resolvedAsset.asset.blockmap } : {})
         }
       : null;
 
@@ -134,7 +143,8 @@ export async function runTieredSourceCheckFlow(options: {
 }): Promise<UpdateStateSnapshot> {
   const channelMode = normalizeUpdateChannelMode(options.prefs.updateChannelMode);
   const hasValidOfficial = Boolean(
-    sanitizeCustomUpdateUrl(options.prefs.customUpdateBaseUrl, { trailingSlash: false })
+    sanitizeCustomUpdateUrl(options.prefs.customUpdateBaseUrl, { trailingSlash: false }) ||
+      sanitizeCustomUpdateUrl(APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL, { trailingSlash: false })
   );
   if (channelMode === "official-custom" && !hasValidOfficial) {
     if (options.silent) {
@@ -207,6 +217,7 @@ export async function runTieredSourceCheckFlow(options: {
 }
 
 export async function runVerifiedDownloadFlow(options: {
+  platform?: NodeJS.Platform;
   verifiedAsset: PendingVerifiedAsset;
   prefs: UpdateSourcePreferences;
   channelMode: UpdateChannelMode;
@@ -221,12 +232,14 @@ export async function runVerifiedDownloadFlow(options: {
   setVerifiedInstallerPath: (filePath: string | null) => void;
   getLastProgressEmitMs: () => number;
   setLastProgressEmitMs: (ms: number) => void;
+  onFullDownloadVerified?: (filePath: string, signal: AbortSignal) => Promise<void>;
 }): Promise<UpdateStateSnapshot> {
   const { verifiedAsset, prefs, channelMode } = options;
   const candidates = buildAssetDownloadCandidates({
     prefs,
     fileName: verifiedAsset.file,
-    version: verifiedAsset.version
+    version: verifiedAsset.version,
+    authoritativeSourceKind: verifiedAsset.sourceKind
   });
   if (candidates.length === 0) {
     return options.emitState({
@@ -291,7 +304,7 @@ export async function runVerifiedDownloadFlow(options: {
       return options.getState();
     }
     options.setVerifiedInstallerPath(result.filePath);
-    return options.emitState({
+    const downloadedSnapshot = options.emitState({
       status: "downloaded",
       activeSourceLabel: result.sourceLabel,
       channelMode,
@@ -304,6 +317,14 @@ export async function runVerifiedDownloadFlow(options: {
       },
       errorMessage: undefined
     });
+    // Optional differential cache seeding runs strictly off the install-ready critical path
+    if (options.onFullDownloadVerified) {
+      const seedController = new AbortController();
+      void Promise.resolve()
+        .then(() => options.onFullDownloadVerified?.(result.filePath, seedController.signal))
+        .catch(() => {});
+    }
+    return downloadedSnapshot;
   } catch (err) {
     if (options.isStale()) return options.getState();
     options.setVerifiedInstallerPath(null);
@@ -320,6 +341,7 @@ export async function runVerifiedDownloadFlow(options: {
 export async function runVerifiedOrNativeInstall(options: {
   verifiedInstallerPath: string | null;
   pendingVerifiedAsset: PendingVerifiedAsset | null;
+  hasVerifiedNativeDownload?: boolean;
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
   launchVerifiedInstaller?: (filePath: string) => Promise<void>;
@@ -335,6 +357,8 @@ export async function runVerifiedOrNativeInstall(options: {
     await verifyFileIntegrity(options.verifiedInstallerPath, size, sha512);
     const allowed = await options.prepareForInstallQuit?.();
     if (allowed === false) return { started: false };
+    // Re-verify the exact artifact after quit approval to eliminate TOCTOU during dialog wait
+    await verifyFileIntegrity(options.verifiedInstallerPath, size, sha512);
     if (options.launchVerifiedInstaller) {
       await options.launchVerifiedInstaller(options.verifiedInstallerPath);
     } else {
@@ -349,6 +373,9 @@ export async function runVerifiedOrNativeInstall(options: {
     return { started: true };
   }
 
+  if (!options.hasVerifiedNativeDownload) {
+    throw new Error("未检测到已通过权威校验的安装包，已拒绝执行静默安装。");
+  }
   const updater = await options.ensureNativeUpdater();
   const allowed = await options.prepareForInstallQuit?.();
   if (allowed === false) return { started: false };
@@ -363,6 +390,9 @@ export async function runNativeFallbackDownloadFlow(options: {
   ensureNativeUpdater: () => Promise<NativeAutoUpdaterLike>;
   getState: () => UpdateStateSnapshot;
   emitState: (patch: Partial<UpdateStateSnapshot>) => UpdateStateSnapshot;
+  isStale?: () => boolean;
+  onNativeDownloadBegin?: () => { cancelToken?: unknown };
+  onNativeDownloadEnd?: (succeeded: boolean) => void;
 }): Promise<UpdateStateSnapshot> {
   if (options.channelMode === "official-custom") {
     return options.emitState({
@@ -380,6 +410,7 @@ export async function runNativeFallbackDownloadFlow(options: {
     });
   }
 
+  const { cancelToken } = options.onNativeDownloadBegin?.() ?? {};
   options.emitState({
     status: "downloading",
     channelMode: options.channelMode,
@@ -395,9 +426,13 @@ export async function runNativeFallbackDownloadFlow(options: {
   });
   try {
     const updater = await options.ensureNativeUpdater();
-    await updater.downloadUpdate();
+    await updater.downloadUpdate(cancelToken);
+    const ok = !options.isStale?.() && options.getState().status === "downloaded";
+    options.onNativeDownloadEnd?.(ok);
     return options.getState();
   } catch (err) {
+    options.onNativeDownloadEnd?.(false);
+    if (options.isStale?.()) return options.getState();
     if (options.getState().status === "error") return options.getState();
     return options.emitState({ status: "error", errorMessage: formatUpdaterError(err) });
   }

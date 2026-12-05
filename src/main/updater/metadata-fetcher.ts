@@ -140,6 +140,10 @@ export async function runTieredMetadataCheck(params: {
     outcome: ParsedMetadataOutcome;
     candidate: MetadataSourceCandidate;
   } | null = null;
+  let notAvailableAuthoritative: {
+    outcome: ParsedMetadataOutcome;
+    candidate: MetadataSourceCandidate;
+  } | null = null;
 
   for (const candidate of plan.authoritative) {
     if (isStale()) return { kind: "stale" };
@@ -149,7 +153,14 @@ export async function runTieredMetadataCheck(params: {
       if (outcome) {
         const cmp = compareSemver(outcome.version, ctx.currentVersion);
         if (cmp <= 0) {
-          return { kind: "matched", outcome, candidate };
+          // Do not short-circuit on a lagging primary manifest; allow newer authoritative sources (e.g. GitHub) to supersede it.
+          if (
+            !notAvailableAuthoritative ||
+            compareSemver(outcome.version, notAvailableAuthoritative.outcome.version) > 0
+          ) {
+            notAvailableAuthoritative = { outcome, candidate };
+          }
+          continue;
         }
         const resolvedAsset = outcome.manifest
           ? resolveManifestAsset(outcome.manifest, {
@@ -196,6 +207,13 @@ export async function runTieredMetadataCheck(params: {
       kind: "matched",
       outcome: fallbackAuthoritative.outcome,
       candidate: fallbackAuthoritative.candidate
+    };
+  }
+  if (notAvailableAuthoritative) {
+    return {
+      kind: "matched",
+      outcome: notAvailableAuthoritative.outcome,
+      candidate: notAvailableAuthoritative.candidate
     };
   }
   if (sawNotFoundOnly && !lastError) {

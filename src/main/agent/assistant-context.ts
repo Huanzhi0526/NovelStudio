@@ -174,7 +174,7 @@ export function buildBookSystemPrompt(opts: {
   const manuscriptRule = manuscriptWriteEnabled
     ? "1. 受控正文改写已授权（仅限局部撰写/润色）：作者已显式授权本次可通过受控工具 `book_write_file` / `book_patch_file` 修改或新建 `正文/**/*.md`（写入前系统会自动留存时光机快照与撤回卡）。严禁擅自大面积覆写或删除章节，严禁使用外部 CLI 原生文件/Shell 命令触碰 `正文/`，修改前须先用 `book_read_file` 核对原稿并保留原稿结构与文风。"
     : manuscriptBlockedByChannel
-      ? "1. 外部泛型 ACP 通道正文只读保护：尽管作者开启了正文编辑开关，但当前所选外部泛型 ACP CLI 无法在驱动层禁用原生写/Shell 工具，为保障原稿安全本轮仍强制维持 `正文/` 只读。请勿写入 `正文/`，并可建议作者切换至「内置 Pi 引擎 / Claude Code / Codex」以启用受控正文改写。"
+      ? "1. 外部泛型 ACP 通道正文只读保护：尽管作者开启了正文编辑开关，但当前所选外部泛型 ACP CLI 无法在驱动层禁用原生写/Shell 工具，为保障原稿安全本轮仍强制维持 `正文/` 只读。请勿写入 `正文/`，并可建议作者切换至「内置 Pi 引擎 / Claude Code / Codex / CodeBuddy」以启用受控正文改写。"
       : "1. 单书沙盒与正文只读红线：`正文/` 目录严格只读，严禁通过任何工具写入或覆盖正文（仅当作者通过 @提及 或选区胶囊引用章节时才读取对应内容）。";
 
   return [
@@ -190,8 +190,8 @@ export function buildBookSystemPrompt(opts: {
     [
       "【创作协作与安全边界准则】",
       manuscriptRule,
-      "2. 设定与看板工具：修改大纲/人物/设定请优先使用 book_read_file + book_patch_file / book_write_file；更新核心记忆用 memory_write；记录决策用 log_append；更新底部故事看板用 board_read / board_write / board_patch。",
-      "3. 双链与别名：新建或修订人物/设定卡时保留 YAML frontmatter `aliases`，并在正文中自然织入 `[[笔记名]]` 双链。",
+      "2. 设定与看板工具：修改大纲/人物/设定请优先使用 book_read_file + book_patch_file / book_write_file；写入占位文档（如 `新提纲.md`、`新建大纲.md`、`新建人物.md`、`新人物.md`、`新设定.md`、`未命名.md`）或作者要求修改文档标题时，直接调用 `book_rename_file` 改名（自动同步 `[[双链]]`、看板与排序）；更新核心记忆用 memory_write；记录决策用 log_append；更新底部故事看板用 board_read / board_write / board_patch。",
+      "3. 排版与双链规范：编辑器顶部标题栏已直接展示文档标题，写入或新建文档时正文第 1 行切勿重复写与文件名同名的一级 `# 标题`；撰写设定/人物/大纲时保持简洁清爽的 Markdown（长句说明优先用二级/三级标题 + `- **字段**：说明` 条目列表，仅短项对比使用精简表格，勿在表格或列表内部插多余空行）；新建或修订人物/设定卡时保留 YAML frontmatter `aliases`，并在正文中自然织入 `[[笔记名]]` 双链。",
       "4. 防剧透原则：严格尊重 AGENTS.md 中「## 当前创作进度」的进度锚点，不擅自提前剧透未写到的后续设定。",
       "5. 严禁执行任何 shell/terminal 命令，仅使用受控沙盒工具与 .agents/skills/ 内的只读参考资料。",
       `6. 上下文交接：${handoffGuidance}`

@@ -385,6 +385,7 @@ describe("v0.7.0 Stage 2 Review Regressions", () => {
       const macX64Buf = Buffer.from("mac-x64");
 
       writeFileSync(join(distDir, "Centaurea-0.7.0-win-x64.exe"), winBuf);
+      writeFileSync(join(distDir, "Centaurea-0.7.0-win-x64.exe.blockmap"), Buffer.from("win-blockmap"));
       writeFileSync(join(distDir, "Centaurea-0.7.0-linux-x64.AppImage"), appImgBuf);
       writeFileSync(join(distDir, "Centaurea-0.7.0-linux-x64.deb"), debBuf);
       writeFileSync(join(distDir, "Centaurea-0.7.0-mac-arm64.dmg"), macArmBuf);

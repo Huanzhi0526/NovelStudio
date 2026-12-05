@@ -18,9 +18,10 @@ const COMMENT_LINE_RE = /^[ \t]*(?:<!--|%%)/;
 export function shouldIndentMarkdownLine(
   lineText: string,
   inFrontmatter = false,
-  inCodeFence = false
+  inCodeFence = false,
+  inStructuredBlock = false
 ): boolean {
-  if (inFrontmatter || inCodeFence) return false;
+  if (inFrontmatter || inCodeFence || inStructuredBlock) return false;
   const trimmed = lineText.trim();
   if (trimmed === "---") return false;
   if (FENCE_RE.test(lineText)) return false;
@@ -47,16 +48,24 @@ function getFrontmatterEndLine(view: EditorView): number {
   return 0;
 }
 
-function isInsideSyntaxCodeBlock(view: EditorView, pos: number): boolean {
+function isInsideNonProseBlock(view: EditorView, pos: number): { inCode: boolean; inStructured: boolean } {
   const tree = syntaxTree(view.state);
   let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, 1);
+  let inCode = false;
+  let inStructured = false;
   while (node) {
     if (node.name === "FencedCode" || node.name === "CodeBlock") {
-      return true;
+      inCode = true;
+    } else if (
+      node.name === "Table" ||
+      node.name === "BulletList" ||
+      node.name === "OrderedList"
+    ) {
+      inStructured = true;
     }
     node = node.parent;
   }
-  return false;
+  return { inCode, inStructured };
 }
 
 function buildIndentDecorations(view: EditorView): DecorationSet {
@@ -73,8 +82,10 @@ function buildIndentDecorations(view: EditorView): DecorationSet {
       if (!visitedLines.has(line.number)) {
         visitedLines.add(line.number);
         const inFrontmatter = fmEndLine > 0 && line.number <= fmEndLine;
-        const inCodeFence = !inFrontmatter && isInsideSyntaxCodeBlock(view, line.from);
-        if (shouldIndentMarkdownLine(line.text, inFrontmatter, inCodeFence)) {
+        const blockFlags = inFrontmatter
+          ? { inCode: false, inStructured: false }
+          : isInsideNonProseBlock(view, line.from);
+        if (shouldIndentMarkdownLine(line.text, inFrontmatter, blockFlags.inCode, blockFlags.inStructured)) {
           builder.add(
             line.from,
             line.from,
@@ -99,7 +110,11 @@ export function firstLineIndentExtension(enabled: boolean): Extension {
         this.decorations = buildIndentDecorations(view);
       }
       update(update: ViewUpdate): void {
-        if (update.docChanged || update.viewportChanged) {
+        if (
+          update.docChanged ||
+          update.viewportChanged ||
+          syntaxTree(update.startState) !== syntaxTree(update.state)
+        ) {
           this.decorations = buildIndentDecorations(update.view);
         }
       }

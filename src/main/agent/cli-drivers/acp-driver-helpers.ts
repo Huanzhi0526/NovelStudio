@@ -89,7 +89,7 @@ export function resolveAcpAuthHint(
 ): string {
   switch (cliId) {
     case "codebuddy":
-      return "请在终端运行 codebuddy 完成登录后重试";
+      return "请在终端运行 codebuddy 完成腾讯云登录，或在 ~/.codebuddy/models.json 中配置自定义模型后重试";
     case "qoder": {
       const leaf = commandPath
         ? basename(commandPath)

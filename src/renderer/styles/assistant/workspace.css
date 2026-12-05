@@ -226,8 +226,17 @@
 .ns-asst-diff-counts {
   display: inline-flex;
   gap: 4px;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
   font-family: var(--font-mono);
   font-size: 11px;
+  cursor: pointer;
+}
+
+.ns-asst-diff-counts:hover {
+  background-color: var(--bg-hover);
 }
 
 .ns-asst-diff-counts .is-add {

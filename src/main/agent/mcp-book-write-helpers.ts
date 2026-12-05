@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import type { AssistantCheckpointRelatedFile } from "../../shared/agent-types";
 import type { BookVisualBoard, FileWriteSnapshot } from "../../shared/types";
 import { isStrictlyInside, SandboxError } from "../book/book-sandbox-fs";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
@@ -107,6 +108,42 @@ export function assertActiveTurnIfManuscript(
   return Boolean(ctx.allowManuscriptWrite);
 }
 
+export function assertManuscriptSnapshotGuard(
+  ctx: BookToolExecutionContext,
+  adapter: VaultBookAdapter,
+  relPath: string,
+  beforeContent: string,
+  existedBefore: boolean
+): void {
+  if (!relPath.startsWith(`${MANUSCRIPT_DIR_NAME}/`)) return;
+  if (ctx.isTurnActive && !ctx.isTurnActive()) {
+    throw new SandboxError(
+      "FORBIDDEN_MANUSCRIPT_WRITE",
+      "当前没有活跃的创作助手回合，已拒绝写入正文目录"
+    );
+  }
+  if (!existedBefore) return;
+  if (!ctx.recordManuscriptSnapshot) {
+    throw new SandboxError(
+      "TIME_MACHINE_UNAVAILABLE",
+      "时光机快照服务不可用，已中止改写已有正文以保护原稿"
+    );
+  }
+  try {
+    ctx.recordManuscriptSnapshot({
+      bookRoot: adapter.bookRoot,
+      relPath,
+      content: beforeContent
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new SandboxError(
+      "TIME_MACHINE_UNAVAILABLE",
+      `时光机写前快照记录失败，已中止改写正文以保护原稿：${detail}`
+    );
+  }
+}
+
 export function buildBeforeWriteGuard(
   ctx: BookToolExecutionContext,
   adapter: VaultBookAdapter,
@@ -119,36 +156,7 @@ export function buildBeforeWriteGuard(
     beforeContent: string;
     afterContent: string;
   }) => {
-    const isManuscript = info.relPath.startsWith(`${MANUSCRIPT_DIR_NAME}/`);
-    if (isManuscript) {
-      if (ctx.isTurnActive && !ctx.isTurnActive()) {
-        throw new SandboxError(
-          "FORBIDDEN_MANUSCRIPT_WRITE",
-          "当前没有活跃的创作助手回合，已拒绝写入正文目录"
-        );
-      }
-      if (info.existedBefore) {
-        if (!ctx.recordManuscriptSnapshot) {
-          throw new SandboxError(
-            "TIME_MACHINE_UNAVAILABLE",
-            "时光机快照服务不可用，已中止改写已有正文以保护原稿"
-          );
-        }
-        try {
-          ctx.recordManuscriptSnapshot({
-            bookRoot: adapter.bookRoot,
-            relPath: info.relPath,
-            content: info.beforeContent
-          });
-        } catch (err) {
-          const detail = err instanceof Error ? err.message : String(err);
-          throw new SandboxError(
-            "TIME_MACHINE_UNAVAILABLE",
-            `时光机写前快照记录失败，已中止改写正文以保护原稿：${detail}`
-          );
-        }
-      }
-    }
+    assertManuscriptSnapshotGuard(ctx, adapter, info.relPath, info.beforeContent, info.existedBefore);
     if (ctx.stageWriteCheckpoint) {
       const summary =
         typeof summaryArg === "string" && summaryArg.trim()
@@ -158,4 +166,57 @@ export function buildBeforeWriteGuard(
       onStaged(staged.changeId);
     }
   };
+}
+
+export function buildBeforeRenameGuard(
+  ctx: BookToolExecutionContext,
+  adapter: VaultBookAdapter,
+  summaryArg: unknown,
+  onStaged: (changeId: string) => void
+) {
+  return (info: {
+    oldRelPath: string;
+    newRelPath: string;
+    beforeContent: string;
+    afterContent: string;
+    relatedFiles: AssistantCheckpointRelatedFile[];
+    tempRenamePath?: string;
+  }) => {
+    assertManuscriptSnapshotGuard(ctx, adapter, info.oldRelPath, info.beforeContent, true);
+    if (ctx.stageWriteCheckpoint) {
+      const summary =
+        typeof summaryArg === "string" && summaryArg.trim()
+          ? summaryArg.trim()
+          : `重命名 ${info.oldRelPath} → ${info.newRelPath}`;
+      const staged = ctx.stageWriteCheckpoint(
+        {
+          opKind: "rename",
+          relPath: info.newRelPath,
+          renamedFrom: info.oldRelPath,
+          ...(info.tempRenamePath ? { tempRenamePath: info.tempRenamePath } : {}),
+          existedBefore: true,
+          beforeContent: info.beforeContent,
+          afterContent: info.afterContent,
+          relatedFiles: info.relatedFiles
+        },
+        summary
+      );
+      onStaged(staged.changeId);
+    }
+  };
+}
+
+export function abortStagedIfClean(
+  ctx: BookToolExecutionContext,
+  stagedChangeId: string | undefined,
+  err: unknown
+): void {
+  if (!stagedChangeId) return;
+  const rollbackClean =
+    err && typeof err === "object" && "rollbackClean" in err
+      ? (err as { rollbackClean?: boolean }).rollbackClean
+      : true;
+  if (rollbackClean !== false) {
+    ctx.abortWriteCheckpoint?.(stagedChangeId);
+  }
 }

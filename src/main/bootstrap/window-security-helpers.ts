@@ -248,13 +248,15 @@ export function resolveCanonicalBookRootForFile(
 export function broadcastEntriesRenamedToWindows(params: {
   workspaceRoot: string;
   pairs: readonly WorkspaceRenamedPair[];
+  bookRoot?: string;
   isMainWindowSender: (wcId: number) => boolean;
   getActiveWorkspaceRoot: () => string | null;
-  popoutFileBindings: ReadonlyMap<number, { workspaceRoot: string; relPath: string }>;
+  popoutFileBindings: ReadonlyMap<number, { workspaceRoot: string; relPath: string; bookRoot: string | null }>;
   popoutBoardBindings: ReadonlyMap<number, { workspaceRoot: string; bookRoot: string }>;
 }): void {
   if (params.pairs.length === 0) return;
   const canonicalRoot = canonicalizePath(params.workspaceRoot);
+  const pinnedBook = params.bookRoot ? resolve(params.bookRoot) : null;
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed()) continue;
     const wcId = win.webContents.id;
@@ -269,7 +271,11 @@ export function broadcastEntriesRenamedToWindows(params: {
       continue;
     }
     const fileBinding = params.popoutFileBindings.get(wcId);
-    if (fileBinding && samePathString(fileBinding.workspaceRoot, canonicalRoot)) {
+    if (
+      fileBinding &&
+      samePathString(fileBinding.workspaceRoot, canonicalRoot) &&
+      (!pinnedBook || (fileBinding.bookRoot && samePathString(fileBinding.bookRoot, pinnedBook) && verifyUnredirectedDir(fileBinding.bookRoot)))
+    ) {
       const matched = params.pairs.filter(
         (p) =>
           fileBinding.relPath === p.to ||
@@ -286,7 +292,11 @@ export function broadcastEntriesRenamedToWindows(params: {
       continue;
     }
     const boardBinding = params.popoutBoardBindings.get(wcId);
-    if (boardBinding && samePathString(boardBinding.workspaceRoot, canonicalRoot)) {
+    if (
+      boardBinding &&
+      samePathString(boardBinding.workspaceRoot, canonicalRoot) &&
+      (!pinnedBook || (samePathString(boardBinding.bookRoot, pinnedBook) && verifyUnredirectedDir(boardBinding.bookRoot)))
+    ) {
       const bookName = basename(boardBinding.bookRoot);
       const bookPrefix = samePathString(boardBinding.bookRoot, canonicalRoot)
         ? ""

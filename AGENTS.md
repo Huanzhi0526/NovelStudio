@@ -33,15 +33,15 @@ novel-studio-app/
 │   │   ├── ipc/         # 15 组领域 IPC 处理器、信任源守卫与副窗权限校验
 │   │   ├── book/        # 单书沙盒 FS、索引/图谱、卡片/白板/伏笔、时光机与多格式导出
 │   │   ├── workspace/   # 书架聚合、默认书库惰性初始化、回收站删书、设置迁移、草稿/会话、文件监听
-│   │   ├── agent/       # 内置 Pi Harness、外部 CLI 驱动、32 工具回合级 HTTP MCP、5 创作模式/预设技能与 HMAC 撤回账本
+│   │   ├── agent/       # 内置 Pi Harness、外部 CLI 驱动（含专职 CodeBuddy）、33 工具回合级 HTTP MCP、5 模式/v2 预设技能与 HMAC 撤回账本
 │   │   ├── llm/         # 通用 API 连接池、Pi 模型工厂与无状态原位扩写引擎
 │   │   ├── reference/   # 外部知识库连接器（只读 SQLite/MCP/HTTP）与本地参考书架（FTS5）
-│   │   ├── updater/     # 三级多源安全自动更新、防 SSRF 校验与权威 SHA-512 核验
+│   │   ├── updater/     # huanzhi.me 权威主源、纯 Node Pinned-DNS .blockmap 差分增量更新与权威 SHA-512 核验
 │   │   ├── window/      # 无原生菜单栏一体化顶栏与三态关闭协调器
 │   │   └── utils/       # 主进程公共原子写与规范化路径工具
 │   ├── preload/         # sandbox: true 下 5 领域拆分的安全 IPC 桥（window.novelApi）
-│   └── renderer/        # 书架主页、按需懒加载工作台、CM6 编辑器与插件、白板/卡片/助手/设置与模块化样式
-└── tests/               # 57 套 Vitest 自动化测试（296 用例，含架构/依赖/行数/安全/文档卫生门禁）
+│   └── renderer/        # 书架主页、按需懒加载工作台、文体感知 CM6 编辑器与插件、白板/卡片/助手/设置与 APCA 6 主题
+└── tests/               # 62 套 Vitest 自动化测试（330 用例，含架构/依赖/行数/安全/文档卫生门禁）
 ```
 
 ## 4. 文档分层、维护与定期瘦身规则

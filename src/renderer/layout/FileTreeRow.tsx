@@ -42,6 +42,7 @@ import { FILE_DND_MIME, type DraggedBookFilePayload } from "../board/board-utils
 import { toBookRelPath } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { openWorkspaceTab } from "./dockview-bridge";
+import { countDescendantDocuments } from "./sidebar-tree-helpers";
 import { resolveInlineRenameSubmitName } from "./tree-utils";
 
 export interface FileTreeRowActions {
@@ -137,6 +138,7 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
   const displayName = isFolder ? data.name : isAgentsMemory ? AGENTS_FILENAME : stripDocExtension(data.name);
   const displayTitle = isFolder ? data.relPath : stripDocExtension(data.relPath);
   const folderCat = isFolder ? inferFolderDocCategory(data.relPath, mode) : null;
+  const docCount = isFolder && !isBookRoot ? countDescendantDocuments(data) : 0;
 
   const basePadLeft = isVault ? 6 : 4;
   const rowStyle = isBookRoot
@@ -342,9 +344,9 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
 
       {isDirty && <span className="ns-dirty-dot" title="未保存修改" />}
 
-      {isTopCategoryFolder && data.children && (
-        <span className="ns-tree-folder-count" aria-label={`${data.children.length} 项`}>
-          {data.children.length}
+      {docCount > 0 && (
+        <span className="ns-tree-folder-count" aria-label={`${docCount} 篇文档`}>
+          {docCount}
         </span>
       )}
 

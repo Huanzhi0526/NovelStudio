@@ -25,6 +25,7 @@ import {
   isValidSha512Base64,
   MAX_SAFE_REDIRECT_HOPS,
   MAX_UPDATE_INSTALLER_BYTES,
+  parseSafeBlockmapMeta,
   sanitizeCustomUpdateUrl,
   validateHttpsUpdateUrl,
   validateRuntimeTransferUrl,
@@ -43,6 +44,7 @@ export {
   isValidSha512Base64,
   MAX_SAFE_REDIRECT_HOPS,
   MAX_UPDATE_INSTALLER_BYTES,
+  parseSafeBlockmapMeta,
   sanitizeCustomUpdateUrl,
   validateHttpsUpdateUrl,
   validateRuntimeTransferUrl,
@@ -126,6 +128,7 @@ export function resolveManifestAsset(
       asset.size <= MAX_UPDATE_INSTALLER_BYTES &&
       isValidSha512Base64(asset.sha512)
     ) {
+      const blockmap = parseSafeBlockmapMeta(asset.blockmap);
       return {
         key,
         asset: {
@@ -134,7 +137,8 @@ export function resolveManifestAsset(
           sha512: asset.sha512.trim(),
           ...(typeof asset.sha256 === "string" && asset.sha256.trim()
             ? { sha256: asset.sha256.trim() }
-            : {})
+            : {}),
+          ...(blockmap ? { blockmap } : {})
         }
       };
     }
@@ -142,7 +146,7 @@ export function resolveManifestAsset(
   return null;
 }
 
-function resolveBuiltInOfficialBaseUrl(): string | undefined {
+export function resolveBuiltInOfficialBaseUrl(): string | undefined {
   return sanitizeCustomUpdateUrl(APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL, { trailingSlash: false });
 }
 
@@ -277,16 +281,20 @@ export function buildAssetDownloadCandidates(options: {
   prefs: UpdateSourcePreferences;
   fileName: string;
   version?: string;
+  authoritativeSourceKind?: "official-custom" | "github-direct";
 }): ResolvedSourceCandidate[] {
   if (!isSafeArtifactFilename(options.fileName)) {
     throw new Error(`非法安装包文件名: ${options.fileName}`);
   }
   const channelMode = normalizeUpdateChannelMode(options.prefs.updateChannelMode);
+  const userCustomBase = resolveUserCustomBaseUrl(options.prefs);
   const officialBase = resolveEffectiveOfficialBaseUrl(options.prefs);
   const githubAssetUrl = buildGithubAssetDownloadUrl(options.fileName, options.version);
   const candidates: ResolvedSourceCandidate[] = [];
+  const preferGithubFirst =
+    options.authoritativeSourceKind === "github-direct" && !userCustomBase;
 
-  if (channelMode !== "github-direct" && officialBase) {
+  if (channelMode !== "github-direct" && officialBase && !preferGithubFirst) {
     candidates.push({
       url: `${officialBase}/${encodeURIComponent(options.fileName.trim())}`,
       label: "官网主源",
@@ -306,11 +314,20 @@ export function buildAssetDownloadCandidates(options: {
     }
   }
 
-  if (channelMode !== "official-custom") {
+  if (channelMode !== "official-custom" || options.authoritativeSourceKind === "github-direct") {
     candidates.push({
       url: githubAssetUrl,
       label: "GitHub 官方源",
       kind: "github-direct",
+      trustLevel: "authoritative"
+    });
+  }
+
+  if (channelMode !== "github-direct" && officialBase && preferGithubFirst) {
+    candidates.push({
+      url: `${officialBase}/${encodeURIComponent(options.fileName.trim())}`,
+      label: "官网主源",
+      kind: "official-custom",
       trustLevel: "authoritative"
     });
   }

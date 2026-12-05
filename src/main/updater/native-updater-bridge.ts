@@ -30,6 +30,9 @@ export interface NativeUpdaterBindingsHost {
   isInstalling: () => boolean;
   clearInstallingAndNotifyFailure: () => void;
   isActiveCheckSilent: () => boolean;
+  isNativeOpActive?: () => boolean;
+  onNativeDownloadVerified?: () => void;
+  getNativeSourceLabel?: () => string | undefined;
 }
 
 export function bindNativeAutoUpdaterEvents(
@@ -48,7 +51,10 @@ export function bindNativeAutoUpdaterEvents(
     debug: () => {}
   };
 
+  const resolveSourceLabel = () => host.getNativeSourceLabel?.() ?? "GitHub 官方源";
+
   updater.on("checking-for-update", () => {
+    if (host.isNativeOpActive && !host.isNativeOpActive()) return;
     const status = host.getState().status;
     if (status === "downloading" || status === "downloaded") return;
     host.emitState({
@@ -58,6 +64,7 @@ export function bindNativeAutoUpdaterEvents(
   });
 
   updater.on("update-available", (info) => {
+    if (host.isNativeOpActive && !host.isNativeOpActive()) return;
     const version = String(info?.version ?? "").trim().replace(/^v/i, "");
     host.clearVerifiedPending();
     host.emitState({
@@ -72,7 +79,7 @@ export function bindNativeAutoUpdaterEvents(
       releaseDate: info?.releaseDate,
       releaseUrl: buildVersionReleaseUrl(version || undefined),
       trustLevel: "authoritative",
-      activeSourceLabel: "GitHub 官方源",
+      activeSourceLabel: resolveSourceLabel(),
       downloadProgress: undefined,
       checkedAt: new Date().toISOString(),
       errorMessage: undefined
@@ -80,6 +87,7 @@ export function bindNativeAutoUpdaterEvents(
   });
 
   updater.on("update-not-available", () => {
+    if (host.isNativeOpActive && !host.isNativeOpActive()) return;
     host.clearVerifiedPending();
     host.emitState({
       status: "not-available",
@@ -88,7 +96,7 @@ export function bindNativeAutoUpdaterEvents(
       releaseNotes: undefined,
       releaseDate: undefined,
       trustLevel: "authoritative",
-      activeSourceLabel: "GitHub 官方源",
+      activeSourceLabel: resolveSourceLabel(),
       downloadProgress: undefined,
       checkedAt: new Date().toISOString(),
       errorMessage: undefined
@@ -96,33 +104,38 @@ export function bindNativeAutoUpdaterEvents(
   });
 
   updater.on("download-progress", (progress) => {
+    if (host.isNativeOpActive && !host.isNativeOpActive()) return;
     const now = Date.now();
     const percent = Math.max(0, Math.min(100, Number(progress?.percent ?? 0)));
     if (percent > 0 && percent < 100 && now - host.getLastProgressEmitMs() < PROGRESS_EMIT_INTERVAL_MS) {
       return;
     }
     host.setLastProgressEmitMs(now);
+    const sourceLabel = resolveSourceLabel();
     const normalized: UpdateDownloadProgress = {
       percent,
       transferred: Math.max(0, Number(progress?.transferred ?? 0)),
       total: Math.max(0, Number(progress?.total ?? 0)),
       bytesPerSecond: Math.max(0, Number(progress?.bytesPerSecond ?? 0)),
-      sourceLabel: "GitHub 官方源"
+      sourceLabel
     };
     host.emitState({
       status: "downloading",
-      activeSourceLabel: "GitHub 官方源",
+      activeSourceLabel: sourceLabel,
       downloadProgress: normalized,
       errorMessage: undefined
     });
   });
 
   updater.on("update-downloaded", (info) => {
+    if (host.isNativeOpActive && !host.isNativeOpActive()) return;
     const state = host.getState();
     const version = String(info?.version ?? state.availableVersion ?? "")
       .trim()
       .replace(/^v/i, "");
     const prevTotal = state.downloadProgress?.total ?? 0;
+    const sourceLabel = state.activeSourceLabel ?? resolveSourceLabel();
+    host.onNativeDownloadVerified?.();
     host.emitState({
       status: "downloaded",
       availableVersion: version || state.availableVersion,
@@ -131,13 +144,13 @@ export function bindNativeAutoUpdaterEvents(
       releaseDate: info?.releaseDate ?? state.releaseDate,
       releaseUrl: buildVersionReleaseUrl(version || state.availableVersion),
       trustLevel: "authoritative",
-      activeSourceLabel: state.activeSourceLabel ?? "GitHub 官方源",
+      activeSourceLabel: sourceLabel,
       downloadProgress: {
         percent: 100,
         transferred: prevTotal,
         total: prevTotal,
         bytesPerSecond: 0,
-        sourceLabel: state.activeSourceLabel ?? "GitHub 官方源"
+        sourceLabel
       },
       errorMessage: undefined
     });
@@ -147,6 +160,7 @@ export function bindNativeAutoUpdaterEvents(
     if (host.isInstalling()) {
       host.clearInstallingAndNotifyFailure();
     }
+    if (host.isNativeOpActive && !host.isNativeOpActive()) return;
     if (host.isActiveCheckSilent() && host.getState().status === "checking") {
       host.emitState({
         status: "idle",
@@ -159,4 +173,34 @@ export function bindNativeAutoUpdaterEvents(
       errorMessage: formatUpdaterError(err)
     });
   });
+}
+
+export async function runInjectedNativeCheckFlow(options: {
+  silent: boolean;
+  ensureNativeUpdater: () => Promise<NativeAutoUpdaterLike>;
+  getState: () => UpdateStateSnapshot;
+  emitState: (patch: Partial<UpdateStateSnapshot>) => UpdateStateSnapshot;
+  setNativeUpdaterChecked: (checked: boolean) => void;
+}): Promise<UpdateStateSnapshot> {
+  try {
+    const updater = await options.ensureNativeUpdater();
+    await updater.checkForUpdates();
+    options.setNativeUpdaterChecked(true);
+    if (options.getState().status === "checking") {
+      options.emitState({
+        status: "not-available",
+        trustLevel: "authoritative",
+        checkedAt: new Date().toISOString()
+      });
+    }
+    return options.getState();
+  } catch (err) {
+    options.setNativeUpdaterChecked(false);
+    if (options.silent) return options.emitState({ status: "idle", errorMessage: undefined });
+    return options.emitState({
+      status: "error",
+      errorMessage: formatUpdaterError(err),
+      checkedAt: new Date().toISOString()
+    });
+  }
 }

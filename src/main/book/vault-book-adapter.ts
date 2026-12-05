@@ -8,6 +8,7 @@ import {
   CARDS_CONFIG_FILENAME,
   CREATION_LOG_FILENAME,
   DEFAULT_MATERIAL_FOLDERS,
+  FORESHADOWS_CONFIG_FILENAME,
   ORDER_CONFIG_FILENAME
 } from "../../shared/brand";
 import { computeLineDiff, type ComputeLineDiffOptions } from "../../shared/diff";
@@ -45,9 +46,17 @@ import {
   upsertBookCard,
   validateCardCollection
 } from "./card-store";
+import { validateForeshadowStore } from "./foreshadow-store";
+import {
+  checkVaultRenameUndoCollision,
+  renameVaultBookFile,
+  restoreVaultRenameSnapshot,
+  type VaultRenameOptions
+} from "./vault-rename-ops";
 import {
   BOARD_REL_PATH,
   patchVaultBoard,
+  preflightValidateSnapshotRestore,
   readVaultBoard,
   restoreBoardSnapshot,
   restoreConfigJsonSnapshot,
@@ -87,6 +96,7 @@ export {
   type ReadBookFileResult,
   type ReadMaterialResult,
   type RestoreSnapshotInput,
+  type VaultRenameOptions,
   type VaultWriteOptions,
   SandboxError
 };
@@ -202,14 +212,44 @@ export class VaultBookAdapter {
     );
   }
 
+  renameBookFile(relPath: string, newTitle: string, options: VaultRenameOptions = {}): FileWriteSnapshot {
+    return renameVaultBookFile(this.bookRoot, this.materialFolders, relPath, newTitle, options);
+  }
+
+  restoreRenameSnapshot(input: { relPath: string; renamedFrom: string; beforeContent: string; tempRenamePath?: string }, options: VaultWriteOptions = {}): { relPath: string; restoredTo: string } {
+    return restoreVaultRenameSnapshot(this.bookRoot, this.materialFolders, input, options);
+  }
+
+  checkRenameUndoCollision(relPath: string, renamedFrom: string, options: VaultWriteOptions = {}): { collision: boolean; caseOnlySameFile: boolean } {
+    return checkVaultRenameUndoCollision(this.bookRoot, this.materialFolders, relPath, renamedFrom, options);
+  }
+
+  validateSnapshotRestore(input: RestoreSnapshotInput, options: VaultWriteOptions = {}): void {
+    preflightValidateSnapshotRestore(this.bookRoot, this.materialFolders, input, options);
+  }
+
   readCurrentFileForConflictCheck(
     relPath: string,
     options: VaultWriteOptions = {}
   ): { exists: boolean; content: string | null } {
     assertSafePathInput(relPath, "检查文件");
     const normRel = relPath.split(/[\\/]+/).filter(Boolean).join("/");
-    if (normRel === BOARD_REL_PATH || normRel === CARDS_REL_PATH) {
-      const cfgFile = normRel === CARDS_REL_PATH ? CARDS_CONFIG_FILENAME : BOARD_CONFIG_FILENAME;
+    const orderRel = `${BOOK_CONFIG_DIR}/${ORDER_CONFIG_FILENAME}`;
+    const foreshadowsRel = `${BOOK_CONFIG_DIR}/${FORESHADOWS_CONFIG_FILENAME}`;
+    if (
+      normRel === BOARD_REL_PATH ||
+      normRel === CARDS_REL_PATH ||
+      normRel === orderRel ||
+      normRel === foreshadowsRel
+    ) {
+      const cfgFile =
+        normRel === CARDS_REL_PATH
+          ? CARDS_CONFIG_FILENAME
+          : normRel === orderRel
+            ? ORDER_CONFIG_FILENAME
+            : normRel === foreshadowsRel
+              ? FORESHADOWS_CONFIG_FILENAME
+              : BOARD_CONFIG_FILENAME;
       const targetAbs = resolveBookConfigFile(this.bookRoot, cfgFile);
       resolveCanonicalBookRelPath(this.bookRoot, targetAbs, {
         allowManuscript: false,
@@ -253,6 +293,26 @@ export class VaultBookAdapter {
         CARDS_CONFIG_FILENAME,
         CARDS_REL_PATH,
         validateCardCollection
+      );
+    }
+    const orderRel = `${BOOK_CONFIG_DIR}/${ORDER_CONFIG_FILENAME}`;
+    if (normRel === orderRel) {
+      return restoreConfigJsonSnapshot(
+        this.bookRoot,
+        input,
+        ORDER_CONFIG_FILENAME,
+        orderRel,
+        validateOrderConfig
+      );
+    }
+    const foreshadowsRel = `${BOOK_CONFIG_DIR}/${FORESHADOWS_CONFIG_FILENAME}`;
+    if (normRel === foreshadowsRel) {
+      return restoreConfigJsonSnapshot(
+        this.bookRoot,
+        input,
+        FORESHADOWS_CONFIG_FILENAME,
+        foreshadowsRel,
+        validateForeshadowStore
       );
     }
     return restoreVaultMaterialSnapshot(this.bookRoot, this.materialFolders, input, options);

@@ -36,7 +36,7 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
     () =>
       (runtime?.threads ?? []).map((t) => ({
         value: t.id,
-        label: `${t.title} (${t.messageCount})`
+        label: t.title
       })),
     [runtime?.threads]
   );

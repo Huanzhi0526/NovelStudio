@@ -1,6 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import { WarningCircle } from "@phosphor-icons/react";
+import { isManuscriptProsePath } from "../../shared/doc-templates";
 import { countNovelNetWords } from "../../shared/markdown-clean";
 import { useEntityLinksFeature } from "../features/entity-links/entity-links-plugin";
 import { useExpansionFeature } from "../features/expansion/expansion-plugin";
@@ -22,7 +23,7 @@ import { useChapterTimeMachine } from "./useChapterTimeMachine";
 import { useEditorActions } from "./useEditorActions";
 import { useEditorDraftAndAutoSave } from "./useEditorPersistence";
 import { useEditorQuickActions } from "./useEditorQuickActions";
-import { isManuscriptRelPath, useNovelEditorLifecycle, type EditorContextMenuState } from "./useNovelEditorLifecycle";
+import { useNovelEditorLifecycle, type EditorContextMenuState } from "./useNovelEditorLifecycle";
 
 const TimeMachineDrawer = lazy(() =>
   import("./TimeMachineDrawer").then((m) => ({ default: m.TimeMachineDrawer }))
@@ -68,7 +69,7 @@ export function NovelEditorPane({
   const mainRowRef = useRef<HTMLDivElement | null>(null);
 
   const buffer = standaloneBuffer ?? storeBuffer;
-  const isManuscript = isManuscriptRelPath(relPath);
+  const isManuscript = isManuscriptProsePath(relPath, snapshot?.mode ?? "single-book");
   const isReady = Boolean(buffer && !buffer.loading && !buffer.error);
 
   const ownerBook = useMemo(() => {
@@ -228,7 +229,7 @@ export function NovelEditorPane({
     standalone: Boolean(standaloneBuffer),
     workspaceRoot: snapshot?.workspaceRoot ?? null,
     livePreview,
-    firstLineIndent,
+    firstLineIndent: isManuscript ? firstLineIndent : false,
     entityHighlightEnabled,
     typewriterMode,
     expansionSyntax,
@@ -391,7 +392,7 @@ export function NovelEditorPane({
             onFocusEditorBody={handleFocusEditorBody}
             onNotify={notify}
           />
-          <div ref={hostRef} className="ns-cm-host" />
+          <div ref={hostRef} className="ns-cm-host" data-doc-genre={isManuscript ? "manuscript" : "structured"} />
           <NovelEditorContextMenus
             mountedView={mountedView}
             viewRef={viewRef}

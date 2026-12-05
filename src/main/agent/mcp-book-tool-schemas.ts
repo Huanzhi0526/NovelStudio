@@ -65,6 +65,22 @@ export const BOOK_DOMAIN_MCP_TOOLS: readonly McpToolSpec[] = [
     }
   },
   {
+    name: "book_rename_file",
+    description:
+      "重命名同一目录下的本书设定/人物/大纲文档（保持原所在文件夹与 .md 扩展名不变），并自动同步 order.json、故事看板引用及全书 [[双链]]（禁止重命名 AGENTS.md 与 创作日志.md；正文/ 仅在开启「允许改正文」授权时方可重命名）。",
+    readOnlyHint: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "原文件相对本书根目录的路径（如 大纲/新提纲.md）" },
+        newTitle: { type: "string", description: "新标题或新文件名（不含目录斜杠，自动保留 .md 后缀）" },
+        summary: { type: "string", description: "可选：本次重命名摘要" }
+      },
+      required: ["path", "newTitle"],
+      additionalProperties: false
+    }
+  },
+  {
     name: "skill_read",
     description:
       "按需只读查阅当前已启用创作技能包内的 SKILL.md 主手册或 references/*.md 参考文档（用于渐进式获取创作方法论细则）。",

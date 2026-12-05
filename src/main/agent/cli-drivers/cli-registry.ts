@@ -9,6 +9,7 @@ import { AcpGenericDriver, mergeModelOptions } from "./acp-generic-driver";
 import { AgyCliDriver } from "./agy-driver";
 import { resolveCommandBinary } from "./binary-discovery";
 import { ClaudeCliDriver, hasClaudeAuth } from "./claude-driver";
+import { CodeBuddyCliDriver, mergeCodeBuddyModels, readCodeBuddyCustomModels } from "./codebuddy-driver";
 import { CodexCliDriver, hasCodexAuth } from "./codex-driver";
 import { HeadlessTemplateDriver } from "./headless-template-driver";
 import type { CliDriver } from "./types";
@@ -64,6 +65,7 @@ const PRESET_CLIS: readonly PresetCliDefinition[] = [
     id: "codebuddy",
     name: "CodeBuddy",
     command: "codebuddy",
+    fallbackCommands: ["codebuddy-code", "cbc"],
     envOverrideKey: "NOVEL_STUDIO_CODEBUDDY_BIN",
     protocol: "acp-stdio",
     description: "连接本机已登录的腾讯云 CodeBuddy CLI"
@@ -95,6 +97,7 @@ export class CliRegistry {
   private readonly agyDriver: AgyCliDriver;
   private readonly codexDriver: CodexCliDriver;
   private readonly claudeDriver: ClaudeCliDriver;
+  private readonly codeBuddyDriver: CodeBuddyCliDriver;
   private readonly acpGenericDriver: AcpGenericDriver;
   private readonly headlessTemplateDriver: HeadlessTemplateDriver;
 
@@ -105,6 +108,7 @@ export class CliRegistry {
     this.agyDriver = new AgyCliDriver();
     this.codexDriver = new CodexCliDriver(this.env);
     this.claudeDriver = new ClaudeCliDriver(this.env);
+    this.codeBuddyDriver = new CodeBuddyCliDriver(this.env);
     this.acpGenericDriver = new AcpGenericDriver();
     this.headlessTemplateDriver = new HeadlessTemplateDriver();
   }
@@ -151,7 +155,7 @@ export class CliRegistry {
     if (cached && cached.commandPath === commandPath) {
       return {
         ...cached,
-        models: mergeModelOptions(cached.models, customModels),
+        models: mergeModelOptions(mergeCodeBuddyModels(cached.models, curatedModels), customModels),
         defaultModelId: defaultModel ?? cached.defaultModelId
       };
     }
@@ -222,11 +226,13 @@ export class CliRegistry {
         preset.envOverrideKey,
         preset.fallbackCommands
       );
+      const curatedModels =
+        preset.id === "codebuddy" ? readCodeBuddyCustomModels(this.env) : [];
       const probe = this.buildInitialProbe(
         preset.id,
         preset.command,
         commandPath,
-        [],
+        curatedModels,
         [],
         undefined,
         preset.envOverrideKey
@@ -285,10 +291,10 @@ export class CliRegistry {
     if (id === "agy") return this.agyDriver;
     if (id === "codex") return this.codexDriver;
     if (id === "claude") return this.claudeDriver;
+    if (id === "codebuddy") return this.codeBuddyDriver;
     if (
       id === "gemini" ||
       id === "opencode-system" ||
-      id === "codebuddy" ||
       id === "qoder"
     ) {
       return this.acpGenericDriver;

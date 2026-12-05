@@ -11,8 +11,8 @@ export const APP_REPO_URL = `https://github.com/${APP_REPO_OWNER}/${APP_REPO_NAM
 export const APP_RELEASES_URL = `${APP_REPO_URL}/releases`;
 export const APP_LATEST_RELEASE_API_URL = `https://api.github.com/repos/${APP_REPO_OWNER}/${APP_REPO_NAME}/releases/latest`;
 export const APP_LATEST_RELEASE_DOWNLOAD_BASE_URL = `${APP_RELEASES_URL}/latest/download`;
-/** Reserved HTTPS static base URL for future official website / releases mirror (empty until domain is provisioned). */
-export const APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL = "";
+/** Built-in official HTTPS static release base URL hosted on huanzhi.me (ECS). */
+export const APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL = "https://huanzhi.me/releases/latest";
 /** Built-in domestic GitHub Release HTTPS mirror prefixes (used strictly as transport mirrors, verified against authoritative SHA-512). */
 export const APP_DEFAULT_DOMESTIC_MIRROR_PREFIXES: readonly string[] = [
   "https://ghfast.top/",

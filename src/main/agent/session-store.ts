@@ -1,40 +1,17 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-  DEFAULT_ASSISTANT_MODE_ID,
-  type AssistantCheckpoint,
-  type AssistantFileChange,
-  type AssistantMessage,
-  type AssistantThreadDetail,
-  type AssistantThreadSummary,
-  type FileWriteSnapshot
-} from "../../shared/types";
+import type { AssistantCheckpointRelatedFile } from "../../shared/agent-types";
+import { DEFAULT_ASSISTANT_MODE_ID, type AssistantCheckpoint, type AssistantFileChange, type AssistantThreadDetail, type AssistantThreadSummary, type FileWriteSnapshot } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
+import { assertSafeThreadId, isSafeThreadId, resolveIntegrityKey, resolveStrictThreadFilePath } from "./integrity-seal";
+import { clearSealedUndoJournal, recoverInterruptedUndoJournal, writeSealedUndoJournal } from "./undo-journal";
 import {
-  assertSafeThreadId,
-  isSafeThreadId,
-  resolveIntegrityKey,
-  resolveStrictThreadFilePath
-} from "./integrity-seal";
-import {
-  atomicWriteJson,
-  buildCheckpointRecord,
-  createThreadRecord,
-  deriveThreadTitle,
-  isManuscriptRelPath,
-  isTrustedManuscriptCheckpoint,
-  loadThreadsIndexSafe,
-  loadVerifiedCheckpointsFile,
-  markThreadFileChangesUndone,
-  planCheckpointUndoRestores,
-  writeSignedCheckpointsFile
+  atomicWriteJson, buildCheckpointRecord, checkpointTouchesManuscript, collectLaterActiveCheckpoints,
+  createThreadRecord, deriveThreadTitle, executeCheckpointUndoChain, isManuscriptRelPath,
+  isTrustedManuscriptCheckpoint, loadThreadsIndexSafe, loadVerifiedCheckpointsFile,
+  markThreadFileChangesUndone, writeSignedCheckpointsFile
 } from "./session-record-helpers";
 
 export { deriveThreadTitle };
@@ -58,6 +35,7 @@ export class AssistantSessionStore {
   readonly threadsDir: string;
   readonly threadsIndexPath: string;
   readonly checkpointsPath: string;
+  readonly undoJournalPath: string;
   readonly isolatedCheckpoints: boolean;
   readonly bookRoot: string | null;
   private readonly integrityKey: Buffer;
@@ -73,26 +51,28 @@ export class AssistantSessionStore {
     this.threadsIndexPath = join(this.sessionDir, "threads.json");
     const isolatedDir = options.checkpointsDir ? resolve(options.checkpointsDir) : null;
     this.isolatedCheckpoints = Boolean(isolatedDir && isolatedDir !== this.sessionDir);
-    this.checkpointsPath = isolatedDir
-      ? join(isolatedDir, "checkpoints.json")
-      : join(this.sessionDir, "checkpoints.json");
+    const ledgerDir = isolatedDir ?? this.sessionDir;
+    this.checkpointsPath = join(ledgerDir, "checkpoints.json");
+    this.undoJournalPath = join(ledgerDir, "undo-journal.json");
     this.bookRoot = options.bookRoot ?? null;
     this.integrityKey = options.integrityKey ?? resolveIntegrityKey(null);
     this.loadFromDisk();
   }
 
-  private createThreadObject(opts: {
-    id?: string;
-    title?: string;
-    modelId?: string;
-    modeId?: string;
-    lastTargetSignature?: string;
-    lastTargetLabel?: string;
-    acpSessionId?: string | null;
-    compactedSummary?: string;
-    messages?: AssistantMessage[];
-  } = {}): AssistantThreadDetail {
+  private createThreadObject(opts: Parameters<typeof createThreadRecord>[0] = {}): AssistantThreadDetail {
     return createThreadRecord(opts);
+  }
+
+  private markUndoneAcrossThreads(undoneSet: ReadonlySet<string>, threadIds: readonly string[]): void {
+    const knownThreadIds = new Set(this.threads.map((t) => t.id));
+    const touchedThreads = new Set([
+      this.activeThreadId,
+      ...threadIds.filter((tid) => isSafeThreadId(tid) && knownThreadIds.has(tid))
+    ]);
+    for (const tid of touchedThreads) {
+      const thread = tid === this.activeThreadId ? this.activeThread : this.readThreadFile(tid);
+      if (markThreadFileChangesUndone(thread, undoneSet)) this.saveThread(thread);
+    }
   }
 
   private loadFromDisk(): void {
@@ -135,6 +115,22 @@ export class AssistantSessionStore {
       this.checkpoints = migrated.items;
       if (this.checkpoints.length > 0) this.saveCheckpoints();
     }
+
+    const undoRecovered = recoverInterruptedUndoJournal({
+      journalPath: this.undoJournalPath,
+      bookRoot: this.bookRoot,
+      integrityKey: this.integrityKey,
+      checkpoints: this.checkpoints
+    });
+    if (undoRecovered.changed) {
+      this.saveCheckpoints();
+      const recSet = new Set(undoRecovered.recoveredIds);
+      this.markUndoneAcrossThreads(
+        recSet,
+        this.checkpoints.filter((c) => recSet.has(c.changeId)).map((c) => c.threadId)
+      );
+    }
+    if (undoRecovered.clearJournal) clearSealedUndoJournal(this.undoJournalPath);
   }
 
   private readThreadFile(threadId: string): AssistantThreadDetail {
@@ -279,7 +275,16 @@ export class AssistantSessionStore {
   }
 
   stagePendingCheckpoint(
-    meta: { relPath: string; existedBefore: boolean; beforeContent: string; afterContent: string },
+    meta: {
+      opKind?: "write" | "rename";
+      relPath: string;
+      renamedFrom?: string;
+      tempRenamePath?: string;
+      existedBefore: boolean;
+      beforeContent: string;
+      afterContent: string;
+      relatedFiles?: AssistantCheckpointRelatedFile[];
+    },
     summary = ""
   ): { changeId: string } {
     const changeId = randomUUID();
@@ -329,6 +334,7 @@ export class AssistantSessionStore {
       fileChange: {
         changeId,
         relPath: diff.relPath,
+        ...(diff.renamedFrom ? { renamedFrom: diff.renamedFrom } : {}),
         existedBefore: diff.existedBefore,
         addedLines: diff.addedLines,
         removedLines: diff.removedLines,
@@ -345,57 +351,50 @@ export class AssistantSessionStore {
   countLaterActiveChanges(checkpointId: string): number {
     const targetIdx = this.checkpoints.findIndex((c) => c.changeId === checkpointId);
     if (targetIdx < 0) return 0;
-    const relPath = this.checkpoints[targetIdx].relPath;
-    let count = 0;
-    for (let i = targetIdx + 1; i < this.checkpoints.length; i++) {
-      if (this.checkpoints[i].relPath === relPath && !this.checkpoints[i].undone) {
-        count++;
-      }
-    }
-    return count;
+    return collectLaterActiveCheckpoints(this.checkpoints, targetIdx).length;
   }
 
   /**
    * Restores the target checkpoint (and optionally all later active changes on the same file)
-   * in strict reverse chronological order via VaultBookAdapter.restoreSnapshot.
+   * in strict reverse chronological order via VaultBookAdapter.
    */
   undoCheckpoint(
     checkpointId: string,
     includeLater: boolean,
     adapter: VaultBookAdapter
-  ): { undoneIds: string[]; relPath: string } {
-    const targetIdx = this.checkpoints.findIndex((c) => c.changeId === checkpointId);
-    if (targetIdx < 0) {
-      throw new SandboxError("CHECKPOINT_NOT_FOUND", `找不到修改快照: ${checkpointId}`);
+  ): { undoneIds: string[]; relPath: string; renamedPairs: Array<{ from: string; to: string }>; touchedRelatedPaths: string[] } {
+    if (existsSync(this.undoJournalPath)) {
+      throw new SandboxError("CHECKPOINT_CONFLICT", "检测到未完成恢复的撤回日志，已阻止新撤回，请先重启恢复或通过时光机核对");
     }
+    const targetIdx = this.checkpoints.findIndex((c) => c.changeId === checkpointId);
+    if (targetIdx < 0) throw new SandboxError("CHECKPOINT_NOT_FOUND", `找不到修改快照: ${checkpointId}`);
 
     const target = this.checkpoints[targetIdx];
-    const laterCount = this.countLaterActiveChanges(checkpointId);
-    if (laterCount > 0 && !includeLater) {
-      throw new SandboxError(
-        "LATER_CHANGES_EXIST",
-        `文件 ${target.relPath} 在此之后还有 ${laterCount} 次修改，需确认逆序批量撤回。`
-      );
+    const later = collectLaterActiveCheckpoints(this.checkpoints, targetIdx);
+    if (later.length > 0 && !includeLater) {
+      throw new SandboxError("LATER_CHANGES_EXIST", `文件 ${target.relPath} 在此之后还有 ${later.length} 次修改，需确认逆序批量撤回。`);
     }
 
-    const toUndo: AssistantCheckpoint[] = [];
-    for (let i = this.checkpoints.length - 1; i >= targetIdx; i--) {
-      const cp = this.checkpoints[i];
-      if (cp.relPath === target.relPath && !cp.undone) {
-        toUndo.push(cp);
-      }
-    }
-    if (toUndo.length === 0) {
-      throw new SandboxError("CHECKPOINT_ALREADY_UNDONE", "该修改快照已被撤回");
-    }
+    const toUndo: AssistantCheckpoint[] = [...later].reverse();
+    if (!target.undone) toUndo.push(target);
+    if (toUndo.length === 0) throw new SandboxError("CHECKPOINT_ALREADY_UNDONE", "该修改快照已被撤回");
     if (toUndo.some((cp) => cp.pending)) {
-      throw new SandboxError(
-        "CHECKPOINT_CONFLICT",
-        "存在未完成确认或对账冲突的修改快照，请通过时光机人工核对后恢复"
-      );
+      throw new SandboxError("CHECKPOINT_CONFLICT", "存在未完成确认或对账冲突的修改快照，请通过时光机人工核对后恢复");
     }
 
-    const touchesManuscript = toUndo.some((cp) => isManuscriptRelPath(cp.relPath));
+    const touchesManuscript = toUndo.some((cp) => {
+      if (checkpointTouchesManuscript(cp)) return true;
+      const paths = [cp.relPath, ...(cp.renamedFrom ? [cp.renamedFrom] : []), ...(cp.relatedFiles ?? []).map((r) => r.relPath)];
+      for (const p of paths) {
+        try {
+          const resolved = adapter.resolveBookPath(p, { allowManuscript: true, allowConfigJson: true });
+          if (isManuscriptRelPath(resolved.canonicalRel)) return true;
+        } catch {
+          // Non-manuscript or invalid paths will be caught in preflight
+        }
+      }
+      return false;
+    });
     if (
       touchesManuscript &&
       !toUndo.every((cp) =>
@@ -408,31 +407,42 @@ export class AssistantSessionStore {
       );
     }
 
-    const plannedRestores = planCheckpointUndoRestores(toUndo, adapter, {
-      allowManuscriptWrite: touchesManuscript
-    });
-
-    for (const restore of plannedRestores) {
-      adapter.restoreSnapshot(restore, { allowManuscriptWrite: touchesManuscript });
+    let journalWritten = false;
+    let undoResult: { renamedPairs: Array<{ from: string; to: string }>; touchedRelatedPaths: string[]; rollbackDisk: () => boolean };
+    try {
+      undoResult = executeCheckpointUndoChain(toUndo, adapter, {
+        allowManuscriptWrite: touchesManuscript,
+        onJournalReady: (journal) => {
+          writeSealedUndoJournal(this.undoJournalPath, journal, this.bookRoot, this.integrityKey);
+          journalWritten = true;
+        },
+        onBeforeRollback: (rollbackJournal) => {
+          if (journalWritten) {
+            writeSealedUndoJournal(this.undoJournalPath, rollbackJournal, this.bookRoot, this.integrityKey);
+          }
+        }
+      });
+    } catch (err) {
+      const rollbackClean = Boolean(err && typeof err === "object" && (err as { rollbackClean?: unknown }).rollbackClean === true);
+      if (journalWritten && rollbackClean) clearSealedUndoJournal(this.undoJournalPath);
+      throw err;
     }
 
-    for (const cp of toUndo) {
-      cp.undone = true;
+    const { renamedPairs, touchedRelatedPaths, rollbackDisk } = undoResult;
+    try {
+      const nextCheckpoints = this.checkpoints.map((cp) =>
+        toUndo.some((u) => u.changeId === cp.changeId) ? { ...cp, undone: true } : cp
+      );
+      this.saveCheckpoints(nextCheckpoints);
+    } catch (err) {
+      if (rollbackDisk()) { try { clearSealedUndoJournal(this.undoJournalPath); } catch { /* ignore */ } }
+      throw err;
     }
-    this.saveCheckpoints();
+    // Ledger commit succeeded — end rollback window immediately; journal cleanup is independent
+    try { clearSealedUndoJournal(this.undoJournalPath); } catch { /* startup recovery clears safely */ }
 
     const undoneSet = new Set(toUndo.map((c) => c.changeId));
-    const knownThreadIds = new Set(this.threads.map((t) => t.id));
-    const touchedThreads = new Set([
-      this.activeThreadId,
-      ...toUndo.map((c) => c.threadId).filter((tid) => isSafeThreadId(tid) && knownThreadIds.has(tid))
-    ]);
-
-    for (const tid of touchedThreads) {
-      const thread = tid === this.activeThreadId ? this.activeThread : this.readThreadFile(tid);
-      if (markThreadFileChangesUndone(thread, undoneSet)) this.saveThread(thread);
-    }
-
-    return { undoneIds: Array.from(undoneSet), relPath: target.relPath };
+    this.markUndoneAcrossThreads(undoneSet, toUndo.map((c) => c.threadId));
+    return { undoneIds: Array.from(undoneSet), relPath: target.relPath, renamedPairs, touchedRelatedPaths };
   }
 }

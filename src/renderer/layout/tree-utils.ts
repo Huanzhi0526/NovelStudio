@@ -73,3 +73,21 @@ export function resolveInlineRenameSubmitName(
 
   return nextName !== data.name ? nextName : null;
 }
+
+const descendantDocCountCache = new WeakMap<FileTreeNode, number>();
+
+/**
+ * Recursively counts descendant documents (`kind === "file"` only, excluding folders).
+ * Memoized per `FileTreeNode` reference via WeakMap.
+ */
+export function countDescendantDocuments(node: FileTreeNode): number {
+  if (node.kind === "file") return 1;
+  const cached = descendantDocCountCache.get(node);
+  if (cached !== undefined) return cached;
+  let count = 0;
+  for (const child of node.children ?? []) {
+    count += countDescendantDocuments(child);
+  }
+  descendantDocCountCache.set(node, count);
+  return count;
+}

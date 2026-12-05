@@ -74,7 +74,7 @@ export function FileChangeDiffCard({ change, busy = false }: FileChangeDiffCardP
   const countLaterChanges = useAssistantStore((s) => s.countLaterChanges);
   const undoCheckpoint = useAssistantStore((s) => s.undoCheckpoint);
 
-  const [expanded, setExpanded] = useState(!change.undone);
+  const [expanded, setExpanded] = useState(false);
   const [confirmLaterCount, setConfirmLaterCount] = useState<number | null>(null);
   const [undoing, setUndoing] = useState(false);
 
@@ -83,8 +83,10 @@ export function FileChangeDiffCard({ change, busy = false }: FileChangeDiffCardP
   const handleOpenFile = () => {
     if (!snapshot) return;
     const book = snapshot.books.find((b) => b.id === activeBookId) ?? snapshot.books[0];
+    const effectiveRelPath =
+      change.undone && change.renamedFrom ? change.renamedFrom : change.relPath;
     const targetRel =
-      snapshot.mode === "single-book" || !book ? change.relPath : `${book.id}/${change.relPath}`;
+      snapshot.mode === "single-book" || !book ? effectiveRelPath : `${book.id}/${effectiveRelPath}`;
     void openWorkspaceTab(targetRel);
   };
 
@@ -115,6 +117,7 @@ export function FileChangeDiffCard({ change, busy = false }: FileChangeDiffCardP
           className="ns-icon-btn"
           style={{ width: 20, height: 20 }}
           onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
           aria-label={expanded ? "折叠差异" : "展开差异"}
         >
           {expanded ? <CaretDown size={12} /> : <CaretRight size={12} />}
@@ -122,19 +125,38 @@ export function FileChangeDiffCard({ change, busy = false }: FileChangeDiffCardP
 
         <GitDiff size={13} style={{ color: "var(--accent-primary)", flexShrink: 0 }} />
 
+        {change.renamedFrom && (
+          <span
+            className="ns-asst-undone-badge"
+            style={{ color: "var(--accent-text)", backgroundColor: "var(--accent-soft)", flexShrink: 0 }}
+          >
+            重命名
+          </span>
+        )}
+
         <button
           type="button"
           className="ns-asst-diff-file"
           onClick={handleOpenFile}
-          title={`在主编辑器中打开 ${change.relPath}`}
+          title={
+            change.renamedFrom
+              ? `${change.renamedFrom} → ${change.relPath}（点击在主编辑器中打开）`
+              : `在主编辑器中打开 ${change.relPath}`
+          }
         >
-          {change.relPath}
+          {change.renamedFrom ? `${change.renamedFrom} → ${change.relPath}` : change.relPath}
         </button>
 
-        <span className="ns-asst-diff-counts">
+        <button
+          type="button"
+          className="ns-asst-diff-counts"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          title={expanded ? "折叠差异详情" : "展开差异详情"}
+        >
           <span className="is-add">+{change.addedLines}</span>
           <span className="is-del">-{change.removedLines}</span>
-        </span>
+        </button>
 
         {change.undone ? (
           <span className="ns-asst-undone-badge">已撤回</span>

@@ -139,9 +139,14 @@ describe("update-source-resolver SSRF & tiered source rules", () => {
       "win32"
     );
     // User-configured customUpdateBaseUrl is never an independent silent-install trust root:
-    // authoritative metadata comes from compiled-in official endpoints or GitHub, while
-    // user custom URL stays in mirrors for metadata and #1 in verified binary downloads.
+    // authoritative metadata comes from compiled-in official endpoints (huanzhi.me) first, then GitHub,
+    // while user custom URL stays in mirrors for metadata and #1 in verified binary downloads.
     expect(autoPlan.authoritative[0]).toMatchObject({
+      url: "https://huanzhi.me/releases/latest/release-meta.json",
+      kind: "official-custom",
+      trustLevel: "authoritative"
+    });
+    expect(autoPlan.authoritative.find((c) => c.kind === "github-direct")).toMatchObject({
       url: `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/release-meta.json`,
       kind: "github-direct",
       trustLevel: "authoritative"
@@ -627,11 +632,17 @@ describe("scripts/generate-release-meta.mjs", () => {
       "linux-x64-deb",
       "win32-x64-nsis"
     ]);
+    const winBlockmapBuf = Buffer.from("ignored-blockmap");
     expect(manifest.assets["win32-x64-nsis"]).toEqual({
       file: "Centaurea-0.7.0-win-x64.exe",
       size: winExe.byteLength,
       sha512: sha512Base64(winExe),
-      sha256: createHash("sha256").update(winExe).digest("hex")
+      sha256: createHash("sha256").update(winExe).digest("hex"),
+      blockmap: {
+        file: "Centaurea-0.7.0-win-x64.exe.blockmap",
+        size: winBlockmapBuf.byteLength,
+        sha256: createHash("sha256").update(winBlockmapBuf).digest("hex")
+      }
     });
     expect(existsSync(outPath)).toBe(true);
     const written = JSON.parse(readFileSync(outPath, "utf8"));

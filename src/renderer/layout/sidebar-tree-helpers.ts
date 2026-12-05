@@ -5,6 +5,9 @@ import { cleanMarkdownForPureCopy } from "../../shared/markdown-clean";
 import type { BookContextInfo, FileTreeNode, WorkspaceMode, WorkspaceSnapshot } from "../../shared/types";
 import { toBookRelPath } from "../stores/board-store";
 import { useCardStore } from "../stores/card-store";
+import { countDescendantDocuments } from "./tree-utils";
+
+export { countDescendantDocuments };
 
 export function closeOtherOpenFolders(
   nodes: readonly NodeApi<FileTreeNode>[] | null | undefined,

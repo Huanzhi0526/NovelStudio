@@ -1,4 +1,5 @@
 import { MANUSCRIPT_DIR_NAME } from "./brand";
+import type { WorkspaceMode } from "./types";
 
 export type DocCreateCategory = "chapter" | "character" | "setting" | "outline" | "canvas";
 
@@ -56,6 +57,19 @@ export const DOC_CREATE_CATEGORIES: readonly DocCategorySpec[] = [
 
 export function getDocCategorySpec(category: DocCreateCategory): DocCategorySpec {
   return DOC_CREATE_CATEGORIES.find((c) => c.id === category) ?? DOC_CREATE_CATEGORIES[0];
+}
+
+/**
+ * Returns true only when `relPath` belongs to a book's manuscript prose (`正文/`) directory.
+ * Non-manuscript documents (`大纲/`, `人物/`, `设定/`, `资料/`, `AGENTS.md`, `创作日志.md`, etc.) return false.
+ */
+export function isManuscriptProsePath(relPath: string, workspaceMode: WorkspaceMode): boolean {
+  const normalized = relPath.replace(/\\/g, "/").replace(/^\.\//, "");
+  const parts = normalized.split("/").filter(Boolean);
+  if (workspaceMode === "vault") {
+    return parts.length >= 2 && parts[1] === MANUSCRIPT_DIR_NAME;
+  }
+  return parts.length >= 1 && parts[0] === MANUSCRIPT_DIR_NAME;
 }
 
 /**

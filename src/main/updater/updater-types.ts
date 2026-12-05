@@ -1,3 +1,4 @@
+import type { ReleaseMetaBlockmap } from "../../shared/updater-types";
 import type {
   ReleaseMetaManifest,
   UpdateSourcePreferences,
@@ -30,6 +31,8 @@ export interface NativeAutoUpdaterLike {
   autoRunAppAfterInstall?: boolean;
   allowPrerelease?: boolean;
   disableWebInstaller?: boolean;
+  disableDifferentialDownload?: boolean;
+  setFeedURL?: (options: { provider: "generic"; url: string; channel?: string }) => void;
   logger?: {
     info: (...args: unknown[]) => void;
     warn: (...args: unknown[]) => void;
@@ -44,7 +47,7 @@ export interface NativeAutoUpdaterLike {
   on(event: "error", listener: (error: Error) => void): unknown;
   removeAllListeners?(event?: string): unknown;
   checkForUpdates(): Promise<unknown>;
-  downloadUpdate(): Promise<unknown>;
+  downloadUpdate(cancellationToken?: unknown): Promise<string[] | unknown>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
 }
 
@@ -90,4 +93,7 @@ export interface PendingVerifiedAsset {
   file: string;
   size: number;
   sha512: string;
+  sourceKind?: "official-custom" | "github-direct";
+  sourceBaseUrl?: string;
+  blockmap?: ReleaseMetaBlockmap;
 }

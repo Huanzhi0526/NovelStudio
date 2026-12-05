@@ -171,11 +171,13 @@ export class MainWindowManager {
 
   broadcastEntriesRenamed = (
     workspaceRoot: string,
-    pairs: readonly WorkspaceRenamedPair[]
+    pairs: readonly WorkspaceRenamedPair[],
+    bookRoot?: string
   ): void => {
     broadcastEntriesRenamedToWindows({
       workspaceRoot,
       pairs,
+      ...(bookRoot ? { bookRoot } : {}),
       isMainWindowSender: this.isMainWindowSender,
       getActiveWorkspaceRoot: this.getActiveWorkspaceRoot,
       popoutFileBindings: this.popoutFileBindings,

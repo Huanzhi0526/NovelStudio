@@ -52,6 +52,7 @@ export interface AssistantToolStep extends ToolStepLike {}
 export interface AssistantFileChange {
   changeId: string;
   relPath: string;
+  renamedFrom?: string;
   existedBefore: boolean;
   addedLines: number;
   removedLines: number;
@@ -113,16 +114,27 @@ export interface AssistantThreadDetail {
   messages: AssistantMessage[];
 }
 
+export interface AssistantCheckpointRelatedFile {
+  relPath: string;
+  existedBefore: boolean;
+  beforeContent: string;
+  afterContent: string;
+}
+
 export interface AssistantCheckpoint {
   changeId: string;
   threadId: string;
   bookRoot?: string;
   origin?: "controlled-tool";
   pending?: boolean;
+  opKind?: "write" | "rename";
   relPath: string;
+  renamedFrom?: string;
+  tempRenamePath?: string;
   existedBefore: boolean;
   beforeContent: string;
   afterContent: string;
+  relatedFiles?: AssistantCheckpointRelatedFile[];
   addedLines: number;
   removedLines: number;
   diffLines: LineDiffOp[];

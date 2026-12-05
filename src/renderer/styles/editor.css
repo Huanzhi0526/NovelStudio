@@ -2,5 +2,6 @@
 @import "./editor/pane-chrome.css";
 @import "./editor/cm6-prose.css";
 @import "./editor/live-preview-widgets.css";
+@import "./editor/live-preview-tables.css";
 @import "./editor/expansion-foreshadow.css";
 @import "./editor/drawers-menus.css";

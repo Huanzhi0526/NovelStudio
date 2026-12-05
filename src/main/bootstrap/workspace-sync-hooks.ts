@@ -1,3 +1,4 @@
+import { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -5,19 +6,22 @@ import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import type { WorkspaceRenamedPair } from "../../shared/types";
 import type { AssistantService } from "../agent/assistant-service";
 import { syncBookBoardLinks } from "../book/board-link-sync";
+import { isStrictlyInside } from "../book/book-sandbox-fs";
 import { syncBookCardLinks } from "../book/card-store";
-import { syncBookForeshadowLinks } from "../book/foreshadow-store";
+import { readBookForeshadows, syncBookForeshadowLinks } from "../book/foreshadow-store";
 import type { BookTimeMachineService } from "../book/time-machine";
 import { detectWorkspaceMode } from "../book/workspace-scope";
 import type { WorkspaceIpcControllerDeps } from "../ipc/workspace-ipc";
+import { broadcastWorkspaceChangedToWindows } from "../ipc/workspace-request-helpers";
 import type { KbConnectorStore } from "../reference/kb-connector-store";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
-import { canonicalizePath } from "../utils/path-utils";
+import { canonicalizePath, sameCanonicalPath, toPosixRel } from "../utils/path-utils";
 import type { DraftRecoveryStore } from "../workspace/draft-recovery-store";
 import type { MainWindowManager } from "./window-manager";
 
 export interface WorkspaceSyncHooksDeps {
   windowManager: MainWindowManager;
+  getActiveWorkspaceRoot?: () => string | null;
   getAssistantService: () => AssistantService | null;
   getTimeMachineService: () => BookTimeMachineService | null;
   getDraftStore: () => DraftRecoveryStore | null;
@@ -34,7 +38,14 @@ type WorkspaceSyncCallbacks = Pick<
   | "beforeDeleteBook"
   | "afterDeleteBook"
   | "onBookCreatedBindKbs"
->;
+> & {
+  onAssistantFileRenamed: (event: {
+    bookId: string;
+    bookRoot: string;
+    oldRelPath: string;
+    newRelPath: string;
+  }) => void;
+};
 
 export function createWorkspaceSyncHooks(deps: WorkspaceSyncHooksDeps): WorkspaceSyncCallbacks {
   const { windowManager } = deps;
@@ -273,6 +284,55 @@ export function createWorkspaceSyncHooks(deps: WorkspaceSyncHooksDeps): Workspac
       }
       if (boundAny) {
         void deps.getAssistantService()?.notifyConfigChanged();
+      }
+    },
+
+    onAssistantFileRenamed: ({ bookId, bookRoot, oldRelPath, newRelPath }) => {
+      try {
+        const canonicalBook = canonicalizePath(bookRoot);
+        const oldParts = oldRelPath.split("/").filter(Boolean);
+        if (oldParts[0] === MANUSCRIPT_DIR_NAME && oldParts.length >= 2) {
+          deps.getTimeMachineService()?.migratePathPrefix(canonicalBook, oldRelPath, newRelPath);
+        }
+        const fsPath = join(canonicalBook, ".novel-studio", "foreshadows.json");
+        if (existsSync(fsPath)) {
+          windowManager.broadcastToBookWindows(canonicalBook, "foreshadow:changed", {
+            bookId,
+            bookRoot: canonicalBook,
+            store: readBookForeshadows(canonicalBook)
+          });
+        }
+        const activeRoot = deps.getActiveWorkspaceRoot?.();
+        if (!activeRoot) return;
+        const canonicalWs = canonicalizePath(activeRoot);
+        let wsFrom = "";
+        let wsTo = "";
+        if (sameCanonicalPath(canonicalWs, canonicalBook)) {
+          wsFrom = oldRelPath;
+          wsTo = newRelPath;
+        } else if (isStrictlyInside(canonicalWs, canonicalBook)) {
+          const prefix = toPosixRel(canonicalWs, canonicalBook);
+          wsFrom = `${prefix}/${oldRelPath}`;
+          wsTo = `${prefix}/${newRelPath}`;
+        }
+        if (!wsFrom || !wsTo || wsFrom === wsTo) return;
+        const pairs: WorkspaceRenamedPair[] = [{ from: wsFrom, to: wsTo }];
+        windowManager.remapPopoutFileBindings(canonicalWs, pairs);
+        deps.getDraftStore()?.migrateRelPaths(canonicalWs, pairs);
+        windowManager.broadcastEntriesRenamed(canonicalWs, pairs, canonicalBook);
+        broadcastWorkspaceChangedToWindows({
+          windows: BrowserWindow.getAllWindows(),
+          events: [
+            { type: "unlink", relPath: wsFrom, workspaceRoot: canonicalWs },
+            { type: "add", relPath: wsTo, workspaceRoot: canonicalWs }
+          ],
+          isMainSender: windowManager.isMainWindowSender,
+          activeRoot: canonicalWs,
+          getPopoutFileBinding: (wcId) => windowManager.popoutFileBindings.get(wcId) ?? null,
+          getPopoutBoardBinding: (wcId) => windowManager.popoutBoardBindings.get(wcId) ?? null
+        });
+      } catch (err) {
+        console.error("[NovelStudio] onAssistantFileRenamed sync failed:", err);
       }
     }
   };

@@ -1,6 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL } from "../../shared/brand";
+import { pinnedHttpsFetch, type PinnedAddress } from "./pinned-https-transport";
 
 export const MAX_UPDATE_INSTALLER_BYTES = 512 * 1024 * 1024;
 export const MAX_SAFE_REDIRECT_HOPS = 6;
@@ -222,31 +223,62 @@ export function isAllowedPublicIp(address: string): boolean {
   return false;
 }
 
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    const reason = signal.reason;
+    return Promise.reject(reason instanceof Error ? reason : new Error(String(reason ?? "请求已取消")));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      const reason = signal.reason;
+      reject(reason instanceof Error ? reason : new Error(String(reason ?? "请求已取消")));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 export async function assertPublicHostnameResolvesSafely(
   hostname: string,
-  lookupImpl?: DnsLookupImpl
-): Promise<void> {
+  lookupImpl?: DnsLookupImpl,
+  signal?: AbortSignal
+): Promise<PinnedAddress[]> {
   const bare = hostname.trim().replace(/^\[|\]$/g, "").toLowerCase();
   if (isDisallowedUpdateHostname(bare)) {
     throw new Error(`禁止连接受限或内网更新主机 (${bare})`);
   }
-  if (isIP(bare) !== 0) {
+  const ipVer = isIP(bare);
+  if (ipVer !== 0) {
     if (!isAllowedPublicIp(bare)) {
       throw new Error(`禁止连接私网或回环地址 (${bare})`);
     }
-    return;
+    return [{ address: bare, family: ipVer }];
   }
   const resolver: DnsLookupImpl =
     lookupImpl ?? ((host) => dnsLookup(host, { all: true, verbatim: true }));
-  const records = await resolver(bare);
+  const records = await raceWithAbort(resolver(bare), signal);
   if (!records || records.length === 0) {
     throw new Error(`无法解析更新服务器主机名 (${bare})`);
   }
+  const vetted: PinnedAddress[] = [];
   for (const rec of records) {
     if (!isAllowedPublicIp(rec.address)) {
       throw new Error(`更新服务器主机 (${bare}) 解析到了私网或保留地址，已拦截`);
     }
+    vetted.push({ address: rec.address, family: rec.family });
   }
+  return vetted;
 }
 
 export function validateRuntimeTransferUrl(
@@ -329,16 +361,31 @@ export async function fetchWithSafeRedirects(
     if (options.authoritativeOnly && !isAuthoritativeRedirectHost(parsed.hostname)) {
       throw new Error(`权威更新请求被重定向至非官方主机 (${parsed.hostname})，已拒绝`);
     }
+    let vettedAddresses: PinnedAddress[] = [];
     if (options.verifyDns || options.lookupImpl) {
-      await assertPublicHostnameResolvesSafely(parsed.hostname, options.lookupImpl);
+      vettedAddresses = await assertPublicHostnameResolvesSafely(
+        parsed.hostname,
+        options.lookupImpl,
+        options.signal
+      );
     }
 
-    const res = await options.fetchImpl(validated.normalized, {
-      method: "GET",
-      headers: options.headers,
-      redirect: "manual",
-      signal: options.signal
-    });
+    const usePinnedTransport =
+      Boolean(options.verifyDns) &&
+      options.fetchImpl === globalThis.fetch &&
+      vettedAddresses.length > 0;
+    const res = usePinnedTransport
+      ? await pinnedHttpsFetch(validated.normalized, {
+          headers: options.headers,
+          signal: options.signal,
+          pinned: vettedAddresses[0]
+        })
+      : await options.fetchImpl(validated.normalized, {
+          method: "GET",
+          headers: options.headers,
+          redirect: "manual",
+          signal: options.signal
+        });
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers?.get?.("location");
@@ -368,4 +415,29 @@ export function isSafeArtifactFilename(fileName: string): boolean {
   const trimmed = fileName.trim();
   if (!trimmed || trimmed.includes("..")) return false;
   return SAFE_ARTIFACT_NAME_RE.test(trimmed);
+}
+
+export function parseSafeBlockmapMeta(
+  raw: unknown
+): { file: string; size: number; sha256: string; embedded?: boolean } | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  if (
+    typeof rec.file === "string" &&
+    isSafeArtifactFilename(rec.file) &&
+    typeof rec.size === "number" &&
+    Number.isSafeInteger(rec.size) &&
+    rec.size > 0 &&
+    rec.size <= MAX_UPDATE_INSTALLER_BYTES &&
+    typeof rec.sha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(rec.sha256.trim())
+  ) {
+    return {
+      file: rec.file.trim(),
+      size: rec.size,
+      sha256: rec.sha256.trim().toLowerCase(),
+      ...(rec.embedded === true ? { embedded: true } : {})
+    };
+  }
+  return undefined;
 }

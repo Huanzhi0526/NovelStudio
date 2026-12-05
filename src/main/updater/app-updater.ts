@@ -2,76 +2,31 @@ import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_RELEASES_URL } from "../../shared/brand";
-import type {
-  UpdateChannelMode,
-  UpdateSourcePreferences,
-  UpdateStateSnapshot
-} from "../../shared/types";
-import { bindNativeAutoUpdaterEvents, loadElectronAutoUpdater } from "./native-updater-bridge";
+import type { UpdateChannelMode, UpdateSourcePreferences, UpdateStateSnapshot } from "../../shared/types";
+import { runDifferentialWithFallbackFlow } from "./differential-updater";
+import { bindNativeAutoUpdaterEvents, loadElectronAutoUpdater, runInjectedNativeCheckFlow } from "./native-updater-bridge";
 import {
-  compareSemver,
-  detectUpdateSupportMode,
-  formatUpdaterError,
-  normalizeReleaseNotes,
-  parseLatestYamlToManifest,
-  parseSemverParts,
-  sanitizeReleaseUrl
+  compareSemver, detectUpdateSupportMode, formatUpdaterError, normalizeReleaseNotes,
+  parseLatestYamlToManifest, parseSemverParts, sanitizeReleaseUrl
 } from "./release-manifest-parser";
-import {
-  isAllowedExternalDownloadUrl,
-  normalizeUpdateChannelMode,
-  resolveBestDownloadUrl,
-  type DnsLookupImpl
-} from "./update-source-resolver";
-import {
-  runNativeFallbackDownloadFlow,
-  runTieredSourceCheckFlow,
-  runVerifiedDownloadFlow,
-  runVerifiedOrNativeInstall
-} from "./updater-state-helpers";
+import { isAllowedExternalDownloadUrl, normalizeUpdateChannelMode, resolveBestDownloadUrl } from "./update-source-resolver";
+import { runNativeFallbackDownloadFlow, runTieredSourceCheckFlow, runVerifiedOrNativeInstall } from "./updater-state-helpers";
 import {
   DEFAULT_STARTUP_CHECK_DELAY_MS,
-  type AppUpdaterServiceOptions,
-  type NativeAutoUpdaterLike,
-  type NativeDownloadProgressLike,
-  type NativeUpdateInfoLike,
-  type PendingVerifiedAsset
+  type AppUpdaterServiceOptions, type NativeAutoUpdaterLike, type NativeDownloadProgressLike,
+  type NativeUpdateInfoLike, type PendingVerifiedAsset
 } from "./updater-types";
 
 export {
-  compareSemver,
-  DEFAULT_STARTUP_CHECK_DELAY_MS,
-  detectUpdateSupportMode,
-  formatUpdaterError,
-  normalizeReleaseNotes,
-  parseLatestYamlToManifest,
-  parseSemverParts,
-  sanitizeReleaseUrl,
-  type AppUpdaterServiceOptions,
-  type NativeAutoUpdaterLike,
-  type NativeDownloadProgressLike,
-  type NativeUpdateInfoLike
+  compareSemver, DEFAULT_STARTUP_CHECK_DELAY_MS, detectUpdateSupportMode, formatUpdaterError,
+  normalizeReleaseNotes, parseLatestYamlToManifest, parseSemverParts, sanitizeReleaseUrl,
+  type AppUpdaterServiceOptions, type NativeAutoUpdaterLike, type NativeDownloadProgressLike, type NativeUpdateInfoLike
 };
 
 export class AppUpdaterService {
   private state: UpdateStateSnapshot;
-  private readonly isPackaged: boolean;
-  private readonly platform: NodeJS.Platform;
-  private readonly arch: string;
-  private readonly env: NodeJS.ProcessEnv;
-  private readonly userDataDir: string;
-  private readonly getSourcePreferences?: () => UpdateSourcePreferences;
+  private readonly options: AppUpdaterServiceOptions;
   private overrideSourcePreferences: UpdateSourcePreferences | null = null;
-  private readonly launchVerifiedInstaller?: (filePath: string) => Promise<void>;
-  private readonly onStateChange?: (state: UpdateStateSnapshot) => void;
-  private readonly prepareForInstallQuit?: () => Promise<boolean | void>;
-  private readonly onInstallQuitFailed?: () => void;
-  private readonly openExternalUrl?: (url: string) => Promise<void>;
-  private readonly fetchImpl: typeof fetch;
-  private readonly lookupImpl?: DnsLookupImpl;
-  private readonly verifyDns: boolean;
-  private readonly hasCustomFetch: boolean;
-  private readonly hasInjectedNativeUpdater: boolean;
   private nativeUpdater: NativeAutoUpdaterLike | null | undefined;
   private nativeBound = false;
   private nativeUpdaterChecked = false;
@@ -85,8 +40,21 @@ export class AppUpdaterService {
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingVerifiedAsset: PendingVerifiedAsset | null = null;
   private verifiedInstallerPath: string | null = null;
+  private activeNativeOpEpoch: number | null = null;
+  private nativeDownloadVerifiedEpoch: number | null = null;
+  private activeNativeCancel: (() => void) | null = null;
+  private nativeSourceLabel: string | undefined = undefined;
+  private readonly platform: NodeJS.Platform;
+  private readonly arch: string;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly userDataDir: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly verifyDns: boolean;
+  private readonly hasCustomFetch: boolean;
+  private readonly hasInjectedNativeUpdater: boolean;
 
   constructor(options: AppUpdaterServiceOptions) {
+    this.options = options;
     this.platform = options.platform ?? process.platform;
     this.arch = options.arch ?? (this.platform === "win32" ? "x64" : process.arch);
     this.env = options.env ?? process.env;
@@ -103,17 +71,9 @@ export class AppUpdaterService {
       env: this.env
     });
 
-    this.isPackaged = options.isPackaged;
     this.userDataDir = options.userDataDir ?? tmpdir();
-    this.getSourcePreferences = options.getSourcePreferences;
-    this.launchVerifiedInstaller = options.launchVerifiedInstaller;
-    this.onStateChange = options.onStateChange;
-    this.prepareForInstallQuit = options.prepareForInstallQuit;
-    this.onInstallQuitFailed = options.onInstallQuitFailed;
-    this.openExternalUrl = options.openExternalUrl;
     this.hasCustomFetch = Boolean(options.fetchImpl);
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.lookupImpl = options.lookupImpl;
     this.verifyDns = options.verifyDns ?? !options.fetchImpl;
     this.hasInjectedNativeUpdater = Boolean(options.nativeUpdater);
     this.nativeUpdater = options.nativeUpdater;
@@ -130,7 +90,7 @@ export class AppUpdaterService {
   }
 
   private resolveSourcePreferences(): UpdateSourcePreferences {
-    const base = this.getSourcePreferences?.() ?? {};
+    const base = this.options.getSourcePreferences?.() ?? {};
     return this.overrideSourcePreferences ? { ...base, ...this.overrideSourcePreferences } : base;
   }
 
@@ -163,6 +123,13 @@ export class AppUpdaterService {
     this.pendingVerifiedAsset = null;
     this.verifiedInstallerPath = null;
     this.nativeUpdaterChecked = false;
+    this.activeNativeOpEpoch = null;
+    this.nativeDownloadVerifiedEpoch = null;
+    if (this.activeNativeCancel) {
+      try { this.activeNativeCancel(); } catch { /* ignore */ }
+      this.activeNativeCancel = null;
+    }
+    this.nativeSourceLabel = undefined;
 
     return this.emitState({
       status: "idle",
@@ -185,7 +152,7 @@ export class AppUpdaterService {
       clearTimeout(this.startupTimer);
       this.startupTimer = null;
     }
-    if (!enabled || !this.isPackaged) return;
+    if (!enabled || !this.options.isPackaged) return;
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       void this.checkForUpdates({ silent: true });
@@ -202,12 +169,18 @@ export class AppUpdaterService {
       this.activeDownloadController.abort(new Error("应用退出，已取消更新下载"));
       this.activeDownloadController = null;
     }
+    this.activeNativeOpEpoch = null;
+    this.nativeDownloadVerifiedEpoch = null;
+    if (this.activeNativeCancel) {
+      try { this.activeNativeCancel(); } catch { /* ignore */ }
+      this.activeNativeCancel = null;
+    }
   }
 
   private emitState(patch: Partial<UpdateStateSnapshot>): UpdateStateSnapshot {
     this.state = { ...this.state, ...patch };
     const snapshot = this.getState();
-    this.onStateChange?.(snapshot);
+    this.options.onStateChange?.(snapshot);
     return snapshot;
   }
 
@@ -226,15 +199,20 @@ export class AppUpdaterService {
           this.verifiedInstallerPath = null;
         },
         getLastProgressEmitMs: () => this.lastProgressEmitMs,
-        setLastProgressEmitMs: (ms) => {
-          this.lastProgressEmitMs = ms;
-        },
+        setLastProgressEmitMs: (ms) => { this.lastProgressEmitMs = ms; },
         isInstalling: () => this.installing,
         clearInstallingAndNotifyFailure: () => {
           this.installing = false;
-          this.onInstallQuitFailed?.();
+          this.options.onInstallQuitFailed?.();
         },
-        isActiveCheckSilent: () => this.activeCheckSilent
+        isActiveCheckSilent: () => this.activeCheckSilent,
+        isNativeOpActive: () => this.activeNativeOpEpoch !== null && this.activeNativeOpEpoch === this.sourceEpoch,
+        onNativeDownloadVerified: () => {
+          if (this.activeNativeOpEpoch !== null && this.activeNativeOpEpoch === this.sourceEpoch) {
+            this.nativeDownloadVerifiedEpoch = this.sourceEpoch;
+          }
+        },
+        getNativeSourceLabel: () => this.nativeSourceLabel
       });
     }
     return updater;
@@ -256,27 +234,14 @@ export class AppUpdaterService {
       this.emitState({ status: "checking", channelMode, errorMessage: undefined });
 
       if (this.state.supportMode === "native" && this.hasInjectedNativeUpdater && !this.hasCustomFetch) {
-        try {
-          const updater = await this.ensureNativeUpdater();
-          await updater.checkForUpdates();
-          this.nativeUpdaterChecked = true;
-          if (this.state.status === "checking") {
-            this.emitState({
-              status: "not-available",
-              trustLevel: "authoritative",
-              checkedAt: new Date().toISOString()
-            });
-          }
-          return this.getState();
-        } catch (err) {
-          this.nativeUpdaterChecked = false;
-          if (silent) return this.emitState({ status: "idle", errorMessage: undefined });
-          return this.emitState({
-            status: "error",
-            errorMessage: formatUpdaterError(err),
-            checkedAt: new Date().toISOString()
-          });
-        }
+        this.activeNativeOpEpoch = checkEpoch;
+        return runInjectedNativeCheckFlow({
+          silent,
+          ensureNativeUpdater: () => this.ensureNativeUpdater(),
+          getState: () => this.getState(),
+          emitState: (patch) => this.emitState(patch),
+          setNativeUpdaterChecked: (checked) => { this.nativeUpdaterChecked = checked; }
+        });
       }
 
       return runTieredSourceCheckFlow({
@@ -287,17 +252,13 @@ export class AppUpdaterService {
         arch: this.arch,
         env: this.env,
         fetchImpl: this.fetchImpl,
-        lookupImpl: this.lookupImpl,
+        lookupImpl: this.options.lookupImpl,
         verifyDns: this.verifyDns,
         isStale: () => checkEpoch !== this.sourceEpoch,
         getState: () => this.getState(),
         emitState: (patch) => this.emitState(patch),
-        setPendingAsset: (asset) => {
-          this.pendingVerifiedAsset = asset;
-        },
-        clearVerifiedInstallerPath: () => {
-          this.verifiedInstallerPath = null;
-        }
+        setPendingAsset: (asset) => { this.pendingVerifiedAsset = asset; },
+        clearVerifiedInstallerPath: () => { this.verifiedInstallerPath = null; }
       });
     };
 
@@ -337,13 +298,16 @@ export class AppUpdaterService {
       this.lastProgressEmitMs = 0;
       if (verifiedAsset && this.state.trustLevel === "authoritative") {
         let ownController: AbortController | null = null;
-        return runVerifiedDownloadFlow({
+        return runDifferentialWithFallbackFlow({
+          supportMode: this.state.supportMode,
+          platform: this.platform,
+          env: this.env,
           verifiedAsset,
           prefs,
           channelMode,
           userDataDir: this.userDataDir,
           fetchImpl: this.fetchImpl,
-          lookupImpl: this.lookupImpl,
+          lookupImpl: this.options.lookupImpl,
           verifyDns: this.verifyDns,
           isStale: () => downloadEpoch !== this.sourceEpoch,
           getState: () => this.getState(),
@@ -356,13 +320,9 @@ export class AppUpdaterService {
               this.activeDownloadController = null;
             }
           },
-          setVerifiedInstallerPath: (filePath) => {
-            this.verifiedInstallerPath = filePath;
-          },
+          setVerifiedInstallerPath: (filePath) => { this.verifiedInstallerPath = filePath; },
           getLastProgressEmitMs: () => this.lastProgressEmitMs,
-          setLastProgressEmitMs: (ms) => {
-            this.lastProgressEmitMs = ms;
-          }
+          setLastProgressEmitMs: (ms) => { this.lastProgressEmitMs = ms; }
         });
       }
 
@@ -371,7 +331,25 @@ export class AppUpdaterService {
         nativeUpdaterChecked: this.nativeUpdaterChecked,
         ensureNativeUpdater: () => this.ensureNativeUpdater(),
         getState: () => this.getState(),
-        emitState: (patch) => this.emitState(patch)
+        emitState: (patch) => this.emitState(patch),
+        isStale: () => downloadEpoch !== this.sourceEpoch,
+        onNativeDownloadBegin: () => {
+          this.activeNativeOpEpoch = downloadEpoch;
+          this.nativeDownloadVerifiedEpoch = null;
+          let cancelled = false;
+          const token = {
+            get cancelled() { return cancelled; },
+            cancel() { cancelled = true; }
+          };
+          this.activeNativeCancel = () => token.cancel();
+          return { cancelToken: token };
+        },
+        onNativeDownloadEnd: (succeeded) => {
+          this.activeNativeCancel = null;
+          if (!succeeded && this.nativeDownloadVerifiedEpoch === downloadEpoch) {
+            this.nativeDownloadVerifiedEpoch = null;
+          }
+        }
       });
     };
 
@@ -399,10 +377,13 @@ export class AppUpdaterService {
       const result = await runVerifiedOrNativeInstall({
         verifiedInstallerPath: this.verifiedInstallerPath,
         pendingVerifiedAsset: this.pendingVerifiedAsset,
+        hasVerifiedNativeDownload:
+          this.nativeDownloadVerifiedEpoch !== null &&
+          this.nativeDownloadVerifiedEpoch === this.sourceEpoch,
         platform: this.platform,
         env: this.env,
-        launchVerifiedInstaller: this.launchVerifiedInstaller,
-        prepareForInstallQuit: this.prepareForInstallQuit,
+        launchVerifiedInstaller: this.options.launchVerifiedInstaller,
+        prepareForInstallQuit: this.options.prepareForInstallQuit,
         ensureNativeUpdater: () => this.ensureNativeUpdater(),
         isStillInstalling: () => this.installing
       });
@@ -410,7 +391,7 @@ export class AppUpdaterService {
       return result;
     } catch (err) {
       this.installing = false;
-      this.onInstallQuitFailed?.();
+      this.options.onInstallQuitFailed?.();
       this.emitState({ status: "error", errorMessage: formatUpdaterError(err) });
       throw err;
     }
@@ -418,13 +399,13 @@ export class AppUpdaterService {
 
   async openReleasePage(): Promise<{ url: string }> {
     const safeUrl = sanitizeReleaseUrl(this.state.releaseUrl);
-    await this.openExternalUrl?.(safeUrl);
+    await this.options.openExternalUrl?.(safeUrl);
     return { url: safeUrl };
   }
 
   async openDownloadUrl(): Promise<{ url: string }> {
     if (this.state.trustLevel === "mirror-unverified") {
-      await this.openExternalUrl?.(APP_RELEASES_URL);
+      await this.options.openExternalUrl?.(APP_RELEASES_URL);
       return { url: APP_RELEASES_URL };
     }
     const prefs = this.resolveSourcePreferences();
@@ -440,7 +421,7 @@ export class AppUpdaterService {
     const safeUrl = isAllowedExternalDownloadUrl(candidate, prefs)
       ? candidate
       : sanitizeReleaseUrl(this.state.releaseUrl);
-    await this.openExternalUrl?.(safeUrl);
+    await this.options.openExternalUrl?.(safeUrl);
     return { url: safeUrl };
   }
 }

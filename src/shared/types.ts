@@ -137,6 +137,14 @@ export interface ExpansionMatch {
 
 export interface FileWriteSnapshot extends LineDiffResult {
   relPath: string;
+  renamedFrom?: string;
+  opKind?: "write" | "rename";
+  relatedFiles?: Array<{
+    relPath: string;
+    existedBefore: boolean;
+    beforeContent: string;
+    afterContent: string;
+  }>;
   existedBefore: boolean;
   beforeContent: string;
   afterContent: string;

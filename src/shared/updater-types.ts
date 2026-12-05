@@ -19,11 +19,19 @@ export interface UpdateSourcePreferences {
   customMirrorPrefix?: string;
 }
 
+export interface ReleaseMetaBlockmap {
+  file: string;
+  size: number;
+  sha256: string;
+  embedded?: boolean;
+}
+
 export interface ReleaseMetaAsset {
   file: string;
   size: number;
   sha512: string;
   sha256?: string;
+  blockmap?: ReleaseMetaBlockmap;
 }
 
 export interface ReleaseMetaManifest {

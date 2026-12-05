@@ -1,4 +1,4 @@
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   StateField,
   type EditorState,
@@ -14,6 +14,7 @@ import {
   type DecorationSet,
   type ViewUpdate
 } from "@codemirror/view";
+import { tableLivePreviewField } from "./live-preview-tables";
 
 const WIKILINK_RE = /\[\[([^\]]+)\]\]/g;
 
@@ -60,6 +61,34 @@ class HiddenFrontmatterWidget extends WidgetType {
     el.className = "ns-cm-hidden-frontmatter";
     el.setAttribute("aria-hidden", "true");
     return el;
+  }
+}
+
+class BulletListWidget extends WidgetType {
+  override eq(other: WidgetType): boolean {
+    return other instanceof BulletListWidget;
+  }
+
+  override toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "ns-cm-list-bullet";
+    span.textContent = "•";
+    span.setAttribute("aria-hidden", "true");
+    return span;
+  }
+}
+
+class HorizontalRuleWidget extends WidgetType {
+  override eq(other: WidgetType): boolean {
+    return other instanceof HorizontalRuleWidget;
+  }
+
+  override toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "ns-cm-hr";
+    span.setAttribute("role", "separator");
+    span.setAttribute("aria-hidden", "true");
+    return span;
   }
 }
 
@@ -162,7 +191,8 @@ export function collectLivePreviewDecorations(
   decorations: DecorationSet;
   atomicHeaderMarks: DecorationSet;
 } {
-  const tree = syntaxTree(state);
+  const maxVisTo = visibleRanges.reduce((m, r) => Math.max(m, r.to), 0);
+  const tree = ensureSyntaxTree(state, maxVisTo, 50) ?? syntaxTree(state);
   const fmRange = getFrontmatterBlockRange(state.doc);
   const fmEnd = fmRange ? fmRange.endOffset : 0;
   const decorations: Range<Decoration>[] = [];
@@ -179,6 +209,19 @@ export function collectLivePreviewDecorations(
     decorations.push(deco.range(from, to));
     if (atomic) {
       atomicHeaderList.push(deco.range(from, to));
+    }
+  };
+
+  const pushLineClass = (from: number, to: number, cls: string) => {
+    let pos = from;
+    while (pos <= to) {
+      const line = state.doc.lineAt(pos);
+      if (!styledLines.has(line.from)) {
+        styledLines.add(line.from);
+        decorations.push(Decoration.line({ class: cls }).range(line.from));
+      }
+      if (line.to >= to) break;
+      pos = line.to + 1;
     }
   };
 
@@ -214,17 +257,7 @@ export function collectLivePreviewDecorations(
         }
 
         if (node.name === "Blockquote") {
-          let pos = Math.max(node.from, scanFrom);
-          const end = Math.min(node.to, visTo);
-          while (pos <= end) {
-            const line = state.doc.lineAt(pos);
-            if (!styledLines.has(line.from)) {
-              styledLines.add(line.from);
-              decorations.push(Decoration.line({ class: "ns-cm-blockquote-line" }).range(line.from));
-            }
-            if (line.to >= end) break;
-            pos = line.to + 1;
-          }
+          pushLineClass(Math.max(node.from, scanFrom), Math.min(node.to, visTo), "ns-cm-blockquote-line");
           return;
         }
 
@@ -238,10 +271,60 @@ export function collectLivePreviewDecorations(
           return;
         }
 
+        if (node.name === "Table") {
+          if (!selectionOverlapsLines(state, node.from, node.to)) {
+            codeRanges.push({ from: node.from, to: node.to });
+            return false;
+          }
+          return;
+        }
+
+        if (node.name === "BulletList" || node.name === "OrderedList") {
+          pushLineClass(Math.max(node.from, scanFrom), Math.min(node.to, visTo), "ns-cm-list-line");
+          return;
+        }
+
+        if (node.name === "ListMark") {
+          const itemNode = node.node.parent;
+          const listNode = itemNode?.parent;
+          if (itemNode?.name === "ListItem" && listNode?.name === "BulletList") {
+            const line = state.doc.lineAt(node.from);
+            const afterMark = state.sliceDoc(node.to, line.to);
+            if (
+              !selectionOverlapsLines(state, line.from, line.to) &&
+              !/^\s*\[[ xX]\]/.test(afterMark) &&
+              !hiddenRanges.some((r) => node.from < r.to && node.to > r.from)
+            ) {
+              hiddenRanges.push({ from: node.from, to: node.to });
+              decorations.push(
+                Decoration.replace({ widget: new BulletListWidget() }).range(node.from, node.to)
+              );
+            }
+          }
+          return;
+        }
+
+        if (node.name === "HorizontalRule") {
+          const line = state.doc.lineAt(node.from);
+          pushLineClass(line.from, line.from, "ns-cm-hr-line");
+          if (
+            !selectionOverlapsLines(state, line.from, line.to) &&
+            !hiddenRanges.some((r) => node.from < r.to && node.to > r.from)
+          ) {
+            hiddenRanges.push({ from: node.from, to: node.to });
+            decorations.push(
+              Decoration.replace({ widget: new HorizontalRuleWidget() }).range(node.from, node.to)
+            );
+          }
+          return;
+        }
+
         if (node.name === "FencedCode" || node.name === "CodeBlock" || node.name === "InlineCode") {
           codeRanges.push({ from: node.from, to: node.to });
           if (node.name === "InlineCode") {
             decorations.push(Decoration.mark({ class: "ns-cm-inline-code" }).range(node.from, node.to));
+          } else {
+            pushLineClass(Math.max(node.from, scanFrom), Math.min(node.to, visTo), "ns-cm-code-line");
           }
           return;
         }
@@ -330,7 +413,12 @@ const livePreviewPlugin = ViewPlugin.fromClass(
       this.atomicHeaderMarks = built.atomicHeaderMarks;
     }
     update(update: ViewUpdate): void {
-      if (update.docChanged || update.viewportChanged || update.selectionSet) {
+      if (
+        update.docChanged ||
+        update.viewportChanged ||
+        update.selectionSet ||
+        syntaxTree(update.startState) !== syntaxTree(update.state)
+      ) {
         const built = collectLivePreviewDecorations(update.view.state, update.view.visibleRanges);
         this.decorations = built.decorations;
         this.atomicHeaderMarks = built.atomicHeaderMarks;
@@ -346,5 +434,5 @@ const livePreviewPlugin = ViewPlugin.fromClass(
 
 export function livePreviewExtension(enabled: boolean): Extension {
   if (!enabled) return [];
-  return [frontmatterHideField, livePreviewPlugin];
+  return [frontmatterHideField, tableLivePreviewField, livePreviewPlugin];
 }

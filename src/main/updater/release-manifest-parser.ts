@@ -12,6 +12,7 @@ import {
   isSafeArtifactFilename,
   isValidSha512Base64,
   MAX_UPDATE_INSTALLER_BYTES,
+  parseSafeBlockmapMeta,
   type ReleaseAssetPlatformKey
 } from "./update-source-resolver";
 import { MAX_RELEASE_NOTES_CHARS, type SemverParts } from "./updater-types";
@@ -362,11 +363,13 @@ export function parseReleaseMetaJson(raw: unknown): ReleaseMetaManifest | null {
         typeof a.sha512 === "string" &&
         isValidSha512Base64(a.sha512)
       ) {
+        const blockmap = parseSafeBlockmapMeta(a.blockmap);
         assets[k] = {
           file: a.file.trim(),
           size: a.size,
           sha512: a.sha512.trim(),
-          ...(typeof a.sha256 === "string" && a.sha256.trim() ? { sha256: a.sha256.trim() } : {})
+          ...(typeof a.sha256 === "string" && a.sha256.trim() ? { sha256: a.sha256.trim() } : {}),
+          ...(blockmap ? { blockmap } : {})
         };
       }
     }

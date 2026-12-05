@@ -90,6 +90,12 @@ export interface AssistantServiceOptions {
   ) => AssistantBookScopePayload | undefined;
   onEvent?: (event: AssistantStreamEvent) => void;
   onBoardChanged?: (event: BoardChangedEvent) => void;
+  onFileRenamed?: (event: {
+    bookId: string;
+    bookRoot: string;
+    oldRelPath: string;
+    newRelPath: string;
+  }) => void;
 }
 
 export interface AssistantCommandDeps {
