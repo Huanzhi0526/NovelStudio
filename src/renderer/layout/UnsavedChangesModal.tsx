@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, AlertTriangle, FileText, Save } from "lucide-react";
+import { WarningCircle, Warning, FileText, FloppyDisk } from "@phosphor-icons/react";
 import type { UnsavedChangesFileItem } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { ModalShell } from "./ModalShell";
@@ -61,7 +61,7 @@ export function UnsavedChangesDialog({
       }}
       title={title}
       size="sm"
-      icon={<AlertTriangle size={16} style={{ color: "var(--color-warning)" }} />}
+      icon={<Warning size={16} style={{ color: "var(--color-warning)" }} />}
       footer={
         <div className="ns-unsaved-footer">
           <button
@@ -88,7 +88,7 @@ export function UnsavedChangesDialog({
               disabled={busy !== null}
               onClick={() => void handleSave()}
             >
-              <Save size={13} />
+              <FloppyDisk size={13} />
               <span>{busy === "save" ? "正在保存…" : saveLabel}</span>
             </button>
           </div>
@@ -114,7 +114,7 @@ export function UnsavedChangesDialog({
 
         {error && (
           <div className="ns-ref-banner is-error" role="alert">
-            <AlertCircle size={14} style={{ flexShrink: 0 }} />
+            <WarningCircle size={14} style={{ flexShrink: 0 }} />
             <span>{error}</span>
           </div>
         )}

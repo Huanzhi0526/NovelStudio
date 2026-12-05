@@ -1,0 +1,248 @@
+/* Milestone 4: KB Reader Modal, Settings Mount Manager & External Connectors
+ * Built strictly on tokens.css variables for Light / Dark / Sepia themes.
+ */
+
+/* ---- KB Reader Modal ---- */
+.ns-kb-reader-note {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ns-kb-reader-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-kb-reader-content {
+  font-family: var(--font-editor);
+  font-size: var(--fs-base);
+  line-height: 1.85;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---- Settings KB Mount Manager ---- */
+.ns-kb-safety-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+  font-size: var(--fs-xs);
+}
+
+.ns-kb-mount-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-kb-mount-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.ns-kb-mount-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ns-kb-mount-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ns-kb-mount-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ns-kb-mount-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-sm);
+}
+
+.ns-kb-book-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-kb-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ns-kb-progress-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.ns-kb-progress-fill {
+  height: 100%;
+  background-color: var(--accent-primary);
+  transition: width var(--duration-fast) var(--ease-standard);
+}
+
+.ns-kb-settings-pane {
+  gap: 18px;
+}
+
+.ns-kb-peer-divider {
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  margin: 2px 0;
+}
+
+.ns-kb-shelf-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ns-kb-local-dropzone {
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+  background-color: var(--bg-elevated);
+}
+
+.ns-kb-local-drop-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ns-kb-scope-select {
+  width: 148px;
+}
+
+/* ---- ExpansionModal Craft Card Picker ---- */
+.ns-kb-exp-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+}
+
+.ns-kb-exp-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* ---- External KB Connectors & Profile Drawer ---- */
+.ns-kb-connector-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ns-kb-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-kb-section-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-kb-toolbar-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ns-kb-empty-icon {
+  color: var(--text-muted);
+}
+
+.ns-kb-profile-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.ns-kb-profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ns-kb-profile-textarea {
+  width: 100%;
+  min-height: 150px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.ns-kb-profile-textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.ns-kb-profile-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}

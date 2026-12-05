@@ -115,7 +115,18 @@ function handleFrontmatterArrowUp(view: EditorView): boolean {
   const fm = getFrontmatterBlockRange(state.doc);
   if (!fm || fm.closeLineNumber >= state.doc.lines) return false;
   const line = state.doc.lineAt(sel.head);
-  if (line.number <= fm.closeLineNumber + 1) {
+  if (line.number <= fm.closeLineNumber) {
+    return true;
+  }
+  if (line.number === fm.closeLineNumber + 1) {
+    try {
+      const moved = view.moveVertically(sel, false);
+      if (moved.head < sel.head && moved.head >= fm.endOffset) {
+        return false;
+      }
+    } catch {
+      // Fallback for headless test environments without visual line layout.
+    }
     return true;
   }
   return false;

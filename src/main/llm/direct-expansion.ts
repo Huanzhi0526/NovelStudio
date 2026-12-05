@@ -311,6 +311,7 @@ export class DirectExpansionEngine {
       if (conn.protocol === "anthropic") {
         response = await fetch(endpoint, {
           method: "POST",
+          redirect: "error",
           headers: {
             "content-type": "application/json",
             accept: "text/event-stream",
@@ -335,6 +336,7 @@ export class DirectExpansionEngine {
         if (conn.apiKey) headers.authorization = `Bearer ${conn.apiKey}`;
         response = await fetch(endpoint, {
           method: "POST",
+          redirect: "error",
           headers,
           body: JSON.stringify({
             model: conn.model,

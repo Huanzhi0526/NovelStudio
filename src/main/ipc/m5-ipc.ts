@@ -24,7 +24,7 @@ import { exportBook, listExportVolumes, previewBookExport } from "../book/book-e
 import { SandboxError } from "../book/book-sandbox-fs";
 import { BookTimeMachineService } from "../book/time-machine";
 import { ReferenceShelfStore } from "../reference/shelf-store";
-import { resolveScopedBook, wrapIpc } from "./editor-ipc";
+import { resolveAuthorizedScopedBook, wrapIpc } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 const ALLOWED_REFERENCE_EXTS = new Set([".txt", ".epub", ".md"]);
@@ -54,6 +54,7 @@ export interface M5IpcDeps {
   shelfStore: ReferenceShelfStore | null;
   timeMachine: BookTimeMachineService | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
+  getBoundBookRootForSender?: (senderId: number) => string | null;
   getMainWindow: () => BrowserWindow | null;
 }
 
@@ -153,7 +154,10 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     "reference:deleteWork",
     (event, workId: string): Promise<IpcResult<ReferenceShelfOverview>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const shelfStore = requireShelfStore();
         shelfStore.deleteWork(workId);
         return shelfStore.listOverview();
@@ -203,7 +207,10 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     "reference:setExternalDb",
     (event, dbPath: string | null): Promise<IpcResult<ReferenceShelfOverview>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
         const shelfStore = requireShelfStore();
         if (dbPath !== null) {
           throw new SandboxError(
@@ -257,7 +264,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const timeMachine = requireTimeMachine();
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
@@ -279,7 +286,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const timeMachine = requireTimeMachine();
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
@@ -296,7 +303,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const timeMachine = requireTimeMachine();
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
@@ -318,7 +325,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
       wrapIpc(() => {
         assertTrustedIpcSender(event);
         const timeMachine = requireTimeMachine();
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, {
           bookRoot: payload.bookRoot,
           bookId: payload.bookId
         });
@@ -337,7 +344,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<BookVolumeChoice[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, payload);
         return listExportVolumes(scoped.bookRoot);
       })
   );
@@ -355,7 +362,7 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     ): Promise<IpcResult<BookExportPreviewResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, {
           bookRoot: payload?.bookRoot,
           bookId: payload?.bookId
         });
@@ -371,9 +378,13 @@ export function registerM5IpcHandlers(deps: M5IpcDeps): void {
     "export:run",
     (event, payload: BookExportRequest): Promise<IpcResult<BookExportResult>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), {
-          bookRoot: payload.bookRoot
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, {
+          bookRoot: payload.bookRoot,
+          bookId: (payload as BookExportRequest & { bookId?: string }).bookId
         });
         const ext = payload.format;
         const filterName =

@@ -65,12 +65,29 @@ export interface AcpClientOptions {
   onStderr?: (chunk: string) => void;
 }
 
+const STRIPPED_DEFAULT_SECRET_ENV_KEYS = [
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "DEEPSEEK_API_KEY",
+  "OPENROUTER_API_KEY",
+  "ZHIPU_API_KEY",
+  "DASHSCOPE_API_KEY",
+  "MOONSHOT_API_KEY",
+  "SILICONFLOW_API_KEY",
+  "NOVEL_STUDIO_MCP_TOKEN"
+] as const;
+
 export function buildAcpChildEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
   extraEnv?: Record<string, string | undefined>,
   stripEnvPrefixes?: readonly string[]
 ): NodeJS.ProcessEnv {
   const merged: NodeJS.ProcessEnv = { ...baseEnv };
+  for (const key of STRIPPED_DEFAULT_SECRET_ENV_KEYS) {
+    delete merged[key];
+  }
   if (stripEnvPrefixes && stripEnvPrefixes.length > 0) {
     const lowerPrefixes = stripEnvPrefixes.map((p) => p.toLowerCase()).filter(Boolean);
     if (lowerPrefixes.length > 0) {

@@ -12,13 +12,24 @@ import type {
   KbSearchResult,
   KbTreeResult
 } from "../../shared/types";
-import { assertSafePathInput, isSameOrInside, SandboxError } from "../book/book-sandbox-fs";
+import { assertSafePathInput, SandboxError } from "../book/book-sandbox-fs";
 import { resolveExistingDir } from "../book/workspace-scope";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
-import { assertRegisteredBookshelfBook } from "../workspace/bookshelf-catalog";
-import { wrapIpc } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
+import { wrapIpc } from "./ipc-wrap";
+import {
+  createKbSenderAuth,
+  resolveAuthorizedKbBookKey,
+  stripKbOverviewBookScopesForPopout,
+  stripKbTreeBookScopesForPopout
+} from "./kb-ipc-auth";
+
+export {
+  resolveAuthorizedKbBookKey,
+  stripKbOverviewBookScopesForPopout,
+  stripKbTreeBookScopesForPopout
+};
 
 export interface KbIpcDeps {
   kbStore: KnowledgeBaseStore | null;
@@ -27,72 +38,6 @@ export interface KbIpcDeps {
   getWorkspaceRootForSender: (senderId: number) => string | null;
   getBoundBookRootForSender?: (senderId: number) => string | null;
   onKbChanged?: () => Promise<void> | void;
-}
-
-function sameBookRootPath(a: string, b: string): boolean {
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-}
-
-export function stripKbOverviewBookScopesForPopout(overview: KbOverview): KbOverview {
-  return {
-    ...overview,
-    mounts: overview.mounts.map((m) => ({
-      ...m,
-      bookScopes: {}
-    }))
-  };
-}
-
-/**
- * Authorizes an optional bookKey supplied by renderer IPC against the sender's
- * bound popout book root, active workspace root, or (main-window only) registered
- * bookshelf catalog so a renderer cannot spoof or probe another book's KB scope.
- */
-export function resolveAuthorizedKbBookKey(
-  getWorkspaceRoot: () => string | null,
-  raw: unknown,
-  options?: {
-    allowBookshelfCatalog?: AppSettingsStore | null;
-    boundBookRoot?: string | null;
-  }
-): string | null {
-  if (options?.boundBookRoot) {
-    const boundRoot = resolveExistingDir(options.boundBookRoot, "绑定作品根目录");
-    if (typeof raw !== "string") return boundRoot;
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed === "__global__") return boundRoot;
-    if (trimmed.includes("\0")) {
-      throw new SandboxError("INVALID_ARGUMENT", "作品路径无效");
-    }
-    const requestedBook = resolveExistingDir(trimmed, "作品根目录");
-    if (!sameBookRootPath(requestedBook, boundRoot)) {
-      throw new SandboxError("PATH_TRAVERSAL", "副窗口仅允许访问所属作品的知识库");
-    }
-    return boundRoot;
-  }
-
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "__global__") return null;
-  if (trimmed.includes("\0")) {
-    throw new SandboxError("INVALID_ARGUMENT", "作品路径无效");
-  }
-  const active = getWorkspaceRoot();
-  if (active) {
-    const workspaceRoot = resolveExistingDir(active, "工作区根目录");
-    const bookRoot = resolveExistingDir(trimmed, "作品根目录");
-    if (isSameOrInside(workspaceRoot, bookRoot)) {
-      return bookRoot;
-    }
-    if (options?.allowBookshelfCatalog) {
-      return assertRegisteredBookshelfBook(options.allowBookshelfCatalog, bookRoot);
-    }
-    throw new SandboxError("PATH_TRAVERSAL", "作品目录越界，不在当前工作区内");
-  }
-  if (options?.allowBookshelfCatalog) {
-    return assertRegisteredBookshelfBook(options.allowBookshelfCatalog, trimmed);
-  }
-  throw new SandboxError("NO_WORKSPACE_OPEN", "请先打开一个小说工作区文件夹");
 }
 
 function sanitizeDocKind(raw: unknown): KbDocKind | undefined {
@@ -122,19 +67,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
     return deps.kbStore;
   };
 
-  const isMainSender = (senderId: number): boolean => {
-    const mainWin = deps.getMainWindow();
-    return Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
-  };
-
-  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
-    const main = isMainSender(senderId);
-    const boundBookRoot = main ? null : deps.getBoundBookRootForSender?.(senderId) ?? null;
-    return resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey, {
-      allowBookshelfCatalog: main ? deps.settingsStore ?? null : null,
-      boundBookRoot
-    });
-  };
+  const { isMainSender, resolveBookForSender } = createKbSenderAuth(deps);
 
   const formatOverviewForSender = (senderId: number, overview: KbOverview): KbOverview =>
     isMainSender(senderId) ? overview : stripKbOverviewBookScopesForPopout(overview);
@@ -346,7 +279,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
         assertTrustedIpcSender(event);
         const kbStore = requireKbStore();
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        return kbStore.listTree({
+        const tree = kbStore.listTree({
           bookKey,
           mountId:
             typeof payload?.mountId === "string" && payload.mountId.trim()
@@ -359,6 +292,7 @@ export function registerKbIpcHandlers(deps: KbIpcDeps): void {
           docKind: sanitizeDocKind(payload?.docKind),
           limit: sanitizePositiveInt(payload?.limit, 200, 500)
         });
+        return isMainSender(event.sender.id) ? tree : stripKbTreeBookScopesForPopout(tree);
       })
   );
 

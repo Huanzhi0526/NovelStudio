@@ -1,0 +1,232 @@
+/* Floating Sticky Cards Layer & Card Detail / Export Modals
+ * Strictly uses CSS custom properties from tokens.css (zero hardcoded colors).
+ */
+
+/* ---- Floating Sticky Cards Layer ---- */
+.ns-floating-cards-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.ns-floating-sticky-card {
+  position: fixed;
+  width: 264px;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  z-index: 40;
+}
+
+.ns-floating-sticky-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: grab;
+  user-select: none;
+}
+
+.ns-floating-sticky-card.is-collapsed .ns-floating-sticky-header {
+  border-bottom: none;
+}
+
+.ns-floating-sticky-header:active {
+  cursor: grabbing;
+}
+
+.ns-floating-drag-grip {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ns-floating-title-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
+}
+
+.ns-floating-title-input:focus {
+  outline: none;
+  background-color: var(--bg-surface);
+}
+
+.ns-floating-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ns-floating-icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.ns-floating-body-textarea {
+  width: 100%;
+  min-height: 112px;
+  max-height: 260px;
+  padding: 9px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.ns-floating-body-textarea:focus {
+  outline: none;
+}
+
+.ns-floating-sticky-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.ns-floating-autosave-hint {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
+/* ---- Card Detail Editor Modal & Export To Doc Modal ---- */
+.ns-card-modal-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-card-modal-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+}
+
+.ns-card-modal-head-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ns-card-modal-title-input {
+  flex: 1;
+  min-width: 220px;
+  height: 38px;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+
+.ns-card-modal-textarea {
+  width: 100%;
+  min-height: 280px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.ns-card-modal-textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.ns-card-modal-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ns-card-modal-tags {
+  flex: 1;
+}
+
+.ns-card-modal-origin-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.ns-card-modal-origin-doc {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.ns-card-modal-origin-label {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ns-card-modal-origin-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ns-card-modal-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ns-card-modal-footer-left,
+.ns-card-modal-footer-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ns-card-export-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.ns-card-export-bind-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}

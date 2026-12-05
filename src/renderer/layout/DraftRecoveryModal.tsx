@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileClock, RotateCcw, Trash2 } from "lucide-react";
+import { ClockCounterClockwise, ArrowCounterClockwise, Trash } from "@phosphor-icons/react";
 import { formatRelativeTime } from "../../shared/diff";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { ModalShell } from "./ModalShell";
@@ -46,7 +46,7 @@ export function DraftRecoveryModal() {
       title="检测到上次未保存草稿"
       subtitle="上次退出或异常中断时，系统为您保留了以下尚未写入原稿文件的草稿"
       size="md"
-      icon={<FileClock size={16} style={{ color: "var(--color-warning)" }} />}
+      icon={<ClockCounterClockwise size={16} style={{ color: "var(--color-warning)" }} />}
       footer={
         <div className="ns-unsaved-footer">
           <button
@@ -55,7 +55,7 @@ export function DraftRecoveryModal() {
             disabled={busy !== null}
             onClick={() => void handleDiscard()}
           >
-            <Trash2 size={13} />
+            <Trash size={13} />
             <span>{busy === "discard" ? "清理中…" : "全部丢弃"}</span>
           </button>
           <button
@@ -65,7 +65,7 @@ export function DraftRecoveryModal() {
             disabled={busy !== null}
             onClick={() => void handleRestore()}
           >
-            <RotateCcw size={13} />
+            <ArrowCounterClockwise size={13} />
             <span>
               {busy === "restore" ? "正在恢复…" : "恢复全部草稿"}
             </span>
@@ -86,7 +86,7 @@ export function DraftRecoveryModal() {
             });
             return (
               <li key={draft.relPath} className="ns-unsaved-file-item">
-                <FileClock size={14} style={{ color: "var(--color-warning)", flexShrink: 0 }} />
+                <ClockCounterClockwise size={14} style={{ color: "var(--color-warning)", flexShrink: 0 }} />
                 <div className="ns-unsaved-file-meta">
                   <span className="ns-unsaved-file-name">
                     {fileName} · {draft.content.length.toLocaleString("zh-CN")} 字符

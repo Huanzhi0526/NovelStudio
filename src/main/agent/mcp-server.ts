@@ -42,6 +42,7 @@ export class McpHttpServer {
   readonly token: string;
   private readonly options: McpHttpServerOptions;
   private server: Server | null = null;
+  private startPromise: Promise<{ port: number; url: string; token: string }> | null = null;
   private boundPort: number | null = null;
   toolsReady = false;
 
@@ -62,36 +63,61 @@ export class McpHttpServer {
     if (this.server && this.boundPort) {
       return { port: this.boundPort, url: `http://127.0.0.1:${this.boundPort}`, token: this.token };
     }
-
-    const server = createServer((req, res) => {
-      void this.handleRequest(req, res);
-    });
-    this.server = server;
-
-    await new Promise<void>((resolve, reject) => {
-      const cleanup = () => {
-        server.off("error", onError);
-        server.off("listening", onListening);
-      };
-      const onError = (err: Error) => {
-        cleanup();
-        reject(err);
-      };
-      const onListening = () => {
-        cleanup();
-        const addr = server.address() as AddressInfo | null;
-        this.boundPort = addr?.port ?? null;
-        resolve();
-      };
-      server.once("error", onError);
-      server.once("listening", onListening);
-      server.listen(0, "127.0.0.1");
-    });
-
-    if (!this.boundPort) {
-      throw new Error("MCP HTTP Server 启动失败，未能分配回环端口");
+    if (this.startPromise) {
+      return this.startPromise;
     }
-    return { port: this.boundPort, url: `http://127.0.0.1:${this.boundPort}`, token: this.token };
+
+    const pending = (async () => {
+      const server = createServer((req, res) => {
+        void this.handleRequest(req, res);
+      });
+      this.server = server;
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const cleanup = () => {
+            server.off("error", onError);
+            server.off("listening", onListening);
+          };
+          const onError = (err: Error) => {
+            cleanup();
+            reject(err);
+          };
+          const onListening = () => {
+            cleanup();
+            const addr = server.address() as AddressInfo | null;
+            this.boundPort = addr?.port ?? null;
+            resolve();
+          };
+          server.once("error", onError);
+          server.once("listening", onListening);
+          server.listen(0, "127.0.0.1");
+        });
+      } catch (err) {
+        if (this.server === server) {
+          this.server = null;
+          this.boundPort = null;
+        }
+        try {
+          server.close();
+        } catch {
+          // ignore close failure on bind error
+        }
+        throw err;
+      }
+
+      if (!this.boundPort) {
+        throw new Error("MCP HTTP Server 启动失败，未能分配回环端口");
+      }
+      return { port: this.boundPort, url: `http://127.0.0.1:${this.boundPort}`, token: this.token };
+    })().finally(() => {
+      if (this.startPromise === pending) {
+        this.startPromise = null;
+      }
+    });
+
+    this.startPromise = pending;
+    return pending;
   }
 
   async close(): Promise<void> {

@@ -1,12 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent
-} from "react";
-import { Plus, TreeStructure } from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import "@xyflow/react/dist/style.css";
 import {
   Background,
   BackgroundVariant,
@@ -30,24 +23,18 @@ import type {
   StoryCanvasPage,
   WorkspaceSnapshot
 } from "../../shared/types";
-import { CardDetailEditorModal } from "../cards/CardDetailEditorModal";
-import { ExportCardToDocModal, type ExportCardToDocTarget } from "../cards/ExportCardToDocModal";
 import { useBoardStore } from "../stores/board-store";
 import { useCardStore } from "../stores/card-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { buildStoryFlowGraph, type StoryFlowNode } from "./board-flow-builder";
-import {
-  collectBookMdChoices,
-  isBrokenBoardLink,
-  openBoardLinkedFile
-} from "./board-utils";
+import { collectBookMdChoices, openBoardLinkedFile } from "./board-utils";
 import { StickyStoryCardNode } from "./StickyStoryCardNode";
 import { StoryCanvasToolbar } from "./StoryCanvasToolbar";
 import { StoryFrameNode } from "./StoryFrameNode";
-import { StoryNodeInspector } from "./StoryNodeInspector";
 import { buildMarkdownFromStorylineSelection } from "./storyline-card-exporter";
+import { StorylineCanvasOverlays } from "./StorylineCanvasOverlays";
 import { useStorylineCanvasActions } from "./useStorylineCanvasActions";
-import { WhiteboardContextMenu, type WhiteboardContextTarget } from "./WhiteboardContextMenu";
+import { useStorylineCanvasState } from "./useStorylineCanvasState";
 
 export interface StorylineCanvasProps {
   board: BookVisualBoard;
@@ -82,49 +69,13 @@ function StorylineCanvasInner({
   const clearPendingFocusTarget = useBoardStore((s) => s.clearPendingFocusTarget);
   const { screenToFlowPosition, fitView } = useReactFlow();
 
-  const [editingPlacementId, setEditingPlacementId] = useState<string | null>(null);
-  const [inlineEditPlacementId, setInlineEditPlacementId] = useState<string | null>(null);
-  const [detailCardId, setDetailCardId] = useState<string | null>(null);
-  const [detailInitialDraft, setDetailInitialDraft] = useState<{
-    title: string;
-    content: string;
-  } | null>(null);
-  const [exportDocTarget, setExportDocTarget] = useState<ExportCardToDocTarget | null>(null);
-  const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
-  const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
-  const [selectedPlacementIds, setSelectedPlacementIds] = useState<string[]>([]);
-  const [contextTarget, setContextTarget] = useState<WhiteboardContextTarget | null>(null);
-  const [renameFrameSignalById, setRenameFrameSignalById] = useState<Record<string, number>>({});
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [importingOutline, setImportingOutline] = useState(false);
-
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const showToast = useCallback((msg: string | null) => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
-    }
-    setToastMessage(msg);
-    if (msg) {
-      toastTimerRef.current = setTimeout(() => {
-        setToastMessage(null);
-      }, 4200);
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    };
-  }, []);
+  const [nodes, setNodes, onNodesChange] = useNodesState<StoryFlowNode>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
   const cardsById = useMemo(() => {
     const map: Record<string, BookCard> = {};
-    for (const card of cards) {
-      map[card.id] = card;
-    }
+    for (const card of cards) map[card.id] = card;
     return map;
   }, [cards]);
 
@@ -132,6 +83,16 @@ function StorylineCanvasInner({
     () => collectBookMdChoices(snapshot, activeBook),
     [snapshot, activeBook]
   );
+
+  const state = useStorylineCanvasState({
+    page,
+    cardsById,
+    pendingFocusTarget,
+    clearPendingFocusTarget,
+    setNodes,
+    screenToFlowPosition,
+    fitView
+  });
 
   const handleOpenFile = useCallback(
     (bookRelPath: string) => {
@@ -141,94 +102,54 @@ function StorylineCanvasInner({
   );
 
   const handleFocusBoardTarget = useCallback(
-    (pageId: string, nodeIds: string[]) => {
-      focusBoardTarget(pageId, nodeIds);
-    },
+    (pageId: string, nodeIds: string[]) => focusBoardTarget(pageId, nodeIds),
     [focusBoardTarget]
   );
-
-  const handleOpenDetailModal = useCallback(
-    (placementId: string, initialDraft?: { title: string; content: string }) => {
-      const placement = page.placements.find((p) => p.id === placementId);
-      if (!placement || !cardsById[placement.cardId]) return;
-      setInlineEditPlacementId(null);
-      setEditingEdgeId(null);
-      setEditingFrameId(null);
-      setEditingPlacementId(placementId);
-      setDetailInitialDraft(initialDraft ?? null);
-      setDetailCardId(placement.cardId);
-    },
-    [cardsById, page.placements]
-  );
-
-  const handleStartInlineEdit = useCallback((placementId: string) => {
-    setEditingEdgeId(null);
-    setEditingFrameId(null);
-    setEditingPlacementId(placementId);
-    setInlineEditPlacementId(placementId);
-  }, []);
-
-  const handleStopInlineEdit = useCallback((placementId: string) => {
-    setInlineEditPlacementId((prev) => (prev === placementId ? null : prev));
-  }, []);
-
-  const handleEditPlacement = useCallback(
-    (placementId: string) => {
-      handleOpenDetailModal(placementId);
-    },
-    [handleOpenDetailModal]
-  );
-
-  const [nodes, setNodes, onNodesChange] = useNodesState<StoryFlowNode>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
   const actions = useStorylineCanvasActions({
     board,
     page,
     activeBook,
     cardsById,
-    selectedPlacementIds,
-    editingPlacementId,
-    editingFrameId,
-    editingEdgeId,
-    setEditingPlacementId,
-    setInlineEditPlacementId,
-    setEditingFrameId,
-    setEditingEdgeId,
-    setSelectedPlacementIds,
+    selectedPlacementIds: state.selectedPlacementIds,
+    editingPlacementId: state.editingPlacementId,
+    editingFrameId: state.editingFrameId,
+    editingEdgeId: state.editingEdgeId,
+    setEditingPlacementId: state.setEditingPlacementId,
+    setInlineEditPlacementId: state.setInlineEditPlacementId,
+    setEditingFrameId: state.setEditingFrameId,
+    setEditingEdgeId: state.setEditingEdgeId,
+    setSelectedPlacementIds: state.setSelectedPlacementIds,
     setNodes,
-    setToastMessage: showToast,
-    setImportingOutline,
+    setToastMessage: state.showToast,
+    setImportingOutline: state.setImportingOutline,
     screenToFlowPosition
   });
 
+  const { selectedPlacementIds, setExportDocTarget } = state;
+
   const handleExportSelectionToMd = useCallback(
     (ids?: readonly string[]) => {
-      const targetIds = ids ?? selectedPlacementIds;
       const draft = buildMarkdownFromStorylineSelection({
         page,
         cardsById,
-        selectedPlacementIds: targetIds
+        selectedPlacementIds: ids ?? selectedPlacementIds
       });
       if (!draft) {
         useWorkspaceStore.getState().flashStatus("当前没有可导出的故事线卡片");
         return;
       }
-      setExportDocTarget({
-        title: draft.title,
-        content: draft.content
-      });
+      setExportDocTarget({ title: draft.title, content: draft.content });
     },
-    [cardsById, page, selectedPlacementIds]
+    [cardsById, page, selectedPlacementIds, setExportDocTarget]
   );
 
-  const handleExportSingleCardToMd = useCallback((card: BookCard) => {
-    setExportDocTarget({
-      cardId: card.id,
-      title: card.title,
-      content: card.content
-    });
-  }, []);
+  const handleExportSingleCardToMd = useCallback(
+    (card: BookCard) => {
+      setExportDocTarget({ cardId: card.id, title: card.title, content: card.content });
+    },
+    [setExportDocTarget]
+  );
 
   const { nodes: graphNodes, edges: graphEdges } = useMemo(
     () =>
@@ -242,17 +163,17 @@ function StorylineCanvasInner({
           summariesByRelPath,
           mdChoices,
           isPopout,
-          renameFrameSignalById,
-          inlineEditPlacementId
+          renameFrameSignalById: state.renameFrameSignalById,
+          inlineEditPlacementId: state.inlineEditPlacementId
         },
         {
           onOpenFile: handleOpenFile,
           onFocusBoardTarget: handleFocusBoardTarget,
-          onEditPlacement: handleEditPlacement,
+          onEditPlacement: state.handleEditPlacement,
           onUpdateCard: actions.handleUpdateCard,
-          onOpenDetailModal: handleOpenDetailModal,
-          onStartInlineEdit: handleStartInlineEdit,
-          onStopInlineEdit: handleStopInlineEdit,
+          onOpenDetailModal: state.handleOpenDetailModal,
+          onStartInlineEdit: state.handleStartInlineEdit,
+          onStopInlineEdit: state.handleStopInlineEdit,
           onPinCard: actions.handlePinCard,
           onRemovePlacement: actions.handleRemovePlacement,
           onUpdateFrame: actions.handleUpdateFrame,
@@ -272,37 +193,17 @@ function StorylineCanvasInner({
       summariesByRelPath,
       mdChoices,
       isPopout,
-      renameFrameSignalById,
-      inlineEditPlacementId,
+      state.renameFrameSignalById,
+      state.inlineEditPlacementId,
       handleOpenFile,
       handleFocusBoardTarget,
-      handleEditPlacement,
-      actions.handleUpdateCard,
-      handleOpenDetailModal,
-      handleStartInlineEdit,
-      handleStopInlineEdit,
-      actions.handlePinCard,
-      actions.handleRemovePlacement,
-      actions.handleUpdateFrame,
-      actions.handleDeleteFrame,
-      actions.handleResizeFrameLive,
-      actions.handleResizeFrameEnd,
-      actions.handleResizeCardLive,
-      actions.handleResizeCardEnd
+      state.handleEditPlacement,
+      actions,
+      state.handleOpenDetailModal,
+      state.handleStartInlineEdit,
+      state.handleStopInlineEdit
     ]
   );
-
-  useEffect(() => {
-    setEditingPlacementId(null);
-    setInlineEditPlacementId(null);
-    setDetailCardId(null);
-    setDetailInitialDraft(null);
-    setExportDocTarget(null);
-    setEditingFrameId(null);
-    setEditingEdgeId(null);
-    setSelectedPlacementIds([]);
-    setContextTarget(null);
-  }, [page.id]);
 
   useEffect(() => {
     setNodes((prev) => {
@@ -322,117 +223,20 @@ function StorylineCanvasInner({
   }, [graphNodes, setNodes]);
   useEffect(() => setEdges(graphEdges), [graphEdges, setEdges]);
 
-  useEffect(() => {
-    if (!pendingFocusTarget || pendingFocusTarget.pageId !== page.id) return;
-    const validIds = pendingFocusTarget.nodeIds.filter(
-      (id) => page.placements.some((p) => p.id === id) || page.frames.some((f) => f.id === id)
-    );
-    const idSet = new Set(validIds);
-    if (validIds.length > 0) {
-      setNodes((prev) => prev.map((n) => ({ ...n, selected: idSet.has(n.id) })));
-      const validPlacementIds = validIds.filter((id) => page.placements.some((p) => p.id === id));
-      setSelectedPlacementIds(validPlacementIds);
-      if (validPlacementIds.length === 1) setEditingPlacementId(validPlacementIds[0]);
-      requestAnimationFrame(() => {
-        void fitView({ nodes: validIds.map((id) => ({ id })), padding: 0.35, duration: 280 });
-      });
-    }
-    clearPendingFocusTarget();
-  }, [pendingFocusTarget, page.id, page.placements, page.frames, fitView, setNodes, clearPendingFocusTarget]);
-
-  const handlePaneContextMenu = useCallback(
-    (event: ReactMouseEvent | MouseEvent) => {
-      event.preventDefault();
-      setContextTarget({
-        kind: "pane",
-        screenPos: { x: event.clientX, y: event.clientY },
-        flowPos: screenToFlowPosition({ x: event.clientX, y: event.clientY })
-      });
-    },
-    [screenToFlowPosition]
-  );
-
-  const handleNodeContextMenu = useCallback(
-    (event: ReactMouseEvent, node: StoryFlowNode) => {
-      event.preventDefault();
-      if (node.type === "storyFrame") {
-        const frame = page.frames.find((f) => f.id === node.id);
-        if (!frame) return;
-        setContextTarget({
-          kind: "frame",
-          screenPos: { x: event.clientX, y: event.clientY },
-          frame
-        });
-        return;
-      }
-      const placement = page.placements.find((pl) => pl.id === node.id);
-      const card = placement ? (cardsById[placement.cardId] ?? null) : null;
-      const effectiveSelected = selectedPlacementIds.includes(node.id)
-        ? selectedPlacementIds
-        : [node.id];
-      setContextTarget({
-        kind: "card",
-        screenPos: { x: event.clientX, y: event.clientY },
-        placementId: node.id,
-        card,
-        selectedPlacementIds: effectiveSelected
-      });
-    },
-    [cardsById, page.frames, page.placements, selectedPlacementIds]
-  );
-
-  const handleSelectionContextMenu = useCallback(
-    (event: ReactMouseEvent, selectedNodes: StoryFlowNode[]) => {
-      event.preventDefault();
-      const cardNodes = selectedNodes.filter((n) => n.type === "stickyCard");
-      if (cardNodes.length === 0) return;
-      const primary = cardNodes[0];
-      const placement = page.placements.find((pl) => pl.id === primary.id);
-      const card = placement ? (cardsById[placement.cardId] ?? null) : null;
-      setContextTarget({
-        kind: "card",
-        screenPos: { x: event.clientX, y: event.clientY },
-        placementId: primary.id,
-        card,
-        selectedPlacementIds: cardNodes.map((n) => n.id)
-      });
-    },
-    [cardsById, page.placements]
-  );
-
-  const editingFrame = editingFrameId
-    ? page.frames.find((f) => f.id === editingFrameId) ?? null
+  const editingFrame = state.editingFrameId
+    ? page.frames.find((f) => f.id === state.editingFrameId) ?? null
     : null;
-  const editingEdge = editingEdgeId
-    ? page.edges.find((e) => e.id === editingEdgeId) ?? null
+  const editingEdge = state.editingEdgeId
+    ? page.edges.find((e) => e.id === state.editingEdgeId) ?? null
     : null;
-  const detailCard = detailCardId ? (cardsById[detailCardId] ?? null) : null;
-  const detailCardDocRel =
-    detailCard &&
-    (detailCard.origin.kind === "doc-excerpt" || detailCard.origin.kind === "doc-whole")
-      ? detailCard.origin.relPath
-      : undefined;
-
-  const clearSelectionAndInspector = () => {
-    setEditingPlacementId(null);
-    setInlineEditPlacementId(null);
-    setEditingFrameId(null);
-    setEditingEdgeId(null);
-    setSelectedPlacementIds([]);
-    setContextTarget(null);
-    setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
-  };
+  const detailCard = state.detailCardId ? (cardsById[state.detailCardId] ?? null) : null;
 
   return (
-    <div
-      ref={rootRef}
-      tabIndex={-1}
-      className="ns-board-view ns-storyline-main"
-    >
+    <div ref={rootRef} tabIndex={-1} className="ns-board-view ns-storyline-main">
       <StoryCanvasToolbar
         page={page}
-        selectedPlacementCount={selectedPlacementIds.length}
-        importingOutline={importingOutline}
+        selectedPlacementCount={state.selectedPlacementIds.length}
+        importingOutline={state.importingOutline}
         onAddCard={() =>
           void actions.createCardAt({
             x: 80 + (page.placements.length % 4) * 224,
@@ -440,10 +244,7 @@ function StorylineCanvasInner({
           })
         }
         onAddFrame={() =>
-          actions.createFrameAt({
-            x: 60 + (page.frames.length % 3) * 460,
-            y: 50
-          })
+          actions.createFrameAt({ x: 60 + (page.frames.length % 3) * 460, y: 50 })
         }
         onToggleEdgeStyle={() =>
           actions.updatePageContent((p) => ({
@@ -451,7 +252,9 @@ function StorylineCanvasInner({
             edgeStyle: p.edgeStyle === "polyline" ? "smooth" : "polyline"
           }))
         }
-        onExportSelectedToCard={() => void actions.handleExportToCard(selectedPlacementIds)}
+        onExportSelectedToCard={() =>
+          void actions.handleExportToCard(state.selectedPlacementIds)
+        }
         onExportPageToCard={() => void actions.handleExportToCard()}
         onImportFromOutline={() => void actions.handleImportFromOutline()}
       />
@@ -479,48 +282,46 @@ function StorylineCanvasInner({
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeDragStart={(event, node, draggedNodes) => {
-            setContextTarget(null);
+            state.setContextTarget(null);
             actions.handleNodeDragStart(event, node, draggedNodes);
           }}
           onNodeDrag={actions.handleNodeDrag}
           onNodeDragStop={actions.handleNodeDragStop}
-          onMoveStart={() => setContextTarget(null)}
+          onMoveStart={() => state.setContextTarget(null)}
           onConnect={actions.handleConnect}
-          onPaneContextMenu={handlePaneContextMenu}
-          onNodeContextMenu={handleNodeContextMenu}
-          onSelectionContextMenu={handleSelectionContextMenu}
+          onPaneContextMenu={state.handlePaneContextMenu}
+          onNodeContextMenu={state.handleNodeContextMenu}
+          onSelectionContextMenu={state.handleSelectionContextMenu}
           onSelectionChange={(params: OnSelectionChangeParams) => {
-            const cardIds = params.nodes
-              .filter((n) => n.type === "stickyCard")
-              .map((n) => n.id);
-            setSelectedPlacementIds(cardIds);
+            state.setSelectedPlacementIds(
+              params.nodes.filter((n) => n.type === "stickyCard").map((n) => n.id)
+            );
           }}
           onNodeClick={(_e, node) => {
             rootRef.current?.focus({ preventScroll: true });
-            setContextTarget(null);
+            state.setContextTarget(null);
+            state.setEditingEdgeId(null);
             if (node.type === "storyFrame") {
-              setEditingEdgeId(null);
-              setEditingPlacementId(null);
-              setEditingFrameId(node.id);
+              state.setEditingPlacementId(null);
+              state.setEditingFrameId(node.id);
             } else {
-              setEditingEdgeId(null);
-              setEditingFrameId(null);
-              setEditingPlacementId(node.id);
+              state.setEditingFrameId(null);
+              state.setEditingPlacementId(node.id);
             }
           }}
           onEdgeClick={(_e, edge) => {
             rootRef.current?.focus({ preventScroll: true });
-            setContextTarget(null);
-            setEditingPlacementId(null);
-            setEditingFrameId(null);
-            setEditingEdgeId(edge.id);
+            state.setContextTarget(null);
+            state.setEditingPlacementId(null);
+            state.setEditingFrameId(null);
+            state.setEditingEdgeId(edge.id);
           }}
           onPaneClick={() => {
             rootRef.current?.focus({ preventScroll: true });
-            setContextTarget(null);
-            setEditingPlacementId(null);
-            setEditingFrameId(null);
-            setEditingEdgeId(null);
+            state.setContextTarget(null);
+            state.setEditingPlacementId(null);
+            state.setEditingFrameId(null);
+            state.setEditingEdgeId(null);
           }}
           fitView
           fitViewOptions={{ padding: 0.2 }}
@@ -535,130 +336,67 @@ function StorylineCanvasInner({
           )}
         </ReactFlow>
 
-        <WhiteboardContextMenu
-          target={contextTarget}
+        <StorylineCanvasOverlays
+          isEmptyPage={page.placements.length === 0 && page.frames.length === 0}
+          contextTarget={state.contextTarget}
           isPopout={isPopout}
-          importingOutline={importingOutline}
+          importingOutline={state.importingOutline}
           floatingCardIds={floatingCardIds}
-          onClose={() => setContextTarget(null)}
+          editingFrame={editingFrame}
+          editingEdge={editingEdge}
+          selectedPlacementIds={state.selectedPlacementIds}
+          toastMessage={state.toastMessage}
+          detailCard={detailCard}
+          detailInitialDraft={state.detailInitialDraft}
+          exportDocTarget={state.exportDocTarget}
+          activeBook={activeBook}
+          snapshot={snapshot}
+          mdChoices={mdChoices}
+          onCloseContextMenu={() => state.setContextTarget(null)}
           onCreateCardAt={(pos) => void actions.createCardAt(pos)}
           onCreateFrameAt={(pos) => actions.createFrameAt(pos)}
           onImportFromOutline={() => void actions.handleImportFromOutline()}
           onFitView={() => void fitView({ padding: 0.2, duration: 240 })}
-          onInlineEditPlacement={handleStartInlineEdit}
-          onOpenDetailModal={handleOpenDetailModal}
-          onChangeCardColor={(card, color) =>
-            actions.handleUpdateCard({
-              id: card.id,
-              title: card.title,
-              content: card.content,
-              color
-            })
-          }
+          onStartInlineEdit={state.handleStartInlineEdit}
+          onOpenDetailModal={state.handleOpenDetailModal}
+          onUpdateCard={actions.handleUpdateCard}
           onPinCard={actions.handlePinCard}
           onExportSelectedToCard={(ids) => void actions.handleExportToCard(ids)}
-          onExportSelectedToMd={(ids) => handleExportSelectionToMd(ids)}
+          onExportSelectionToMd={handleExportSelectionToMd}
           onExportSingleCardToMd={handleExportSingleCardToMd}
           onRemovePlacement={actions.handleRemovePlacement}
           onRenameFrame={(frame) => {
-            setEditingEdgeId(null);
-            setEditingPlacementId(null);
-            setEditingFrameId(frame.id);
-            setRenameFrameSignalById((prev) => ({
+            state.setEditingEdgeId(null);
+            state.setEditingPlacementId(null);
+            state.setEditingFrameId(frame.id);
+            state.setRenameFrameSignalById((prev) => ({
               ...prev,
               [frame.id]: (prev[frame.id] ?? 0) + 1
             }));
           }}
-          onChangeFrameColor={(frameId, color) => actions.handleUpdateFrame(frameId, { color })}
-          onDeleteFrame={actions.handleDeleteFrame}
-        />
-
-        <StoryNodeInspector
-          frame={editingFrame}
-          edge={editingEdge}
-          selectedPlacementIds={selectedPlacementIds}
           onUpdateFrame={actions.handleUpdateFrame}
           onDeleteFrame={actions.handleDeleteFrame}
           onUpdateEdge={actions.handleUpdateEdge}
           onDeleteEdge={actions.handleDeleteEdge}
-          onExportSelectedToCard={() => void actions.handleExportToCard(selectedPlacementIds)}
-          onExportSelectedToMd={() => handleExportSelectionToMd(selectedPlacementIds)}
           onWrapSelectedInFrame={actions.handleWrapSelectedInFrame}
           onRemoveSelectedPlacements={() =>
-            actions.handleRemoveSelectedPlacements(selectedPlacementIds)
+            actions.handleRemoveSelectedPlacements(state.selectedPlacementIds)
           }
-          onClose={clearSelectionAndInspector}
+          onClearSelectionAndInspector={state.clearSelectionAndInspector}
+          onCloseDetailModal={() => {
+            state.setDetailCardId(null);
+            state.setDetailInitialDraft(null);
+          }}
+          onOpenFile={handleOpenFile}
+          onFocusBoardTarget={handleFocusBoardTarget}
+          onRequestExportToMdFromDetail={(draft) => {
+            state.setDetailCardId(null);
+            state.setDetailInitialDraft(null);
+            state.setExportDocTarget(draft);
+          }}
+          onCloseExportDocModal={() => state.setExportDocTarget(null)}
         />
-
-        {toastMessage && (
-          <div className="ns-board-toast" role="status">
-            <span>{toastMessage}</span>
-          </div>
-        )}
-
-        {page.placements.length === 0 && page.frames.length === 0 && (
-          <div className="ns-flow-empty-overlay">
-            <div className="ns-flow-empty-card">
-              <h4>自由编排故事线</h4>
-              <p>
-                双击空白处新建便签卡，从右侧「卡片盒」或左侧目录树拖入文档，或点击「从大纲导入」一键生成剧情卡片链。
-              </p>
-              <div className="ns-flow-empty-actions">
-                <button
-                  type="button"
-                  className="ns-btn ns-btn-compact ns-btn-primary"
-                  onClick={() => void actions.createCardAt({ x: 80, y: 60 })}
-                >
-                  <Plus size={13} weight="bold" />
-                  <span>新增卡片</span>
-                </button>
-                <button
-                  type="button"
-                  className="ns-btn ns-btn-compact"
-                  disabled={importingOutline}
-                  onClick={() => void actions.handleImportFromOutline()}
-                >
-                  <TreeStructure size={13} />
-                  <span>从大纲导入</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
-
-      <CardDetailEditorModal
-        open={Boolean(detailCard)}
-        card={detailCard}
-        initialDraft={detailInitialDraft}
-        activeBook={activeBook}
-        snapshot={snapshot}
-        isPopout={isPopout}
-        isFloatingPinned={detailCard ? floatingCardIds.includes(detailCard.id) : false}
-        isBrokenLink={isBrokenBoardLink(detailCardDocRel, mdChoices)}
-        onClose={() => {
-          setDetailCardId(null);
-          setDetailInitialDraft(null);
-        }}
-        onSave={async (input) => useCardStore.getState().upsertCard(input)}
-        onTogglePin={actions.handlePinCard}
-        onOpenLinkedFile={handleOpenFile}
-        onFocusBoardTarget={handleFocusBoardTarget}
-        onRequestExportToMd={(draft) => {
-          setDetailCardId(null);
-          setDetailInitialDraft(null);
-          setExportDocTarget(draft);
-        }}
-      />
-
-      <ExportCardToDocModal
-        open={Boolean(exportDocTarget)}
-        target={exportDocTarget}
-        activeBook={activeBook}
-        snapshot={snapshot}
-        isPopout={isPopout}
-        onClose={() => setExportDocTarget(null)}
-      />
     </div>
   );
 }

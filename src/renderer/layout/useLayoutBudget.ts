@@ -127,8 +127,9 @@ export function useLayoutBudget(params: {
   rightWidth: number;
   leftOpen: boolean;
   rightOpen: boolean;
+  mountKey?: unknown;
 }): DockedLayoutBudgetResult {
-  const { containerRef, leftWidth, rightWidth, leftOpen, rightOpen } = params;
+  const { containerRef, leftWidth, rightWidth, leftOpen, rightOpen, mountKey } = params;
   const [containerWidth, setContainerWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
@@ -147,7 +148,7 @@ export function useLayoutBudget(params: {
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [containerRef]);
+  }, [containerRef, mountKey]);
 
   return computeDockedLayoutBudget({
     containerWidth,

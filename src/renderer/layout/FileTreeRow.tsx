@@ -67,9 +67,11 @@ export function inferFolderDocCategory(
 }
 
 export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileTreeNode>) {
-  const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
-  const openFiles = useWorkspaceStore((s) => s.openFiles);
-  const snapshot = useWorkspaceStore((s) => s.snapshot);
+  const data = node.data;
+  const isFolder = data.kind === "folder";
+  const isActive = useWorkspaceStore((s) => !isFolder && s.activeRelPath === data.relPath);
+  const isDirty = useWorkspaceStore((s) => !isFolder && Boolean(s.openFiles[data.relPath]?.dirty));
+  const mode: WorkspaceMode = useWorkspaceStore((s) => s.snapshot?.mode ?? "single-book");
   const bookLocked = useWorkspaceStore((s) => s.bookLocked);
   const setActiveBook = useWorkspaceStore((s) => s.setActiveBook);
   const setBottomDrawerOpen = useWorkspaceStore((s) => s.setBottomDrawerOpen);
@@ -101,9 +103,6 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
     };
   }, [plusMenuPos]);
 
-  const data = node.data;
-  const isFolder = data.kind === "folder";
-  const mode: WorkspaceMode = snapshot?.mode ?? "single-book";
   const isVault = mode === "vault";
   const isBookRoot = isVault && node.level === 0 && isFolder;
   const isBookChild = isVault && node.level > 0;
@@ -112,8 +111,6 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
   const isAgentsMemory = !isFolder && data.name === AGENTS_FILENAME;
   const isCreationLog = !isFolder && data.name === CREATION_LOG_FILENAME;
   const isMarkdown = !isFolder && data.extension === ".md";
-  const isActive = !isFolder && activeRelPath === data.relPath;
-  const isDirty = !isFolder && Boolean(openFiles[data.relPath]?.dirty);
 
   const displayName = isFolder
     ? data.name
@@ -229,7 +226,8 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
                 }
               }
               const targetBookId = data.bookId || data.id;
-              if (!bookLocked && snapshot?.books.some((b) => b.id === targetBookId)) {
+              const currentSnap = useWorkspaceStore.getState().snapshot;
+              if (!bookLocked && currentSnap?.books.some((b) => b.id === targetBookId)) {
                 setActiveBook(targetBookId);
               }
             }

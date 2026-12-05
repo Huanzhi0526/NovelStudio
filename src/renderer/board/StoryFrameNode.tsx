@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Palette, Trash } from "@phosphor-icons/react";
 import {
   NodeResizer,
@@ -12,7 +12,10 @@ import type { StoryFrameFlowNode, StoryFrameNodeData } from "./board-flow-builde
 
 export type { StoryFrameFlowNode, StoryFrameNodeData };
 
-export function StoryFrameNode({ data, selected }: NodeProps<StoryFrameFlowNode>) {
+export const StoryFrameNode = memo(function StoryFrameNode({
+  data,
+  selected
+}: NodeProps<StoryFrameFlowNode>) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(data.title);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -198,4 +201,4 @@ export function StoryFrameNode({ data, selected }: NodeProps<StoryFrameFlowNode>
       </div>
     </>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { EditorView } from "@codemirror/view";
 import { cleanMarkdownForPureCopy, countNovelNetWords } from "../../shared/markdown-clean";
 import type { ExpansionTriggerSyntax } from "../../shared/types";
@@ -38,23 +38,40 @@ export function useEditorActions(options: {
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
 
+  const ownerTokenRef = useRef<symbol>(Symbol("novel-editor-instance"));
+  const latestRef = useRef({
+    bufferContent,
+    expansionSyntax,
+    expansionPrefix,
+    notify,
+    onJumpToNextExpansion
+  });
+  latestRef.current = {
+    bufferContent,
+    expansionSyntax,
+    expansionPrefix,
+    notify,
+    onJumpToNextExpansion
+  };
+
   const copyPureManuscript = useCallback(async () => {
-    const docText = viewRef.current?.state.doc.toString() ?? bufferContent;
+    const cur = latestRef.current;
+    const docText = viewRef.current?.state.doc.toString() ?? cur.bufferContent;
     const pure = cleanMarkdownForPureCopy(docText, {
-      syntax: expansionSyntax,
-      prefix: expansionPrefix
+      syntax: cur.expansionSyntax,
+      prefix: cur.expansionPrefix
     });
     if (!pure) {
-      notify("当前文档清洗后为空，未复制。");
+      cur.notify("当前文档清洗后为空，未复制。");
       return;
     }
     const ok = await copyTextToClipboard(pure);
-    notify(
+    cur.notify(
       ok
         ? `已复制纯净正文（${countNovelNetWords(pure).toLocaleString("zh-CN")} 字）`
         : "写入剪贴板失败，请检查系统剪贴板权限。"
     );
-  }, [bufferContent, expansionPrefix, expansionSyntax, notify, viewRef]);
+  }, [viewRef]);
 
   const sendSelectionToAssistant = useCallback(() => {
     const view = viewRef.current;
@@ -65,24 +82,30 @@ export function useEditorActions(options: {
     const to = sel.empty ? line.to : sel.to;
     const text = view.state.sliceDoc(from, to).trim();
     if (!text) {
-      notify("请先选中正文内容或将光标置于非空行再按 Alt+L。");
+      latestRef.current.notify("请先选中正文内容或将光标置于非空行再按 Alt+L。");
       return;
     }
     const startLine = view.state.doc.lineAt(from).number;
     const endLine = view.state.doc.lineAt(Math.max(from, to - (to > from ? 1 : 0))).number;
     addAttachment({ relPath, startLine, endLine, text });
     if (!isStandalone && !rightSidebarOpen) toggleRightSidebar();
-    notify(`已投递 L${startLine}${endLine > startLine ? `-L${endLine}` : ""} 选区到右侧助手`);
-  }, [addAttachment, isStandalone, notify, relPath, rightSidebarOpen, toggleRightSidebar, viewRef]);
+    latestRef.current.notify(
+      `已投递 L${startLine}${endLine > startLine ? `-L${endLine}` : ""} 选区到右侧助手`
+    );
+  }, [addAttachment, isStandalone, relPath, rightSidebarOpen, toggleRightSidebar, viewRef]);
 
   useEffect(() => {
     if (isStandalone || activeRelPath !== relPath) return;
-    registerActiveEditorHandlers({
-      jumpToNextExpansion: onJumpToNextExpansion,
-      copyPureManuscript
-    });
-    return () => registerActiveEditorHandlers(null);
-  }, [activeRelPath, copyPureManuscript, isStandalone, onJumpToNextExpansion, relPath]);
+    const token = ownerTokenRef.current;
+    registerActiveEditorHandlers(
+      {
+        jumpToNextExpansion: () => latestRef.current.onJumpToNextExpansion(),
+        copyPureManuscript
+      },
+      token
+    );
+    return () => registerActiveEditorHandlers(null, token);
+  }, [activeRelPath, copyPureManuscript, isStandalone, relPath]);
 
   const handleContainerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const mod = event.ctrlKey || event.metaKey;

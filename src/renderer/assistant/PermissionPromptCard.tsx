@@ -1,4 +1,4 @@
-import { ShieldAlert } from "lucide-react";
+import { ShieldWarning } from "@phosphor-icons/react";
 import type { AssistantPermissionPrompt } from "../../shared/types";
 
 export interface PermissionPromptCardProps {
@@ -18,7 +18,7 @@ export function PermissionPromptCard({ prompt, onRespond }: PermissionPromptCard
   return (
     <div className="ns-asst-perm-card" role="alertdialog" aria-label="Agent 权限确认">
       <div className="ns-asst-perm-header">
-        <ShieldAlert size={14} style={{ color: "var(--color-warning)" }} />
+        <ShieldWarning size={14} style={{ color: "var(--color-warning)" }} />
         <span>工具权限请求：{prompt.title}</span>
       </div>
       {prompt.targetPath && <div className="ns-asst-perm-path">目标路径：{prompt.targetPath}</div>}

@@ -1,0 +1,443 @@
+/* Assistant Message Timeline, Markdown Typography & Thinking/Tool Trace
+ * Built strictly on tokens.css variables for Light / Dark / Sepia themes.
+ */
+
+.ns-asst-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+.ns-asst-msg.is-streaming {
+  content-visibility: visible;
+}
+
+.ns-asst-msg.is-user {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 9px 13px;
+  border-radius: var(--radius-lg);
+  background-color: var(--accent-soft);
+  border-color: transparent;
+}
+
+.ns-asst-msg.is-assistant {
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 2px;
+  gap: 8px;
+  box-shadow: none;
+  box-sizing: border-box;
+}
+
+.ns-asst-msg.is-compact,
+.ns-asst-msg.is-system {
+  background-color: var(--bg-surface);
+  border-style: dashed;
+}
+
+.ns-asst-handoff-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0;
+  padding: 0 4px;
+}
+
+.ns-asst-handoff-line {
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background-color: var(--border-subtle);
+}
+
+.ns-asst-handoff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+}
+
+.ns-asst-msg-meta,
+.ns-asst-compact-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ns-asst-msg-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ns-asst-msg-copy {
+  opacity: 0.45;
+  width: 22px;
+  height: 22px;
+  color: var(--text-muted);
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-asst-msg.is-assistant:hover .ns-asst-msg-copy,
+.ns-asst-msg.is-assistant:focus-within .ns-asst-msg-copy,
+.ns-asst-msg-copy:focus-visible {
+  opacity: 1;
+}
+
+.ns-asst-msg-footer .ns-asst-msg-time {
+  margin-left: 0;
+  font-size: var(--fs-2xs);
+  opacity: 0.72;
+}
+
+.ns-asst-msg-time {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+@keyframes ns-pulse-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.ns-asst-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-primary);
+  animation: ns-pulse-dot 1.4s ease-in-out infinite;
+}
+
+.ns-asst-msg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ns-asst-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ns-asst-msg-text {
+  font-size: var(--fs-md);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Assistant Markdown Typography */
+.ns-md {
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--fs-md);
+  line-height: 1.7;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.ns-md > *:first-child {
+  margin-top: 0;
+}
+
+.ns-md > *:last-child {
+  margin-bottom: 0;
+}
+
+.ns-md h1,
+.ns-md h2,
+.ns-md h3,
+.ns-md h4 {
+  margin: 0.9em 0 0.4em;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.ns-md h1 { font-size: 1.2em; }
+.ns-md h2 { font-size: 1.12em; }
+.ns-md h3 { font-size: 1.05em; }
+
+.ns-md p {
+  margin: 0.5em 0;
+}
+
+.ns-md ul,
+.ns-md ol {
+  margin: 0.45em 0;
+  padding-left: 1.45em;
+}
+
+.ns-md li + li {
+  margin-top: 0.22em;
+}
+
+.ns-md strong {
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.ns-md blockquote {
+  margin: 0.6em 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--border-strong);
+  background-color: transparent;
+  color: var(--text-secondary);
+}
+
+.ns-md :not(pre) > code,
+.ns-markdown-body :not(pre) > code {
+  font-family: inherit;
+  font-size: 0.94em;
+  padding: 0 2px;
+  border: none;
+  border-bottom: 1px dashed var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.ns-md pre,
+.ns-markdown-body pre {
+  margin: 0.6em 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+}
+
+.ns-md pre code,
+.ns-markdown-body pre code {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+.ns-md a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ns-md-table-wrap {
+  margin: 0.6em 0;
+  overflow-x: auto;
+}
+
+.ns-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.ns-md th,
+.ns-md td {
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  text-align: left;
+}
+
+.ns-md th {
+  background-color: var(--bg-elevated);
+  font-weight: 600;
+}
+
+.ns-stream-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--accent-primary);
+  animation: ns-pulse-dot 1s ease-in-out infinite;
+}
+
+.ns-asst-system-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-secondary);
+}
+
+/* Codex-style Single-Line Borderless Thinking & Tool Trace */
+.ns-asst-trace,
+.ns-asst-tools {
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-asst-trace-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  text-align: left;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-asst-trace-trigger:hover:not(.is-static) {
+  color: var(--text-primary);
+}
+
+.ns-asst-trace-trigger:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.ns-asst-trace-trigger.is-static {
+  cursor: default;
+}
+
+.ns-asst-trace-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-asst-trace-caret {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.ns-asst-trace-body {
+  margin-top: 4px;
+  padding-left: 10px;
+  border-left: 1.5px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-asst-thought-body {
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  line-height: 1.55;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.ns-asst-tools-list {
+  padding: 2px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ns-asst-tool-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.ns-asst-tool-icon {
+  margin-top: 2px;
+  color: var(--color-success);
+}
+
+.ns-asst-tool-row.is-running .ns-asst-tool-icon {
+  color: var(--accent-primary);
+}
+
+.ns-asst-tool-row.is-error .ns-asst-tool-icon {
+  color: var(--color-danger);
+}
+
+.ns-asst-tool-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ns-asst-tool-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-asst-tool-count {
+  font-size: var(--fs-2xs);
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ns-asst-tool-ms {
+  margin-left: auto;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
+.ns-asst-tool-path {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
+.ns-asst-tool-detail {
+  font-size: 11px;
+  color: var(--color-danger);
+}

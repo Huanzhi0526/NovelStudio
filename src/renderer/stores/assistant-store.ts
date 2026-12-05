@@ -1,10 +1,26 @@
 import { create } from "zustand";
+import type { NovelBridgeApi } from "../../preload/index";
 import type {
   AssistantBookScopePayload,
   AssistantRuntimeState,
   AssistantSendPayload,
   AssistantStreamEvent
 } from "../../shared/types";
+import { sameWorkspacePath } from "./workspace-state-types";
+
+let scopeRequestSeq = 0;
+
+function getApi(): NovelBridgeApi | undefined {
+  if (typeof window !== "undefined") {
+    return (window as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+  }
+  return (globalThis as unknown as { novelApi?: NovelBridgeApi }).novelApi;
+}
+
+function sameBookKey(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return a === b;
+  return sameWorkspacePath(a, b, getApi()?.platform);
+}
 
 export interface AssistantStoreState {
   runtime: AssistantRuntimeState | null;
@@ -43,11 +59,11 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   pendingScope: null,
 
   initSubscription: () => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return () => {};
     return api.onAssistantEvent((event: AssistantStreamEvent) => {
       const current = get().runtime;
-      if (current && current.bookKey !== event.bookKey) {
+      if (current && !sameBookKey(current.bookKey, event.bookKey)) {
         return;
       }
       if (event.type === "snapshot" || event.type === "done") {
@@ -111,32 +127,57 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   loadScope: async (scope) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
+    const seq = ++scopeRequestSeq;
     set({ loading: true, errorMessage: null });
-    const res = await api.assistant.getState(scope);
-    if (res.ok) {
-      set({ runtime: res.data, loading: false, pendingScope: null });
-    } else {
-      set({ loading: false, errorMessage: res.error });
+    try {
+      const res = await api.assistant.getState(scope);
+      if (seq !== scopeRequestSeq) return;
+      if (res.ok) {
+        set({ runtime: res.data, loading: false, pendingScope: null });
+      } else {
+        set({ loading: false, errorMessage: res.error });
+      }
+    } catch (err) {
+      if (seq !== scopeRequestSeq) return;
+      set({
+        loading: false,
+        errorMessage: err instanceof Error ? err.message : String(err)
+      });
     }
   },
 
   syncBookScope: async (scope) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
     const current = get().runtime;
-    if (current?.busy && current.bookRoot !== (scope.bookRoot ?? null)) {
+    if (current?.busy && !sameBookKey(current.bookRoot, scope.bookRoot ?? null)) {
       set({ pendingScope: scope });
     }
-    const res = await api.assistant.setBookScope(scope);
-    if (res.ok) {
-      set({ runtime: res.data });
+    const seq = ++scopeRequestSeq;
+    try {
+      const res = await api.assistant.setBookScope(scope);
+      if (seq !== scopeRequestSeq) return;
+      if (res.ok) {
+        const latest = get().runtime;
+        if (latest?.busy && !sameBookKey(latest.bookKey, res.data.bookKey)) {
+          set({ loading: false });
+          return;
+        }
+        set({ runtime: res.data, loading: false, pendingScope: null });
+      } else {
+        set({ loading: false });
+      }
+    } catch {
+      if (seq === scopeRequestSeq) {
+        set({ loading: false });
+      }
     }
   },
 
   send: async (payload) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return false;
     set({ errorMessage: null });
     const baseScope = scopeFromRuntime(get().runtime);
@@ -153,13 +194,13 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   stop: async () => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
     await api.assistant.stop(scopeFromRuntime(get().runtime));
   },
 
   newThread: async (title) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
     const res = await api.assistant.newThread({
       ...scopeFromRuntime(get().runtime),
@@ -170,7 +211,7 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   selectThread: async (threadId) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
     const res = await api.assistant.selectThread({
       ...scopeFromRuntime(get().runtime),
@@ -181,7 +222,7 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   renameThread: async (threadId, title) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
     const res = await api.assistant.renameThread({
       ...scopeFromRuntime(get().runtime),
@@ -193,7 +234,7 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   deleteThread: async (threadId) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
     const res = await api.assistant.deleteThread({
       ...scopeFromRuntime(get().runtime),
@@ -204,7 +245,7 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   countLaterChanges: async (changeId) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return 0;
     const res = await api.assistant.countLaterChanges({
       ...scopeFromRuntime(get().runtime),
@@ -214,7 +255,7 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   undoCheckpoint: async (changeId, includeLater) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return false;
     const res = await api.assistant.undoCheckpoint({
       ...scopeFromRuntime(get().runtime),
@@ -230,7 +271,7 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
   },
 
   respondPermission: async (id, optionId) => {
-    const api = window.novelApi;
+    const api = getApi();
     if (!api) return;
     await api.assistant.respondPermission({
       ...scopeFromRuntime(get().runtime),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import { Bookmark, BookmarkPlus } from "lucide-react";
+import { BookmarkSimple, BookmarksSimple } from "@phosphor-icons/react";
 import { stripInlineColorTags } from "../../../shared/editor-formatting";
 import type { BookContextInfo, ForeshadowItem } from "../../../shared/types";
 import type { EditorFeaturePlugin } from "../../editor/plugin-types";
@@ -99,7 +99,7 @@ export function useForeshadowFeature(options: UseForeshadowFeatureOptions) {
           );
           return hit ? "查看伏笔" : "标记伏笔";
         },
-        icon: <Bookmark size={12} />,
+        icon: <BookmarkSimple size={12} />,
         placement: "actions",
         title: "在旁路台账记录伏笔，零污染正文原稿",
         isVisible: (ctx) =>
@@ -177,6 +177,6 @@ export function useForeshadowFeature(options: UseForeshadowFeatureOptions) {
   return {
     plugin,
     bookRelPath,
-    BookmarkPlusIcon: BookmarkPlus
+    BookmarkPlusIcon: BookmarksSimple
   };
 }

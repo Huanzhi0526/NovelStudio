@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle } from "lucide-react";
+import { Warning } from "@phosphor-icons/react";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { ModalShell } from "./ModalShell";
 
@@ -57,7 +57,7 @@ export function WorkspacePromptModal() {
       size="sm"
       icon={
         promptDialog.kind === "confirm" && promptDialog.danger ? (
-          <AlertTriangle size={16} style={{ color: "var(--color-danger)" }} />
+          <Warning size={16} style={{ color: "var(--color-danger)" }} />
         ) : undefined
       }
       footer={

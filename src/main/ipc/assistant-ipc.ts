@@ -3,41 +3,31 @@ import type {
   AssistantBookScopePayload,
   AssistantRuntimeState,
   AssistantSendPayload,
-  IpcResult,
-  SkillPackageInfo,
-  SkillsOverviewState
+  IpcResult
 } from "../../shared/types";
 import type { AssistantService } from "../agent/assistant-service";
-import { resolveScopedBook } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
+import { wrapIpc } from "./ipc-wrap";
 
 export interface AssistantIpcDeps {
   getMainWindow?: () => BrowserWindow | null;
   getWorkspaceRootForSender?: (senderId: number) => string | null;
 }
 
-function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
-  return Promise.resolve()
-    .then(fn)
-    .then((data): IpcResult<T> => ({ ok: true, data }))
-    .catch((err): IpcResult<T> => {
-      if (err instanceof Error) {
-        const code = "code" in err && typeof err.code === "string" ? err.code : undefined;
-        return { ok: false, error: err.message, ...(code ? { code } : {}) };
-      }
-      return { ok: false, error: String(err) };
-    });
-}
-
 export function registerAssistantIpcHandlers(
   assistantService: AssistantService,
   deps?: AssistantIpcDeps
 ): void {
+  const mainOnly = () => ({
+    requireMainWindow: true,
+    mainWindow: deps?.getMainWindow?.() ?? null
+  });
+
   ipcMain.handle(
     "assistant:getState",
     (event, scope?: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.getState(scope);
       })
   );
@@ -46,7 +36,7 @@ export function registerAssistantIpcHandlers(
     "assistant:setBookScope",
     (event, scope: AssistantBookScopePayload): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.setBookScope(scope);
       })
   );
@@ -55,7 +45,7 @@ export function registerAssistantIpcHandlers(
     "assistant:send",
     (event, payload: AssistantSendPayload): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         const rawDoc = payload?.activeDocument;
         const safeActiveDocument =
           rawDoc && typeof rawDoc === "object" && typeof rawDoc.relPath === "string" && rawDoc.relPath.trim()
@@ -82,7 +72,7 @@ export function registerAssistantIpcHandlers(
     "assistant:stop",
     (event, scope?: AssistantBookScopePayload): Promise<IpcResult<{ stopped: boolean }>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.stop(scope);
       })
   );
@@ -94,7 +84,7 @@ export function registerAssistantIpcHandlers(
       payload?: AssistantBookScopePayload & { title?: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.newThread(payload, payload?.title);
       })
   );
@@ -106,7 +96,7 @@ export function registerAssistantIpcHandlers(
       payload: AssistantBookScopePayload & { threadId: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.selectThread(payload, payload.threadId);
       })
   );
@@ -118,7 +108,7 @@ export function registerAssistantIpcHandlers(
       payload: AssistantBookScopePayload & { threadId: string; title: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.renameThread(payload, payload.threadId, payload.title);
       })
   );
@@ -130,7 +120,7 @@ export function registerAssistantIpcHandlers(
       payload: AssistantBookScopePayload & { threadId: string }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.deleteThread(payload, payload.threadId);
       })
   );
@@ -142,7 +132,7 @@ export function registerAssistantIpcHandlers(
       payload: AssistantBookScopePayload & { changeId: string }
     ): Promise<IpcResult<{ count: number }>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return { count: assistantService.countLaterChanges(payload, payload.changeId) };
       })
   );
@@ -154,7 +144,7 @@ export function registerAssistantIpcHandlers(
       payload: AssistantBookScopePayload & { changeId: string; includeLater: boolean }
     ): Promise<IpcResult<AssistantRuntimeState>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.undoCheckpoint(
           payload,
           payload.changeId,
@@ -170,32 +160,8 @@ export function registerAssistantIpcHandlers(
       payload: AssistantBookScopePayload & { id: string; optionId: string }
     ): Promise<IpcResult<{ ok: boolean }>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, mainOnly());
         return assistantService.respondPermission(payload, payload.id, payload.optionId);
-      })
-  );
-
-  ipcMain.handle(
-    "skills:importPath",
-    (
-      event,
-      payload: { path: string; bookKey?: string }
-    ): Promise<IpcResult<{ imported: SkillPackageInfo; overview: SkillsOverviewState }>> =>
-      wrapIpc(() => {
-        assertTrustedIpcSender(event, {
-          requireMainWindow: true,
-          mainWindow: deps?.getMainWindow?.() ?? null
-        });
-        let authorizedBookKey: string | undefined;
-        const rawBookKey = typeof payload?.bookKey === "string" ? payload.bookKey.trim() : "";
-        if (rawBookKey && deps?.getWorkspaceRootForSender) {
-          const scoped = resolveScopedBook(
-            () => deps.getWorkspaceRootForSender!(event.sender.id),
-            { bookRoot: rawBookKey }
-          );
-          authorizedBookKey = scoped.bookRoot;
-        }
-        return assistantService.importSkillFromPath(payload?.path ?? "", authorizedBookKey);
       })
   );
 }

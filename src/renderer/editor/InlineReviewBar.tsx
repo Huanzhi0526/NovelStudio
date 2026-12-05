@@ -1,13 +1,13 @@
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
-  Pencil,
-  RotateCcw,
-  Settings2,
-  Sparkles,
+  CaretLeft,
+  CaretRight,
+  PencilSimple,
+  ArrowCounterClockwise,
+  SlidersHorizontal,
+  Sparkle,
   Square
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import { formatShortcut } from "../../shared/shortcut-label";
 
 export type ReviewBarStatus = "generating" | "ready" | "editing" | "error";
@@ -88,7 +88,7 @@ export function InlineReviewBar({
                 className="ns-btn ns-btn-compact ns-btn-primary"
                 onClick={onOpenProviderSettings}
               >
-                <Settings2 size={11} />
+                <SlidersHorizontal size={11} />
                 <span>去配置</span>
               </button>
             ) : (
@@ -97,7 +97,7 @@ export function InlineReviewBar({
                 className="ns-btn ns-btn-compact ns-btn-primary"
                 onClick={onRegenerate}
               >
-                <RotateCcw size={11} />
+                <ArrowCounterClockwise size={11} />
                 <span>重试</span>
               </button>
             )}
@@ -108,7 +108,7 @@ export function InlineReviewBar({
               title="扩写设定"
               aria-label="扩写设定"
             >
-              <Settings2 size={13} />
+              <SlidersHorizontal size={13} />
             </button>
             <button type="button" className="ns-btn ns-btn-compact" onClick={onDiscard}>
               关闭
@@ -128,7 +128,7 @@ export function InlineReviewBar({
           onClick={onScrollToPreview}
           title="点击定位到正文中的扩写预览位置"
         >
-          <Sparkles size={12} />
+          <Sparkle size={12} />
           <span>扩写预览 · {draftCharCount}字</span>
         </button>
 
@@ -142,7 +142,7 @@ export function InlineReviewBar({
               title="上一版本"
               aria-label="上一版本"
             >
-              <ChevronLeft size={13} />
+              <CaretLeft size={13} />
             </button>
             <span className="ns-review-version-label">
               {versionIndex + 1}/{versionCount}
@@ -155,7 +155,7 @@ export function InlineReviewBar({
               title="下一版本"
               aria-label="下一版本"
             >
-              <ChevronRight size={13} />
+              <CaretRight size={13} />
             </button>
           </div>
         )}
@@ -167,7 +167,7 @@ export function InlineReviewBar({
           title={status === "editing" ? "完成微调" : "原位微调"}
           aria-label={status === "editing" ? "完成微调" : "原位微调"}
         >
-          {status === "editing" ? <Check size={13} /> : <Pencil size={13} />}
+          {status === "editing" ? <Check size={13} /> : <PencilSimple size={13} />}
         </button>
 
         <button
@@ -177,11 +177,11 @@ export function InlineReviewBar({
           title="调整扩写设定"
           aria-label="调整扩写设定"
         >
-          <Settings2 size={13} />
+          <SlidersHorizontal size={13} />
         </button>
 
         <button type="button" className="ns-btn ns-btn-compact" onClick={onRegenerate}>
-          <RotateCcw size={11} />
+          <ArrowCounterClockwise size={11} />
           <span>重新生成</span>
         </button>
 

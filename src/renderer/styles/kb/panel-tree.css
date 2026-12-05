@@ -1,0 +1,229 @@
+/* Milestone 4: KB-First Assistant Pills, Citations & Left Sidebar Knowledge Panel
+ * Built strictly on tokens.css variables for Light / Dark / Sepia themes.
+ */
+
+/* ---- Assistant KB-First Toggle & Citations ---- */
+.ns-asst-kb-priority-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ns-asst-kb-priority-pill:hover {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+
+.ns-asst-kb-priority-pill.is-active {
+  border-color: var(--color-success);
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ns-kb-citations-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.ns-kb-citations-label {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
+.ns-kb-citation-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--accent-text);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+}
+
+.ns-kb-citation-pill:hover {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+}
+
+.ns-kb-citation-mount {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* ---- Left Sidebar Knowledge Panel ---- */
+.ns-kb-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-kb-controls {
+  padding: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-kb-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ns-kb-summary-text {
+  font-size: var(--fs-2xs);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.ns-kb-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ns-kb-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-kb-select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.ns-kb-select-kind {
+  width: 104px;
+  flex-shrink: 0;
+}
+
+.ns-kb-folder-select {
+  width: 100%;
+  max-width: none;
+}
+
+.ns-kb-results-dropzone.ns-ui-dropzone {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  border: 2px dashed transparent;
+  background: transparent;
+  align-items: stretch;
+  justify-content: flex-start;
+  color: var(--text-primary);
+}
+
+.ns-kb-results-dropzone.ns-ui-dropzone.is-drag-over {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent-soft);
+}
+
+.ns-kb-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  contain: layout style;
+}
+
+.ns-kb-empty-state {
+  padding: 22px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.ns-kb-empty-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-kb-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-kb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
+}
+
+.ns-kb-card:hover {
+  border-color: var(--border-default);
+}
+
+.ns-kb-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ns-kb-card-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-kb-card-source {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
+.ns-kb-card-snippet {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ns-kb-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 2px;
+}

@@ -1,0 +1,302 @@
+/* Live Preview Widgets: Heading Fold, Inline Preview, Review Bar & Hover Card */
+
+/* Heading fold toggle & collapsed capsule */
+.ns-cm-fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -24px;
+  margin-right: 6px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-cm-fold-toggle:hover,
+.ns-cm-fold-toggle.is-folded {
+  opacity: 1;
+  background-color: var(--bg-hover);
+  color: var(--accent-text);
+}
+
+.ns-cm-fold-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: 1.6;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-cm-fold-pill:hover {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Pending bracket expansion prompt highlight */
+.ns-pending-prompt {
+  background-color: var(--color-info-soft);
+  color: var(--color-info);
+  border-radius: 2px;
+  padding: 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Non-destructive inline preview widget */
+.ns-inline-generating {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.ns-inline-preview-prose {
+  background-color: var(--diff-add-bg);
+  color: var(--text-primary);
+  border-bottom: 2px solid var(--color-success);
+  border-radius: 3px;
+  padding: 1px 3px;
+  white-space: pre-wrap;
+}
+
+.ns-inline-preview-prose.is-streaming {
+  opacity: 0.92;
+  border-bottom: 1px dashed var(--accent-primary);
+}
+
+.ns-inline-preview-editor {
+  display: block;
+  width: 100%;
+  min-height: 76px;
+  margin: 6px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--accent-primary);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-editor);
+  font-size: 16px;
+  line-height: 1.85;
+  resize: vertical;
+  outline: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.ns-spinner-xs {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent-primary);
+  animation: ns-spin 0.8s linear infinite;
+}
+
+/* Floating bottom capsule review bar */
+.ns-review-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: calc(100% - 28px);
+  padding: 6px 10px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-review-bar.is-error {
+  border-color: var(--color-danger);
+}
+
+.ns-review-bar-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+}
+
+.ns-review-bar-row::-webkit-scrollbar {
+  display: none;
+}
+
+.ns-btn-primary .ns-kbd-hint {
+  background-color: color-mix(in srgb, var(--accent-contrast) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent-contrast) 28%, transparent);
+  color: var(--accent-contrast);
+}
+
+.ns-review-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-primary);
+  padding: 0 4px;
+}
+
+.ns-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ns-review-versions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ns-review-version-label {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  padding: 0 3px;
+}
+
+.ns-review-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ns-review-hint {
+  font-size: 11px;
+  color: var(--color-warning);
+  font-weight: 500;
+  padding: 0 4px;
+}
+
+.ns-review-error-text {
+  font-size: 12px;
+  color: var(--color-danger);
+  padding: 0 4px;
+}
+
+.ns-review-error-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Hover preview card */
+.ns-hover-card {
+  position: fixed;
+  z-index: 1500;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-hover-card-header {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ns-hover-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-hover-card-title {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.ns-hover-card-path {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-hover-card-aliases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ns-alias-chip {
+  font-size: var(--fs-2xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.ns-hover-card-summary {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ns-hover-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}

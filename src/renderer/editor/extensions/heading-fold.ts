@@ -15,17 +15,30 @@ import {
   type DecorationSet,
   type ViewUpdate
 } from "@codemirror/view";
-import { computeHeadingFoldRange, getLineHeadingLevel } from "../../../shared/editor-formatting";
+import {
+  computeHeadingFoldRangeByAccessor,
+  getLineHeadingLevel,
+  type EditorHeadingFoldRange
+} from "../../../shared/editor-formatting";
 
-const docLinesCache = new WeakMap<Text, string[]>();
+const foldRangeCache = new WeakMap<Text, Map<number, EditorHeadingFoldRange | null>>();
 
-function getCachedDocLines(doc: Text): string[] {
-  let lines = docLinesCache.get(doc);
-  if (!lines) {
-    lines = doc.toString().split("\n");
-    docLinesCache.set(doc, lines);
+function getHeadingFoldRangeForDoc(doc: Text, headingLineIndex: number): EditorHeadingFoldRange | null {
+  let byLine = foldRangeCache.get(doc);
+  if (!byLine) {
+    byLine = new Map();
+    foldRangeCache.set(doc, byLine);
   }
-  return lines;
+  if (byLine.has(headingLineIndex)) {
+    return byLine.get(headingLineIndex) ?? null;
+  }
+  const computed = computeHeadingFoldRangeByAccessor(
+    doc.lines,
+    (idx) => doc.line(idx + 1).text,
+    headingLineIndex
+  );
+  byLine.set(headingLineIndex, computed);
+  return computed;
 }
 
 function findFoldOnLine(
@@ -90,8 +103,7 @@ class HeadingFoldToggleWidget extends WidgetType {
 
 const headingFoldService = foldService.of((state, lineStart) => {
   const line = state.doc.lineAt(lineStart);
-  const lines = getCachedDocLines(state.doc);
-  const foldRange = computeHeadingFoldRange(lines, line.number - 1);
+  const foldRange = getHeadingFoldRangeForDoc(state.doc, line.number - 1);
   if (!foldRange) return null;
   const startLine = state.doc.line(foldRange.fromLine + 1);
   const endLine = state.doc.line(foldRange.toLine + 1);

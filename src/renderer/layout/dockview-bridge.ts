@@ -1,13 +1,19 @@
 import type { DockviewApi } from "dockview-react";
 import { stripDocExtension } from "../../shared/doc-templates";
 import type { WorkspaceRenamedPair } from "../../shared/types";
-import { useWorkspaceStore } from "../stores/workspace-store";
 
 export const ENTITY_GRAPH_PANEL_ID = "__entity_graph__";
 
+type PrepareWorkspaceTabOpenFn = (relPath: string) => Promise<void>;
+
 let dockviewApi: DockviewApi | null = null;
+let prepareWorkspaceTabOpen: PrepareWorkspaceTabOpenFn | null = null;
 const pendingOpens: Array<{ relPath: string; direction?: "right" | "below" }> = [];
 let pendingGraphOpen = false;
+
+export function registerWorkspaceTabOpener(fn: PrepareWorkspaceTabOpenFn): void {
+  prepareWorkspaceTabOpen = fn;
+}
 
 export function setDockviewApi(api: DockviewApi | null): void {
   dockviewApi = api;
@@ -50,14 +56,9 @@ export async function openWorkspaceTab(
   relPath: string,
   opts?: { direction?: "right" | "below" }
 ): Promise<void> {
-  const store = useWorkspaceStore.getState();
-  // Feedback #4.2: if the bottom Whiteboard drawer is maximized over the editor,
-  // opening any document immediately yields space back to the editor.
-  if (store.bottomDrawerOpen && store.bottomDrawerMaximized) {
-    store.setBottomDrawerOpen(false);
-    useWorkspaceStore.setState({ bottomDrawerMaximized: false });
+  if (prepareWorkspaceTabOpen) {
+    await prepareWorkspaceTabOpen(relPath);
   }
-  await store.openFile(relPath);
 
   if (!dockviewApi) {
     pendingOpens.push({ relPath, direction: opts?.direction });

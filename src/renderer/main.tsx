@@ -1,7 +1,5 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "dockview/dist/styles/dockview.css";
-import "@xyflow/react/dist/style.css";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/base.css";

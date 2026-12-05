@@ -218,7 +218,7 @@ export class StatelessExpansionRunner {
         const eventStream = await this.streamFn(resolved.model, transcript, {
           apiKey: resolved.apiKey,
           maxTokens: effectiveMaxTokens,
-          ...(resolved.thinkingLevel !== "off"
+          ...(resolved.thinkingLevel !== "off" || target.reasoningEffort === "off"
             ? { reasoning: resolved.thinkingLevel as SimpleStreamOptions["reasoning"] }
             : {}),
           signal: combinedSignal

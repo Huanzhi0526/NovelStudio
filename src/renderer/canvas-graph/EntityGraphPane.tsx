@@ -1,35 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ForceGraph from "force-graph";
-import { AlertCircle, Maximize2, RefreshCw, Search, Share2 } from "lucide-react";
+import {
+  ArrowsClockwise,
+  ArrowsOutSimple,
+  MagnifyingGlass,
+  ShareNetwork,
+  WarningCircle
+} from "@phosphor-icons/react";
 import type { EntityGraphData, EntityGraphNode } from "../../shared/types";
+import { MinimalCheck } from "../components/ui/MinimalCheck";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import {
+  buildAdjacencyMap,
+  drawEntityLinkLabel,
+  drawEntityNode,
+  getThemePalette,
+  resolveLinkColor,
+  resolveLinkWidth
+} from "./entity-graph-layout";
 import {
   fitGraphViewport,
   MAX_GRAPH_ZOOM,
   type ForceLink,
   type ForceNode
 } from "./graph-viewport";
-
-function getThemePalette() {
-  const cs = getComputedStyle(document.documentElement);
-  const readVar = (name: string) => cs.getPropertyValue(name).trim();
-  return {
-    bgCanvas: readVar("--bg-canvas"),
-    bgSurface: readVar("--bg-surface"),
-    textPrimary: readVar("--text-primary"),
-    textSecondary: readVar("--text-secondary"),
-    borderDefault: readVar("--border-default"),
-    dimLink: readVar("--graph-dim-link"),
-    character: readVar("--entity-character"),
-    setting: readVar("--entity-setting"),
-    outline: readVar("--entity-outline")
-  };
-}
-
-function getEndpointId(endpoint: string | ForceNode): string {
-  return typeof endpoint === "string" ? endpoint : endpoint.id;
-}
 
 export function EntityGraphPane() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
@@ -57,6 +52,8 @@ export function EntityGraphPane() {
   const adjacencyMapRef = useRef<Map<string, Set<string>>>(new Map());
   const searchQueryRef = useRef<string>("");
   const paletteRef = useRef(getThemePalette());
+  const fetchSeqRef = useRef(0);
+  const hasActiveBook = Boolean(activeBook);
 
   searchQueryRef.current = searchQuery.trim().toLowerCase();
 
@@ -67,6 +64,7 @@ export function EntityGraphPane() {
   const fetchGraph = useCallback(async () => {
     const api = window.novelApi;
     if (!api || !activeBook) return;
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     const res = await api.graph.getEntityGraph({
@@ -74,6 +72,7 @@ export function EntityGraphPane() {
       bookRoot: activeBook.bookRoot,
       includeOutline
     });
+    if (seq !== fetchSeqRef.current) return;
     if (!res.ok) {
       setError(res.error);
       setLoading(false);
@@ -87,20 +86,7 @@ export function EntityGraphPane() {
     void fetchGraph();
   }, [fetchGraph]);
 
-  const adjacencyMap = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    if (!graphData) return map;
-    for (const link of graphData.links) {
-      const sSet = map.get(link.source) ?? new Set<string>();
-      sSet.add(link.target);
-      map.set(link.source, sSet);
-      const tSet = map.get(link.target) ?? new Set<string>();
-      tSet.add(link.source);
-      map.set(link.target, tSet);
-    }
-    return map;
-  }, [graphData]);
-
+  const adjacencyMap = useMemo(() => buildAdjacencyMap(graphData), [graphData]);
   adjacencyMapRef.current = adjacencyMap;
 
   useEffect(() => {
@@ -145,134 +131,59 @@ export function EntityGraphPane() {
           void openWorkspaceTab(node.workspaceRelPath);
         }
       })
-      .linkColor((link) => {
-        const pal = paletteRef.current;
-        const hId = hoveredIdRef.current;
-        if (hId) {
-          const sId = getEndpointId(link.source);
-          const tId = getEndpointId(link.target);
-          if (sId !== hId && tId !== hId) {
-            return pal.dimLink;
-          }
-          return link.origin === "yaml_relation" ? pal.character : pal.setting;
-        }
-        return pal.borderDefault;
-      })
-      .linkWidth((link) => {
-        const hId = hoveredIdRef.current;
-        if (!hId) return 1.3;
-        const sId = getEndpointId(link.source);
-        const tId = getEndpointId(link.target);
-        return sId === hId || tId === hId ? 2.2 : 0.8;
-      })
+      .linkColor((link) => resolveLinkColor(link, paletteRef.current, hoveredIdRef.current))
+      .linkWidth((link) => resolveLinkWidth(link, hoveredIdRef.current))
       .nodeCanvasObjectMode(() => "replace")
-      .nodeCanvasObject((node, ctx, globalScale) => {
-        const pal = paletteRef.current;
-        const x = node.x ?? 0;
-        const y = node.y ?? 0;
-        const radius = Math.sqrt(Math.max(2, 2 + Math.min(8, node.degree || 0))) * 3.4;
-
-        const baseColor =
-          node.kind === "character"
-            ? pal.character
-            : node.kind === "outline"
-              ? pal.outline
-              : pal.setting;
-
-        const hId = hoveredIdRef.current;
-        const q = searchQueryRef.current;
-        const matchesSearch =
-          !q ||
-          node.title.toLowerCase().includes(q) ||
-          node.aliases.some((a) => a.toLowerCase().includes(q)) ||
-          node.summary.toLowerCase().includes(q);
-        const isNeighbor = !hId || neighborSetRef.current.has(node.id);
-        const dimmed = (!isNeighbor || !matchesSearch) && hId !== node.id;
-
-        ctx.save();
-        ctx.globalAlpha = dimmed ? 0.2 : 1;
-
-        if (hId === node.id || (q && matchesSearch)) {
-          ctx.beginPath();
-          ctx.arc(x, y, radius + 3.5, 0, Math.PI * 2);
-          ctx.fillStyle = baseColor;
-          ctx.globalAlpha = dimmed ? 0.15 : 0.26;
-          ctx.fill();
-          ctx.globalAlpha = dimmed ? 0.2 : 1;
-        }
-
-        ctx.beginPath();
-        ctx.arc(x, y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = baseColor;
-        ctx.fill();
-        ctx.lineWidth = 1.5 / Math.max(0.6, globalScale);
-        ctx.strokeStyle = pal.bgSurface;
-        ctx.stroke();
-
-        const fontSize = Math.max(9, Math.min(13, 12 / Math.sqrt(globalScale)));
-        ctx.font = `500 ${fontSize}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        ctx.fillStyle = pal.textPrimary;
-        ctx.fillText(node.title, x, y + radius + 3);
-        ctx.restore();
-      })
+      .nodeCanvasObject((node, ctx, globalScale) =>
+        drawEntityNode(
+          node,
+          ctx,
+          globalScale,
+          paletteRef.current,
+          hoveredIdRef.current,
+          neighborSetRef.current,
+          searchQueryRef.current
+        )
+      )
       .linkCanvasObjectMode(() => "after")
-      .linkCanvasObject((link, ctx, globalScale) => {
-        if (!link.label || globalScale < 0.55) return;
-        const s = typeof link.source === "object" ? link.source : null;
-        const t = typeof link.target === "object" ? link.target : null;
-        if (!s || !t || s.x === undefined || s.y === undefined || t.x === undefined || t.y === undefined) {
-          return;
-        }
+      .linkCanvasObject((link, ctx, globalScale) =>
+        drawEntityLinkLabel(link, ctx, globalScale, paletteRef.current, hoveredIdRef.current)
+      );
 
-        const hId = hoveredIdRef.current;
-        const sId = getEndpointId(link.source);
-        const tId = getEndpointId(link.target);
-        if (hId && sId !== hId && tId !== hId) return;
-
-        const pal = paletteRef.current;
-        const midX = (s.x + t.x) / 2;
-        const midY = (s.y + t.y) / 2;
-        const fontSize = Math.max(8, Math.min(11, 10 / Math.sqrt(globalScale)));
-
-        ctx.save();
-        ctx.font = `500 ${fontSize}px sans-serif`;
-        const textWidth = ctx.measureText(link.label).width;
-        const padX = 4;
-        const padY = 2;
-        ctx.fillStyle = pal.bgSurface;
-        ctx.globalAlpha = 0.88;
-        ctx.fillRect(
-          midX - textWidth / 2 - padX,
-          midY - fontSize / 2 - padY,
-          textWidth + padX * 2,
-          fontSize + padY * 2
-        );
-        ctx.globalAlpha = 1;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = pal.textSecondary;
-        ctx.fillText(link.label, midX, midY);
-        ctx.restore();
-      });
+    let paused = false;
+    const syncPlayback = (visibleRect: DOMRect) => {
+      const shouldPause = document.hidden || visibleRect.width <= 0 || visibleRect.height <= 0;
+      if (shouldPause && !paused) {
+        paused = true;
+        fg.pauseAnimation();
+      } else if (!shouldPause && paused) {
+        paused = false;
+        fg.resumeAnimation();
+      }
+    };
 
     const updateSize = () => {
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         fg.width(Math.floor(rect.width)).height(Math.floor(rect.height));
       }
+      syncPlayback(rect);
+    };
+    const onVisibilityChange = () => {
+      syncPlayback(container.getBoundingClientRect());
     };
     updateSize();
     const ro = new ResizeObserver(updateSize);
     ro.observe(container);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       ro.disconnect();
       fg._destructor();
       fgRef.current = null;
     };
-  }, []);
+  }, [hasActiveBook]);
 
   useEffect(() => {
     const fg = fgRef.current;
@@ -290,7 +201,7 @@ export function EntityGraphPane() {
       fitGraphViewport(fgRef.current, liveNodesRef.current, hostRef.current);
     }, 280);
     return () => clearTimeout(timer);
-  }, [graphData]);
+  }, [graphData, hasActiveBook]);
 
   useEffect(() => {
     const fg = fgRef.current;
@@ -299,7 +210,14 @@ export function EntityGraphPane() {
     fg.backgroundColor(paletteRef.current.bgCanvas);
     // Trigger an immediate repaint even after force simulation cooldown pauses.
     fg.nodeCanvasObject(fg.nodeCanvasObject());
-  }, [theme, searchQuery]);
+  }, [theme]);
+
+  useEffect(() => {
+    const fg = fgRef.current;
+    if (!fg) return;
+    // Repaint filter highlight without forcing style recalculation.
+    fg.nodeCanvasObject(fg.nodeCanvasObject());
+  }, [searchQuery]);
 
   if (!activeBook) {
     return (
@@ -313,7 +231,7 @@ export function EntityGraphPane() {
     <div className="ns-editor-pane ns-graph-pane">
       <div className="ns-editor-subbar ns-graph-toolbar">
         <div className="ns-editor-subbar-left">
-          <Share2 size={14} style={{ color: "var(--accent-primary)" }} />
+          <ShareNetwork size={14} style={{ color: "var(--accent-primary)" }} />
           <span className="ns-pane-title">《{activeBook.title}》人物与设定关系图谱</span>
           <div className="ns-graph-legend">
             <span className="ns-legend-item">
@@ -332,7 +250,7 @@ export function EntityGraphPane() {
 
         <div className="ns-editor-subbar-right">
           <div className="ns-graph-search">
-            <Search size={12} />
+            <MagnifyingGlass size={12} />
             <input
               type="text"
               placeholder="过滤角色 / 设定…"
@@ -341,14 +259,12 @@ export function EntityGraphPane() {
             />
           </div>
 
-          <label className="ns-checkbox-inline">
-            <input
-              type="checkbox"
-              checked={includeOutline}
-              onChange={(e) => setIncludeOutline(e.target.checked)}
-            />
-            <span>纳入大纲</span>
-          </label>
+          <MinimalCheck
+            className="ns-checkbox-inline"
+            checked={includeOutline}
+            onChange={setIncludeOutline}
+            label="纳入大纲"
+          />
 
           <button
             type="button"
@@ -356,7 +272,7 @@ export function EntityGraphPane() {
             onClick={() => fitGraphViewport(fgRef.current, liveNodesRef.current, hostRef.current)}
             title="居中缩放适配全图"
           >
-            <Maximize2 size={12} />
+            <ArrowsOutSimple size={12} />
             <span>居中</span>
           </button>
 
@@ -367,7 +283,7 @@ export function EntityGraphPane() {
             disabled={loading}
             title="重新扫描人物与设定"
           >
-            <RefreshCw size={12} />
+            <ArrowsClockwise size={12} />
             <span>{loading ? "扫描中…" : "刷新"}</span>
           </button>
         </div>
@@ -378,7 +294,7 @@ export function EntityGraphPane() {
 
         {error && (
           <div className="ns-graph-overlay-card is-error">
-            <AlertCircle size={15} />
+            <WarningCircle size={15} />
             <span>{error}</span>
           </div>
         )}

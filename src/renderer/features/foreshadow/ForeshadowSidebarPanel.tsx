@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Bookmark, CheckCircle2, RotateCcw, Trash2 } from "lucide-react";
+import { BookmarkSimple, CheckCircle, ArrowCounterClockwise, Trash } from "@phosphor-icons/react";
 import { stripDocExtension } from "../../../shared/doc-templates";
 import type { ForeshadowItem, ForeshadowStatus } from "../../../shared/types";
 import { openWorkspaceTab } from "../../layout/dockview-bridge";
@@ -137,7 +137,7 @@ export function ForeshadowSidebarPanel() {
                   title={`跳转到「${chapterTitle}」`}
                 >
                   <div className="ns-foreshadow-card-head">
-                    <Bookmark size={12} className="ns-foreshadow-card-icon" />
+                    <BookmarkSimple size={12} className="ns-foreshadow-card-icon" />
                     <span className="ns-foreshadow-chapter">{chapterTitle}</span>
                   </div>
                   <div className="ns-foreshadow-anchor-text">“{item.anchorText}”</div>
@@ -155,7 +155,7 @@ export function ForeshadowSidebarPanel() {
                     onClick={() => void handleToggle(item)}
                     title={item.status === "open" ? "标为已回收" : "重新开启"}
                   >
-                    {item.status === "open" ? <CheckCircle2 size={12} /> : <RotateCcw size={12} />}
+                    {item.status === "open" ? <CheckCircle size={12} /> : <ArrowCounterClockwise size={12} />}
                     <span>{item.status === "open" ? "已回收" : "重开"}</span>
                   </button>
                   <button
@@ -165,7 +165,7 @@ export function ForeshadowSidebarPanel() {
                     title="删除伏笔"
                     aria-label="删除伏笔"
                   >
-                    <Trash2 size={12} />
+                    <Trash size={12} />
                   </button>
                 </div>
               </div>

@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Sparkles } from "lucide-react";
+import { Sparkle } from "@phosphor-icons/react";
 import type { EditorView } from "@codemirror/view";
 import { isBracketedExpansionSelection } from "../../../shared/editor-formatting";
 import type {
@@ -74,7 +74,7 @@ export function useExpansionFeature(options: UseExpansionFeatureOptions) {
       {
         id: "expansion:trigger",
         label: "AI 扩写",
-        icon: <Sparkles size={13} />,
+        icon: <Sparkle size={13} />,
         variant: "primary",
         placement: "primary-top",
         title: "基于所选括号指令原位扩写",

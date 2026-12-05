@@ -1,0 +1,351 @@
+/* Assistant Workspace Shell, Banners, Welcome Screen, Diff Cards & Permission Prompts
+ * Built strictly on tokens.css variables for Light / Dark / Sepia themes.
+ */
+
+.ns-asst-book-pill {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-text);
+  background-color: var(--accent-soft);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-asst-book-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.ns-asst-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-asst-thread-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.ns-asst-thread-select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.ns-asst-freeze-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-asst-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-asst-error-banner span {
+  flex: 1;
+  min-width: 0;
+}
+
+.ns-asst-timeline-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-asst-timeline {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  contain: layout style;
+  padding: 14px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ns-asst-scroll-bottom-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.ns-asst-scroll-bottom-btn:hover {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-primary);
+}
+
+.ns-asst-welcome {
+  margin: auto 0;
+  padding: 16px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  text-align: center;
+}
+
+.ns-asst-welcome-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-soft);
+  color: var(--accent-primary);
+  margin-bottom: 8px;
+}
+
+.ns-asst-welcome h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.ns-asst-welcome p {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ns-asst-welcome code {
+  font-family: inherit;
+  font-size: 0.92em;
+  padding: 0 2px;
+  border: none;
+  border-bottom: 1px dashed var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.ns-asst-starter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-asst-starter-btn {
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ns-asst-starter-btn:hover {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-soft);
+}
+
+/* File Change Diff Card */
+.ns-asst-diff-card {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  overflow: hidden;
+}
+
+.ns-asst-diff-card.is-undone {
+  opacity: 0.72;
+}
+
+.ns-asst-diff-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background-color: var(--bg-elevated);
+}
+
+.ns-asst-diff-file {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent-text);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-asst-diff-file:hover {
+  text-decoration: underline;
+}
+
+.ns-asst-diff-counts {
+  display: inline-flex;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ns-asst-diff-counts .is-add {
+  color: var(--color-success);
+}
+
+.ns-asst-diff-counts .is-del {
+  color: var(--color-danger);
+}
+
+.ns-asst-undone-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-hover);
+  color: var(--text-muted);
+}
+
+.ns-asst-diff-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ns-asst-diff-confirm-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ns-asst-diff-body {
+  border-top: 1px solid var(--border-subtle);
+  max-height: 220px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ns-asst-diff-line {
+  display: flex;
+  padding: 0 6px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ns-asst-diff-line.is-add {
+  background-color: var(--diff-add-bg);
+  color: var(--diff-add-text);
+}
+
+.ns-asst-diff-line.is-del {
+  background-color: var(--diff-del-bg);
+  color: var(--diff-del-text);
+}
+
+.ns-asst-diff-line.is-add .is-inline-changed {
+  background-color: var(--diff-add-inline);
+  border-radius: 2px;
+}
+
+.ns-asst-diff-line.is-del .is-inline-changed {
+  background-color: var(--diff-del-inline);
+  border-radius: 2px;
+}
+
+.ns-asst-diff-gutter {
+  width: 14px;
+  flex-shrink: 0;
+  user-select: none;
+  opacity: 0.7;
+}
+
+.ns-asst-diff-text {
+  flex: 1;
+}
+
+/* Permission Prompt Card */
+.ns-asst-perm-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-warning);
+  background-color: var(--color-warning-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-asst-perm-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ns-asst-perm-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ns-asst-perm-preview {
+  margin: 0;
+  padding: 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-surface);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  max-height: 100px;
+  overflow: auto;
+}
+
+.ns-asst-perm-actions {
+  display: flex;
+  gap: 8px;
+}

@@ -17,15 +17,10 @@ files:
   - package.json
   - LICENSE
   - build/licenses/**/*
-  - "!node_modules/@earendil-works/**/*"
-  - "!node_modules/openai/**/*"
-  - "!node_modules/@anthropic-ai/**/*"
-  - "!node_modules/@aws-sdk/**/*"
-  - "!node_modules/@smithy/**/*"
-  - "!node_modules/@google/**/*"
-  - "!node_modules/@mistralai/**/*"
-  - "!node_modules/@fontsource/**/*"
-  - "!node_modules/lxgw-wenkai-lite-webfont/**/*"
+  - "!node_modules/**/*.d.ts"
+  - "!node_modules/**/*.map"
+  - "!node_modules/**/README*"
+  - "!node_modules/**/CHANGELOG*"
 
 linux:
   target:

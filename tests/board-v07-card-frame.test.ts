@@ -304,10 +304,14 @@ describe("v0.7.0 Milestone 2: StoryFrame drag zone, inline/modal card edit & dua
       expect(canStartXyflowDrag(frameRootEl!, domNode, dragHandleSelector)).toBe(false);
 
       // Verify CSS preserves void pointer-events: none and offsets 12px inner edge zones
-      const css = readFileSync(
-        resolve("src/renderer/styles/board-canvas.css"),
-        "utf8"
-      );
+      const readBundledCss = (entryPath: string): string => {
+        const raw = readFileSync(entryPath, "utf8");
+        const dir = resolve(entryPath, "..");
+        return raw.replace(/@import\s+["']([^"']+)["'];/g, (_m, rel) =>
+          readBundledCss(resolve(dir, rel))
+        );
+      };
+      const css = readBundledCss(resolve("src/renderer/styles/board-canvas.css"));
       expect(css).toContain(".react-flow__node.react-flow__node-storyFrame");
       expect(css).toContain("pointer-events: none;");
       expect(css).toContain(".ns-story-frame-drag-zone");

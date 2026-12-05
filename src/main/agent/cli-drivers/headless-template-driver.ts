@@ -39,6 +39,9 @@ export function resolveHeadlessArgs(
       }
       continue;
     }
+    if (!hasExplicitModel && /^(?:-m|--model)=\{\{model\}\}$/i.test(arg)) {
+      continue;
+    }
 
     let next = arg;
     if (next.includes("{{prompt}}")) {
@@ -305,7 +308,8 @@ export class HeadlessTemplateDriver implements CliDriver {
       throw new Error(res.stderr.trim() || `外部 CLI 退出码 ${res.exitCode}`);
     }
 
-    const finalOut = (streamedText || snapshotText || res.stdout).trim();
+    const fallbackRaw = mode === "jsonl" ? "" : res.stdout;
+    const finalOut = (streamedText || snapshotText || fallbackRaw).trim();
     if (finalOut && !streamedText && snapshotText) {
       params.onDelta(finalOut);
     }

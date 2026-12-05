@@ -88,6 +88,25 @@ export function parseSimpleFrontmatter(raw: string): ParsedFrontmatterResult {
   return { frontmatter, body };
 }
 
+export function extractAliasesFromFrontmatter(
+  frontmatter: Readonly<Record<string, FrontmatterValue>>
+): string[] {
+  const aliases: string[] = [];
+  for (const key of ["aliases", "alias"] as const) {
+    const val = frontmatter[key];
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        const cleaned = item.trim();
+        if (cleaned) aliases.push(cleaned);
+      }
+    } else if (typeof val === "string") {
+      const cleaned = val.trim();
+      if (cleaned) aliases.push(cleaned);
+    }
+  }
+  return Array.from(new Set(aliases));
+}
+
 export function parseFrontmatterAliases(raw: string): string[] {
   if (!raw || typeof raw !== "string") return [];
   const match = raw.replace(/^\uFEFF/, "").match(FRONTMATTER_RE);

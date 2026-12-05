@@ -54,7 +54,6 @@ export function SplitComparePane({ activeBook, snapshot }: SplitComparePaneProps
   const compareRelPath = useWorkspaceStore((s) => s.compareRelPath);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const setCompareRelPath = useWorkspaceStore((s) => s.setCompareRelPath);
-  const openFiles = useWorkspaceStore((s) => s.openFiles);
   const openFile = useWorkspaceStore((s) => s.openFile);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -102,12 +101,15 @@ export function SplitComparePane({ activeBook, snapshot }: SplitComparePaneProps
 
   const resolvedCompareRelPath =
     compareRelPath && validPathSet.has(compareRelPath) ? compareRelPath : null;
+  const compareBufferLoaded = useWorkspaceStore((s) =>
+    Boolean(resolvedCompareRelPath && s.openFiles[resolvedCompareRelPath])
+  );
 
   useEffect(() => {
-    if (resolvedCompareRelPath && !openFiles[resolvedCompareRelPath]) {
+    if (resolvedCompareRelPath && !compareBufferLoaded) {
       void openFile(resolvedCompareRelPath, false, { activate: false });
     }
-  }, [resolvedCompareRelPath, openFiles, openFile]);
+  }, [resolvedCompareRelPath, compareBufferLoaded, openFile]);
 
   const filteredMatches = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();

@@ -18,12 +18,17 @@ import {
   resolveLocalDataRoot
 } from "../reference/kb-connector-store";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
-import { wrapIpc } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
-import { resolveAuthorizedKbBookKey } from "./kb-ipc";
+import { wrapIpc } from "./ipc-wrap";
+import {
+  createKbSenderAuth,
+  stripConnectorOverviewBookScopesForPopout
+} from "./kb-ipc-auth";
+
+export { stripConnectorOverviewBookScopesForPopout };
 
 export interface KbConnectorIpcDeps {
-  connectorStore: KbConnectorStore;
+  connectorStore: KbConnectorStore | null;
   settingsStore: AppSettingsStore;
   apiConnectionManager: ApiConnectionManager;
   providerManager: ProviderManager;
@@ -33,40 +38,27 @@ export interface KbConnectorIpcDeps {
   onKbChanged?: () => Promise<void> | void;
 }
 
-export function stripConnectorOverviewBookScopesForPopout(
-  overview: KbConnectorOverview
-): KbConnectorOverview {
-  return {
-    ...overview,
-    connectors: overview.connectors.map((c) => ({
-      ...c,
-      bookScopes: {}
-    }))
-  };
-}
-
 export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
-  const isMainSender = (senderId: number): boolean => {
-    const mainWin = deps.getMainWindow();
-    return Boolean(mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
+  const requireConnectorStore = (): KbConnectorStore => {
+    if (!deps.connectorStore) {
+      throw new SandboxError(
+        "SERVICE_UNAVAILABLE",
+        "外部知识库连接器服务初始化失败，请检查数据目录权限后重启应用"
+      );
+    }
+    return deps.connectorStore;
   };
 
-  const resolveBookForSender = (senderId: number, rawBookKey: unknown): string | null => {
-    const main = isMainSender(senderId);
-    const boundBookRoot = main ? null : deps.getBoundBookRootForSender?.(senderId) ?? null;
-    return resolveAuthorizedKbBookKey(() => deps.getWorkspaceRootForSender(senderId), rawBookKey, {
-      allowBookshelfCatalog: main ? deps.settingsStore : null,
-      boundBookRoot
-    });
-  };
+  const { isMainSender, resolveBookForSender } = createKbSenderAuth(deps);
 
   ipcMain.handle(
     "kbConnector:getOverview",
     (event, bookKey?: string | null): Promise<IpcResult<KbConnectorOverview>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const connectorStore = requireConnectorStore();
         const authorizedBookKey = resolveBookForSender(event.sender.id, bookKey);
-        const overview = deps.connectorStore.getOverview(authorizedBookKey);
+        const overview = connectorStore.getOverview(authorizedBookKey);
         return isMainSender(event.sender.id)
           ? overview
           : stripConnectorOverviewBookScopesForPopout(overview);
@@ -125,9 +117,10 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const connectorStore = requireConnectorStore();
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const enableForBook = Boolean(payload?.enableForBook === true && bookKey);
-        const connector = deps.connectorStore.addConnector(
+        const connector = connectorStore.addConnector(
           {
             ...payload,
             enabledByDefault: enableForBook
@@ -142,7 +135,7 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
         await deps.onKbChanged?.();
         return {
           connector,
-          overview: deps.connectorStore.getOverview(bookKey)
+          overview: connectorStore.getOverview(bookKey)
         };
       })
   );
@@ -158,13 +151,14 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const connectorStore = requireConnectorStore();
         assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        const connector = deps.connectorStore.updateConnector({ ...payload, bookKey });
+        const connector = connectorStore.updateConnector({ ...payload, bookKey });
         await deps.onKbChanged?.();
         return {
           connector,
-          overview: deps.connectorStore.getOverview(bookKey)
+          overview: connectorStore.getOverview(bookKey)
         };
       })
   );
@@ -180,11 +174,12 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const connectorStore = requireConnectorStore();
         const id = assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        deps.connectorStore.removeConnector(id);
+        connectorStore.removeConnector(id);
         await deps.onKbChanged?.();
-        return deps.connectorStore.getOverview(bookKey);
+        return connectorStore.getOverview(bookKey);
       })
   );
 
@@ -205,6 +200,7 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const connectorStore = requireConnectorStore();
         const id = assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const bookEnabled =
@@ -213,7 +209,7 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
             : typeof payload?.bookEnabled === "boolean"
               ? payload.bookEnabled
               : undefined;
-        deps.connectorStore.updateConnectorScope({
+        connectorStore.updateConnectorScope({
           id,
           enabledByDefault:
             typeof payload?.enabledByDefault === "boolean" ? payload.enabledByDefault : undefined,
@@ -222,7 +218,7 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           name: typeof payload?.name === "string" ? payload.name : undefined
         });
         await deps.onKbChanged?.();
-        return deps.connectorStore.getOverview(bookKey);
+        return connectorStore.getOverview(bookKey);
       })
   );
 
@@ -237,11 +233,12 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const connectorStore = requireConnectorStore();
         const id = assertValidConnectorId(payload?.id);
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
         const result = await onboardKbConnector({
           connectorId: id,
-          connectorStore: deps.connectorStore,
+          connectorStore,
           settingsStore: deps.settingsStore,
           apiConnectionManager: deps.apiConnectionManager,
           providerManager: deps.providerManager,
@@ -250,7 +247,7 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
         await deps.onKbChanged?.();
         return {
           ...result,
-          overview: deps.connectorStore.getOverview(bookKey)
+          overview: connectorStore.getOverview(bookKey)
         };
       })
   );
@@ -263,10 +260,11 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
     ): Promise<IpcResult<{ id: string; content: string }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
+        const connectorStore = requireConnectorStore();
         const id = assertValidConnectorId(payload?.id);
         return {
           id,
-          content: deps.connectorStore.readProfile(id)
+          content: connectorStore.readProfile(id)
         };
       })
   );
@@ -282,6 +280,7 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
+        const connectorStore = requireConnectorStore();
         const id = assertValidConnectorId(payload?.id);
         if (typeof payload?.content !== "string") {
           throw new SandboxError("INVALID_ARGUMENT", "调用指南内容无效");
@@ -290,12 +289,12 @@ export function registerKbConnectorIpcHandlers(deps: KbConnectorIpcDeps): void {
           throw new SandboxError("INVALID_ARGUMENT", "调用指南内容过长（建议 <= 1200 字）");
         }
         const bookKey = resolveBookForSender(event.sender.id, payload?.bookKey);
-        const saved = deps.connectorStore.writeProfile(id, payload.content);
+        const saved = connectorStore.writeProfile(id, payload.content);
         await deps.onKbChanged?.();
         return {
           id,
           content: saved,
-          overview: deps.connectorStore.getOverview(bookKey)
+          overview: connectorStore.getOverview(bookKey)
         };
       })
   );

@@ -42,7 +42,9 @@ export function RightDockShell({
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const rightRailTab = useWorkspaceStore((s) => s.rightRailTab);
   const dockedDocRelPath = useWorkspaceStore((s) => s.dockedDocRelPath);
-  const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const dockedBufferLoaded = useWorkspaceStore((s) =>
+    Boolean(s.dockedDocRelPath && s.openFiles[s.dockedDocRelPath])
+  );
   const openFile = useWorkspaceStore((s) => s.openFile);
   const rightSidebarWidth = useWorkspaceStore((s) => s.rightSidebarWidth);
   const setRightSidebarWidth = useWorkspaceStore((s) => s.setRightSidebarWidth);
@@ -61,10 +63,10 @@ export function RightDockShell({
   }, [ensureChannelsLoaded]);
 
   useEffect(() => {
-    if (rightRailTab === "docked-doc" && dockedDocRelPath && !openFiles[dockedDocRelPath]) {
+    if (rightRailTab === "docked-doc" && dockedDocRelPath && !dockedBufferLoaded) {
       void openFile(dockedDocRelPath, false, { activate: false });
     }
-  }, [rightRailTab, dockedDocRelPath, openFiles, openFile]);
+  }, [rightRailTab, dockedDocRelPath, dockedBufferLoaded, openFile]);
 
   const activeTarget = appSettings?.assistantTarget;
   const activeCliProtocol =

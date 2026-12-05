@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { BrowserWindow, ipcMain } from "electron";
 import type {
   BookIndexData,
   BookPreferences,
@@ -26,15 +26,22 @@ import {
   runExpansionGeneration
 } from "../llm/expansion-contract";
 import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
+import { samePathString } from "../utils/path-utils";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { assertTrustedIpcSender } from "./ipc-guard";
+import { assertStoredDirUnredirected } from "./workspace-request-helpers";
 
-export interface EditorIpcDeps {
+export interface AuthorizedBookScopeDeps {
+  getMainWindow?: () => BrowserWindow | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
+  getBoundBookRootForSender?: (senderId: number) => string | null;
+}
+
+export interface EditorIpcDeps extends AuthorizedBookScopeDeps {
   statsDir: string;
   settingsStore?: AppSettingsStore;
   kbStore?: KnowledgeBaseStore | null;
-  broadcastExpansionChunk?: (event: ExpansionStreamEvent) => void;
+  sendExpansionChunkToSender?: (senderId: number, event: ExpansionStreamEvent) => void;
 }
 
 export interface BookScopePayload {
@@ -64,10 +71,6 @@ export function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
     .catch((err) => toIpcError<T>(err));
 }
 
-function sameCanonicalPath(a: string, b: string): boolean {
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-}
-
 export function resolveScopedBook(
   getActiveRoot: () => string | null,
   payload?: BookScopePayload
@@ -94,7 +97,7 @@ export function resolveScopedBook(
     if (requestedBookId && requestedBookId !== ".") {
       throw new SandboxError("BOOK_NOT_FOUND", `单书工作区不存在作品标识: ${requestedBookId}`);
     }
-    if (requestedBookRoot && !sameCanonicalPath(requestedBookRoot, workspaceRoot)) {
+    if (requestedBookRoot && !samePathString(requestedBookRoot, workspaceRoot)) {
       throw new SandboxError("PATH_TRAVERSAL", "单书模式下作品目录必须为当前工作区根目录");
     }
     return {
@@ -116,11 +119,11 @@ export function resolveScopedBook(
   }
 
   if (requestedBookRoot) {
-    const byRoot = books.find((b) => sameCanonicalPath(b.bookRoot, requestedBookRoot));
+    const byRoot = books.find((b) => samePathString(b.bookRoot, requestedBookRoot));
     if (!byRoot) {
       throw new SandboxError("PATH_TRAVERSAL", "作品目录必须为当前书库中已注册的顶层作品目录");
     }
-    if (matched && !sameCanonicalPath(matched.bookRoot, byRoot.bookRoot)) {
+    if (matched && !samePathString(matched.bookRoot, byRoot.bookRoot)) {
       throw new SandboxError("PATH_TRAVERSAL", "传入的 bookId 与 bookRoot 不匹配");
     }
     matched = byRoot;
@@ -139,13 +142,36 @@ export function resolveScopedBook(
   };
 }
 
+export function resolveAuthorizedScopedBook(
+  deps: AuthorizedBookScopeDeps,
+  senderId: number,
+  payload?: BookScopePayload
+) {
+  const boundBook = deps.getBoundBookRootForSender?.(senderId) ?? null;
+  if (!boundBook && deps.getMainWindow) {
+    const mainWin = deps.getMainWindow();
+    if (!mainWin || mainWin.isDestroyed() || mainWin.webContents.id !== senderId) {
+      throw new SandboxError("FORBIDDEN_BOOK_SCOPE", "未绑定作品的副窗口禁止访问作品数据");
+    }
+  }
+  const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(senderId), payload);
+  if (boundBook) {
+    const verifiedBound = assertStoredDirUnredirected(boundBook, "作品根目录");
+    if (!samePathString(scoped.bookRoot, verifiedBound)) {
+      throw new SandboxError("FORBIDDEN_BOOK_SCOPE", "副窗口仅允许访问其绑定的作品数据");
+    }
+  }
+  return scoped;
+}
+
 export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
+  const activeExpansionByRequestId = new Map<string, { senderId: number; token: symbol }>();
   ipcMain.handle(
     "book:getIndex",
     (event, payload: BookScopePayload): Promise<IpcResult<BookIndexData>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, payload);
         const ep = deps.settingsStore?.load().expansionPrefs;
         const expansionOptions: ExpansionSyntaxOptions = ep
           ? { syntax: ep.syntax, prefix: ep.prefix }
@@ -161,7 +187,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: BookScopePayload): Promise<IpcResult<BookWritingStats>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, payload);
         return getBookWritingStats({
           workspaceRoot: scoped.workspaceRoot,
           bookRoot: scoped.bookRoot,
@@ -176,7 +202,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: BookScopePayload): Promise<IpcResult<BookPreferences>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -193,7 +219,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     ): Promise<IpcResult<BookPreferences>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -218,7 +244,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     ): Promise<IpcResult<ResolvedMaterial[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, payload);
         return resolveBookExpansionMaterials(scoped.workspaceRoot, scoped.bookRoot, {
           prompt: payload?.prompt ?? "",
           before: payload?.before ?? "",
@@ -235,7 +261,7 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, payload: BookScopePayload): Promise<IpcResult<ResolvedMaterial[]>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedScopedBook(deps, event.sender.id, payload);
         return listBookMaterialsList(scoped.workspaceRoot, scoped.bookRoot);
       })
   );
@@ -260,10 +286,20 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
             ).slice(0, 3)
           : [];
         if (docIds.length > 0 && deps.kbStore) {
+          const boundBook = deps.getBoundBookRootForSender?.(event.sender.id) ?? null;
           const authorizedBookRoot =
-            payload?.bookRoot?.trim() || payload?.bookId?.trim()
-              ? resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload).bookRoot
+            payload?.bookRoot?.trim() || payload?.bookId?.trim() || boundBook
+              ? resolveAuthorizedScopedBook(deps, event.sender.id, {
+                  bookRoot: payload?.bookRoot?.trim() || boundBook || undefined,
+                  bookId: payload?.bookId?.trim() || undefined
+                }).bookRoot
               : null;
+          if (!authorizedBookRoot && deps.getMainWindow) {
+            const mainWin = deps.getMainWindow();
+            if (!mainWin || mainWin.isDestroyed() || mainWin.webContents.id !== event.sender.id) {
+              throw new SandboxError("FORBIDDEN_BOOK_SCOPE", "未绑定作品的副窗口禁止读取知识库技巧卡");
+            }
+          }
           for (const docId of docIds) {
             const doc = deps.kbStore.readDoc(docId, {
               bookKey: authorizedBookRoot,
@@ -277,13 +313,37 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
             });
           }
         }
+        const sender = event.sender;
+        const senderId = sender.id;
+        const cleanReqId = typeof payload?.requestId === "string" ? payload.requestId.trim() : "";
+        if (!cleanReqId) {
+          throw new ExpansionContractError("INVALID_REQUEST", "扩写请求缺少有效的 requestId");
+        }
+        const existing = activeExpansionByRequestId.get(cleanReqId);
+        if (existing && existing.senderId !== senderId) {
+          throw new SandboxError("FORBIDDEN_WINDOW", "扩写请求标识已被其他窗口占用");
+        }
+        const reqToken = Symbol("expansion-req");
+        activeExpansionByRequestId.set(cleanReqId, { senderId, token: reqToken });
+        const sendChunk = (chunkEvent: ExpansionStreamEvent) => {
+          if (deps.sendExpansionChunkToSender) {
+            deps.sendExpansionChunkToSender(senderId, chunkEvent);
+          } else if (!sender.isDestroyed()) {
+            sender.send("expansion:chunk", chunkEvent);
+          }
+        };
         return runExpansionGeneration(
           {
             ...payload,
+            requestId: cleanReqId,
             materials: [...sanitizedBookMaterials, ...resolvedKbCards]
           },
-          deps.broadcastExpansionChunk
-        );
+          sendChunk
+        ).finally(() => {
+          if (activeExpansionByRequestId.get(cleanReqId)?.token === reqToken) {
+            activeExpansionByRequestId.delete(cleanReqId);
+          }
+        });
       })
   );
 
@@ -292,7 +352,18 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
     (event, requestId: string): Promise<IpcResult<{ cancelled: boolean }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        return cancelExpansionGeneration(requestId);
+        const cleanReqId = typeof requestId === "string" ? requestId.trim() : "";
+        if (!cleanReqId) return { cancelled: false };
+        const active = activeExpansionByRequestId.get(cleanReqId);
+        if (!active) return { cancelled: false };
+        const mainWin = deps.getMainWindow?.() ?? null;
+        const isMain = Boolean(
+          mainWin && !mainWin.isDestroyed() && mainWin.webContents.id === event.sender.id
+        );
+        if (active.senderId !== event.sender.id && !isMain) {
+          throw new SandboxError("FORBIDDEN_WINDOW", "禁止取消其他窗口的扩写请求");
+        }
+        return cancelExpansionGeneration(cleanReqId);
       })
   );
 }

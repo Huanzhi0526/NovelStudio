@@ -240,7 +240,11 @@ export function insertImportedBookIntoDb(
 
     db.exec("COMMIT");
   } catch (err) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Ignore rollback error if transaction already closed
+    }
     throw err;
   }
 

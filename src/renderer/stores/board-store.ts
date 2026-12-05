@@ -50,7 +50,9 @@ export interface BoardStoreState {
 }
 
 function normalizePathCompare(pathStr: string | null | undefined): string {
-  return String(pathStr ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const clean = String(pathStr ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const isWin = getApi()?.platform === "win32" || /^[a-z]:/i.test(clean);
+  return isWin ? clean.toLowerCase() : clean;
 }
 
 function collectBoardPaths(_board: BookVisualBoard | null): string[] {

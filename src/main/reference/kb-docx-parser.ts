@@ -1,4 +1,4 @@
-import JSZip from "jszip";
+import type JSZip from "jszip";
 import { assertZipEntryCountWithinLimit, readZipEntryWithBudget } from "./txt-epub-importer";
 
 export const MAX_DOCX_FILE_BYTES = 64 * 1024 * 1024;
@@ -229,7 +229,8 @@ export async function parseDocxBuffer(
   }
   assertZipEntryCountWithinLimit(buf, MAX_DOCX_ZIP_ENTRIES, "DOCX");
 
-  const zip = await JSZip.loadAsync(buf);
+  const { default: JSZipCtor } = await import("jszip");
+  const zip = await JSZipCtor.loadAsync(buf);
   const allNames = Object.keys(zip.files);
   if (allNames.length > MAX_DOCX_ZIP_ENTRIES) {
     throw new Error(`DOCX 内部条目数超过上限（>${MAX_DOCX_ZIP_ENTRIES}）`);

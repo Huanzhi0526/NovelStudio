@@ -1,0 +1,350 @@
+/* Settings Center: Providers, API Connections, Harnesses, Skills & Forms
+ * Built strictly on tokens.css variables for Light / Dark / Sepia themes.
+ */
+
+.ns-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 8px;
+}
+
+.ns-provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ns-provider-card:hover {
+  border-color: var(--border-strong);
+}
+
+.ns-provider-card.is-selected {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.ns-provider-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ns-provider-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-provider-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.ns-provider-status {
+  margin-top: auto;
+}
+
+.ns-settings-form-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ns-settings-form-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ns-settings-form-head h4 {
+  margin: 0 0 3px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-settings-form-head p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.ns-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ns-field-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-field-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.ns-model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.ns-test-feedback {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+.ns-test-feedback.is-ok {
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ns-test-feedback.is-error {
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ns-settings-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ns-harness-list,
+.ns-skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-harness-card,
+.ns-skill-card {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ns-harness-card {
+  cursor: pointer;
+}
+
+.ns-harness-card.is-selected {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.ns-harness-card.is-disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.ns-harness-card-head,
+.ns-skill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ns-harness-title,
+.ns-skill-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ns-harness-desc,
+.ns-skill-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ns-harness-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ns-skill-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ns-skill-file-chip {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.ns-skill-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.ns-skill-check,
+.ns-skill-book-override {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-skill-dropzone-compact {
+  flex-direction: row;
+  justify-content: center;
+  padding: 10px 14px;
+  font-size: var(--fs-sm);
+}
+
+.ns-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.ns-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ns-toggle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ns-toggle-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ns-quick-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-quick-edit-row {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 8px;
+}
+
+/* API Connections Tab */
+.ns-api-card {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-api-card.is-selected {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.ns-api-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.ns-api-models-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.ns-api-models-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ns-api-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ns-api-model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+}
+
+.ns-api-model-row:hover {
+  background-color: var(--bg-hover);
+}
+
+.ns-api-model-check {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+}

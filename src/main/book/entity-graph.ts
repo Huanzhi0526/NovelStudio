@@ -15,7 +15,7 @@ import {
 } from "../../shared/entity-matcher";
 import {
   cleanMarkdownForPrompt,
-  parseFrontmatterAliases,
+  extractAliasesFromFrontmatter,
   parseSimpleFrontmatter
 } from "../../shared/markdown-clean";
 import { classifyMaterialKind } from "../../shared/materials-rank";
@@ -217,7 +217,7 @@ function collectEntityFiles(
           typeof frontmatter.title === "string" && frontmatter.title.trim()
             ? frontmatter.title.trim()
             : name;
-        const aliases = parseFrontmatterAliases(raw);
+        const aliases = extractAliasesFromFrontmatter(frontmatter);
         const kind = classifyMaterialKind(bookRelPath, frontmatter.kind);
         if (!includeOutline && kind === "outline" && OUTLINE_FOLDERS.has(bookRelPath.split("/")[0] ?? "")) {
           continue;
@@ -230,7 +230,7 @@ function collectEntityFiles(
             workspaceRelPath,
             kind,
             aliases,
-            summary: summarizeCard(raw, 180),
+            summary: summarizeCard(body, 180),
             degree: 0
           },
           raw,

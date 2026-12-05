@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowUpDown, CheckCircle2, Download, Save } from "lucide-react";
+import { DownloadSimple } from "@phosphor-icons/react";
 import type {
   BookExportFormat,
   BookExportPreviewResult,
@@ -7,22 +7,11 @@ import type {
   BookExportTitleMode,
   BookVolumeChoice
 } from "../../shared/types";
-import { FlatSelect, MinimalCheck } from "../components/ui";
 import { ModalShell } from "../layout/ModalShell";
 import { toWorkspaceRelPath } from "../stores/board-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
-
-const FORMAT_OPTIONS: ReadonlyArray<{ id: BookExportFormat; label: string; desc: string }> = [
-  { id: "txt", label: "TXT 纯文本", desc: "通用纯文本，自动清理排版标记与未采纳提示" },
-  { id: "epub", label: "EPUB 电子书", desc: "标准电子书格式，含目录导航与中文首行缩进" },
-  { id: "docx", label: "DOCX Word 文档", desc: "规范 Word 标题层级与首行缩进，方便投稿与审校" }
-];
-
-const TITLE_MODE_OPTIONS: ReadonlyArray<{ id: BookExportTitleMode; label: string }> = [
-  { id: "smart_dedupe", label: "智能合并去重（推荐 · 自动识别章节标题）" },
-  { id: "filename_strip_h1", label: "使用章节名作为标题" },
-  { id: "body_only", label: "仅保留正文原有标题" }
-];
+import { ExportChapterSelector, type UnsavedExportChapterItem } from "./ExportChapterSelector";
+import { ExportFormatOptions } from "./ExportFormatOptions";
 
 export function ExportBookModal() {
   const open = useWorkspaceStore((s) => s.exportModalOpen);
@@ -30,7 +19,16 @@ export function ExportBookModal() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const settings = useWorkspaceStore((s) => s.settings);
-  const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const dirtyPathsKey = useWorkspaceStore((s) =>
+    Object.keys(s.openFiles)
+      .filter((k) => s.openFiles[k]?.dirty)
+      .sort()
+      .join("\0")
+  );
+  const dirtyMainSet = useMemo(
+    () => new Set(dirtyPathsKey ? dirtyPathsKey.split("\0") : []),
+    [dirtyPathsKey]
+  );
   const saveFile = useWorkspaceStore((s) => s.saveFile);
   const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
   const flashStatus = useWorkspaceStore((s) => s.flashStatus);
@@ -53,7 +51,7 @@ export function ExportBookModal() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [dirtyPopoutPaths, setDirtyPopoutPaths] = useState<string[]>([]);
   const [unsavedConfirmChapters, setUnsavedConfirmChapters] = useState<
-    Array<{ wsRelPath: string; title: string; inPopoutOnly?: boolean }> | null
+    UnsavedExportChapterItem[] | null
   >(null);
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -153,7 +151,7 @@ export function ExportBookModal() {
       if (!preview || !activeBook || !snapshot) return [];
       const popoutSet = new Set(popoutPaths);
       const latestOpenFiles = useWorkspaceStore.getState().openFiles;
-      const list: Array<{ wsRelPath: string; title: string; inPopoutOnly?: boolean }> = [];
+      const list: UnsavedExportChapterItem[] = [];
       for (const chap of preview.chapters) {
         const wsRelPath = toWorkspaceRelPath(activeBook, snapshot.mode, chap.bookRelPath);
         const dirtyMain = Boolean(latestOpenFiles[wsRelPath]?.dirty);
@@ -204,8 +202,7 @@ export function ExportBookModal() {
   };
 
   const handleExportClick = async () => {
-    if (!activeBook) return;
-    if (loadingPreview) return;
+    if (!activeBook || loadingPreview) return;
     if (previewError) {
       setErrorMsg(previewError);
       return;
@@ -276,7 +273,7 @@ export function ExportBookModal() {
       onClose={() => setExportModalOpen(false)}
       title="导出作品"
       subtitle="按目录树顺序导出纯净书稿，自动清理颜色标记、扩写提示与双链"
-      icon={<Download size={16} style={{ color: "var(--accent-primary)" }} />}
+      icon={<DownloadSimple size={16} style={{ color: "var(--accent-primary)" }} />}
       size="lg"
       bodyClassName="ns-export-body"
       footer={
@@ -297,7 +294,7 @@ export function ExportBookModal() {
               disabled={!activeBook || exporting || loadingPreview || Boolean(previewError)}
               onClick={() => void handleExportClick()}
             >
-              <Download size={12} />
+              <DownloadSimple size={12} />
               <span>{exporting ? "处理中…" : loadingPreview ? "正在扫描…" : "选择保存位置并导出"}</span>
             </button>
           </div>
@@ -308,214 +305,39 @@ export function ExportBookModal() {
         <div className="ns-ref-banner is-error">请先打开一部小说作品再执行导出。</div>
       ) : (
         <>
-          <div className="ns-export-row">
-            <label className="ns-export-field">
-              <span>书名</span>
-              <input
-                type="text"
-                className="ns-input"
-                value={bookTitle}
-                onChange={(e) => setBookTitle(e.target.value)}
-                placeholder="作品名称"
-              />
-            </label>
-            <label className="ns-export-field">
-              <span>作者名（可选）</span>
-              <input
-                type="text"
-                className="ns-input"
-                value={author}
-                onChange={(e) => setAuthor(e.target.value)}
-                placeholder="笔名 / 作者名"
-              />
-            </label>
-          </div>
-
-          <div className="ns-export-block">
-            <div className="ns-export-label">导出格式</div>
-            <div className="ns-export-formats">
-              {FORMAT_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`ns-export-format-card ${format === opt.id ? "is-active" : ""}`}
-                  onClick={() => setFormat(opt.id)}
-                >
-                  <div className="ns-export-format-title">{opt.label}</div>
-                  <div className="ns-export-format-desc">{opt.desc}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="ns-export-block">
-            <div className="ns-export-field">
-              <span>章节标题处理</span>
-              <FlatSelect
-                ariaLabel="章节标题处理"
-                value={titleMode}
-                options={TITLE_MODE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
-                onChange={(val) => handleTitleModeChange(val as BookExportTitleMode)}
-              />
-            </div>
-          </div>
-
-          <div className="ns-export-block">
-            <div className="ns-export-label-row">
-              <span>导出范围</span>
-              <MinimalCheck
-                checked={exportWholeBook}
-                onChange={setExportWholeBook}
-                label="整书导出（全部正文章节）"
-              />
-            </div>
-
-            {!exportWholeBook && (
-              <div className="ns-export-volumes">
-                {loadingVols ? (
-                  <span className="ns-muted-text">读取分卷列表中…</span>
-                ) : volumes.length === 0 ? (
-                  <span className="ns-muted-text">暂未发现可勾选分卷</span>
-                ) : (
-                  volumes.map((v) => (
-                    <div key={v.relPath} className="ns-export-vol-item">
-                      <MinimalCheck
-                        checked={selectedVols.has(v.name)}
-                        onChange={() => toggleVolume(v.name)}
-                        label={v.name}
-                      />
-                      <span className="ns-badge">{v.chapterCount} 章</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="ns-export-block">
-            <div className="ns-export-label-row">
-              <span>
-                即将导出的章节顺序预览（共 {preview?.chapterCount ?? 0} 章 /{" "}
-                {(preview?.wordCount ?? 0).toLocaleString("zh-CN")} 字）
-              </span>
-              <button
-                type="button"
-                className="ns-btn ns-btn-compact"
-                onClick={handleJumpToReorder}
-                title="关闭弹窗并前往左侧目录树拖拽排序"
-              >
-                <ArrowUpDown size={12} />
-                <span>调整章节排序</span>
-              </button>
-            </div>
-
-            <div className="ns-export-preview-list">
-              {loadingPreview ? (
-                <div className="ns-muted-text" style={{ padding: "8px 4px" }}>
-                  正在扫描导出章序…
-                </div>
-              ) : previewError ? (
-                <div className="ns-ref-banner is-error" style={{ margin: "4px 0" }}>
-                  章节预览加载失败：{previewError}
-                </div>
-              ) : !preview || preview.chapters.length === 0 ? (
-                <div className="ns-muted-text" style={{ padding: "8px 4px" }}>
-                  当前范围暂无可导出的正文章节。
-                </div>
-              ) : (
-                preview.chapters.map((chap, idx) => {
-                  const wsRelPath =
-                    activeBook && snapshot
-                      ? toWorkspaceRelPath(activeBook, snapshot.mode, chap.bookRelPath)
-                      : chap.relPath;
-                  const isDirty = Boolean(openFiles[wsRelPath]?.dirty) || dirtyPopoutSet.has(wsRelPath);
-                  return (
-                    <div key={chap.relPath} className="ns-export-preview-row">
-                      <span className="ns-export-preview-idx">{idx + 1}.</span>
-                      <span className="ns-export-preview-title" title={chap.bookRelPath}>
-                        {chap.title}
-                      </span>
-                      {preview.volumeCount > 1 && (
-                        <span className="ns-badge is-muted">{chap.volumeTitle}</span>
-                      )}
-                      {isDirty && (
-                        <span className="ns-badge is-warning" title="编辑器有未保存修改">
-                          未保存
-                        </span>
-                      )}
-                      <span className="ns-export-preview-words">
-                        {chap.wordCount.toLocaleString("zh-CN")} 字
-                      </span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {unsavedConfirmChapters && unsavedConfirmChapters.length > 0 && (
-            <div className="ns-export-unsaved-box" role="alertdialog" aria-label="导出前未保存章节确认">
-              <div className="ns-export-unsaved-head">
-                <AlertTriangle size={14} style={{ color: "var(--color-warning)", flexShrink: 0 }} />
-                <span>
-                  本次导出范围中有 {unsavedConfirmChapters.length} 个章节尚有未保存改动：
-                </span>
-              </div>
-              <ul className="ns-export-unsaved-list">
-                {unsavedConfirmChapters.map((item) => (
-                  <li key={item.wsRelPath}>
-                    <strong>{item.title}</strong>
-                    <span className="ns-muted-text">
-                      （{item.wsRelPath}
-                      {item.inPopoutOnly ? " · 独立副窗口" : ""}）
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="ns-export-unsaved-actions">
-                <button
-                  type="button"
-                  className="ns-btn ns-btn-compact ns-btn-primary"
-                  disabled={exporting}
-                  onClick={() => void handleSaveAllAndExport()}
-                >
-                  <Save size={12} />
-                  <span>保存全部并导出</span>
-                </button>
-                <button
-                  type="button"
-                  className="ns-btn ns-btn-compact"
-                  disabled={exporting}
-                  onClick={() => void executeExport()}
-                >
-                  <span>仅导出已保存版本</span>
-                </button>
-                <button
-                  type="button"
-                  className="ns-btn ns-btn-compact"
-                  disabled={exporting}
-                  onClick={() => setUnsavedConfirmChapters(null)}
-                >
-                  <span>取消</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {errorMsg && <div className="ns-ref-banner is-error">{errorMsg}</div>}
-
-          {result && (
-            <div className="ns-ref-banner is-success">
-              <CheckCircle2 size={14} />
-              <div>
-                <div>
-                  导出完成：{result.volumeCount} 卷 / {result.chapterCount} 章 /{" "}
-                  {result.wordCount.toLocaleString("zh-CN")} 字
-                </div>
-                <code className="ns-ref-path">{result.outputPath}</code>
-              </div>
-            </div>
-          )}
+          <ExportFormatOptions
+            bookTitle={bookTitle}
+            author={author}
+            format={format}
+            titleMode={titleMode}
+            exportWholeBook={exportWholeBook}
+            loadingVols={loadingVols}
+            volumes={volumes}
+            selectedVols={selectedVols}
+            onChangeBookTitle={setBookTitle}
+            onChangeAuthor={setAuthor}
+            onChangeFormat={setFormat}
+            onChangeTitleMode={handleTitleModeChange}
+            onChangeExportWholeBook={setExportWholeBook}
+            onToggleVolume={toggleVolume}
+          />
+          <ExportChapterSelector
+            activeBook={activeBook}
+            snapshot={snapshot}
+            preview={preview}
+            loadingPreview={loadingPreview}
+            previewError={previewError}
+            dirtyMainSet={dirtyMainSet}
+            dirtyPopoutSet={dirtyPopoutSet}
+            unsavedConfirmChapters={unsavedConfirmChapters}
+            exporting={exporting}
+            errorMsg={errorMsg}
+            result={result}
+            onJumpToReorder={handleJumpToReorder}
+            onSaveAllAndExport={() => void handleSaveAllAndExport()}
+            onExecuteExport={() => void executeExport()}
+            onDismissUnsavedConfirm={() => setUnsavedConfirmChapters(null)}
+          />
         </>
       )}
     </ModalShell>

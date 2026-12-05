@@ -1,47 +1,21 @@
-import {
-  ArrowUp,
-  ArrowsLeftRight,
-  Books,
-  CaretDown,
-  Eye,
-  EyeSlash,
-  FileText,
-  Paperclip,
-  Stop,
-  Trash,
-  X
-} from "@phosphor-icons/react";
+import { ArrowsLeftRight, X } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
-import { stripDocExtension } from "../../shared/doc-templates";
-import {
-  CLI_DEFAULT_MODEL_ID,
-  type AssistantActiveDocument,
-  type AssistantRuntimeState
-} from "../../shared/types";
-import { BookKbMountPopover } from "../components/BookKbMountPopover";
-import { ChannelTargetControls } from "../components/ChannelTargetControls";
+import type { AssistantActiveDocument, AssistantRuntimeState } from "../../shared/types";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import "../styles/bookshelf-kb-v07.css";
-
-interface SlashCommandDef {
-  cmd: string;
-  desc: string;
-  needsArg?: boolean;
-}
-
-const SLASH_COMMANDS: readonly SlashCommandDef[] = [
-  { cmd: "/search", desc: "检索本地参考书架", needsArg: true },
-  { cmd: "/compact", desc: "压缩当前会话并写入创作日志" },
-  { cmd: "/clear", desc: "归档日志并开启新对话" },
-  { cmd: "/status", desc: "查看当前通道、模型与本书状态" },
-  { cmd: "/memory", desc: "查看或更新本书记忆" },
-  { cmd: "/log", desc: "查看最近 5 条创作日志" },
-  { cmd: "/init", desc: "检查并初始化本书记忆文件" }
-];
+import {
+  buildActiveDocumentPayload,
+  resolveCurrentTargetInfo,
+  SLASH_COMMANDS,
+  type SlashCommandDef
+} from "./composer-helpers";
+import { ComposerContextRow } from "./ComposerContextRow";
+import { ComposerMentionPopup } from "./ComposerMentionPopup";
+import { ComposerTargetControlsBar } from "./ComposerTargetControlsBar";
 
 export interface AssistantComposerProps {
   runtime: AssistantRuntimeState | null;
@@ -68,7 +42,13 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
-  const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const hasUsableActiveDoc = useWorkspaceStore((s) => {
+    const buf = s.activeRelPath ? s.openFiles[s.activeRelPath] : undefined;
+    return Boolean(s.activeRelPath && buf && !buf.loading && !buf.error);
+  });
+  const activeDocDirty = useWorkspaceStore((s) =>
+    Boolean(s.activeRelPath && s.openFiles[s.activeRelPath]?.dirty)
+  );
   const appSettings = useSettingsStore((s) => s.appSettings);
   const apiConnections = useSettingsStore((s) => s.apiConnections);
   const clis = useSettingsStore((s) => s.clis);
@@ -101,52 +81,10 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
 
   const displayKbCount = kbCountOverride ?? activeKbCount;
 
-  const activeDocBuffer = activeRelPath ? openFiles[activeRelPath] : undefined;
-  const hasUsableActiveDoc = Boolean(
-    activeRelPath && activeDocBuffer && !activeDocBuffer.loading && !activeDocBuffer.error
+  const currentTargetInfo = useMemo(
+    () => resolveCurrentTargetInfo(runtime, appSettings, apiConnections, clis),
+    [apiConnections, appSettings, clis, runtime]
   );
-
-  const currentTargetInfo = useMemo(() => {
-    if (runtime?.currentTargetSignature) {
-      return {
-        signature: runtime.currentTargetSignature,
-        label: runtime.currentTargetLabel || runtime.activeModel || "当前模型",
-        hasModel: true
-      };
-    }
-    const raw = appSettings?.assistantTarget;
-    if (raw?.kind === "external-cli") {
-      const cliId = raw.cliInstanceId?.trim() || "agy";
-      const cli = clis.find((c) => c.id === cliId);
-      const modelId = raw.modelId?.trim() || CLI_DEFAULT_MODEL_ID;
-      const modelLabel =
-        modelId === CLI_DEFAULT_MODEL_ID
-          ? cli?.probe.defaultModelId
-            ? `默认 (${cli.probe.defaultModelId})`
-            : "CLI 默认模型"
-          : modelId;
-      return {
-        signature: `external-cli:${cliId}:${modelId}`,
-        label: `${cli?.name ?? cliId} (${modelLabel})`,
-        hasModel: true
-      };
-    }
-
-    const fallbackConn = apiConnections[0];
-    const connId =
-      raw?.connectionId?.trim() ||
-      raw?.providerId ||
-      appSettings?.activeProviderId ||
-      fallbackConn?.id ||
-      "builtin";
-    const conn = apiConnections.find((c) => c.id === connId);
-    const modelId = raw?.modelId?.trim() || conn?.defaultModel || conn?.enabledModels[0] || "";
-    return {
-      signature: `builtin-pi:${connId}:${modelId}`,
-      label: `${conn?.name ?? connId} (${modelId || "未选择模型"})`,
-      hasModel: Boolean(modelId)
-    };
-  }, [apiConnections, appSettings, clis, runtime?.activeModel, runtime?.currentTargetLabel, runtime?.currentTargetSignature]);
 
   const hasPriorChat = useMemo(
     () =>
@@ -188,8 +126,6 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   }, [draftPrompt]);
 
   const bookFiles = useMemo(() => {
-    const activeBook =
-      snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
     const cacheKey = activeBook
       ? normalizeBookCacheKey(activeBook.id, activeBook.bookRoot)
       : normalizeBookCacheKey(activeBookId);
@@ -203,7 +139,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       .filter((n) => n.bookRelPath !== AGENTS_FILENAME && n.bookRelPath !== CREATION_LOG_FILENAME)
       .map((n) => ({ relPath: n.bookRelPath, title: n.title }));
     return [...base, ...mapped];
-  }, [activeBookId, bookIndexById, snapshot]);
+  }, [activeBook, activeBookId, bookIndexById]);
 
   const slashCandidates = useMemo(() => {
     if (popupKind !== "slash") return [];
@@ -217,14 +153,16 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
     if (popupKind !== "mention") return [];
     const q = popupQuery.toLowerCase();
     return bookFiles
-      .filter(
-        (f) => f.relPath.toLowerCase().includes(q) || f.title.toLowerCase().includes(q)
-      )
+      .filter((f) => f.relPath.toLowerCase().includes(q) || f.title.toLowerCase().includes(q))
       .slice(0, 12);
   }, [bookFiles, popupKind, popupQuery]);
 
   const activeListLen =
-    popupKind === "slash" ? slashCandidates.length : popupKind === "mention" ? mentionCandidates.length : 0;
+    popupKind === "slash"
+      ? slashCandidates.length
+      : popupKind === "mention"
+        ? mentionCandidates.length
+        : 0;
 
   useEffect(() => {
     setPopupIdx((i) => (activeListLen === 0 ? 0 : Math.min(i, activeListLen - 1)));
@@ -277,45 +215,9 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       endLine: a.endLine,
       text: a.text
     }));
-    let activeDocument: AssistantActiveDocument | undefined;
-    if (includeActiveDoc && activeRelPath) {
-      const ws = useWorkspaceStore.getState();
-      const buf = ws.openFiles[activeRelPath];
-      if (buf && !buf.loading && !buf.error) {
-        const raw = buf.content;
-        const head = ws.viewStates[activeRelPath]?.head ?? 0;
-        const clampedHead = Math.max(0, Math.min(head, raw.length));
-        const maxTransferChars = 3600;
-        if (raw.length <= maxTransferChars) {
-          const cursorLine = raw.slice(0, clampedHead).split("\n").length;
-          activeDocument = {
-            relPath: activeRelPath,
-            content: raw,
-            cursorLine,
-            startLine: 1,
-            dirty: buf.dirty
-          };
-        } else {
-          const half = Math.floor(maxTransferChars / 2);
-          let winStart = Math.max(0, clampedHead - half);
-          let winEnd = Math.min(raw.length, winStart + maxTransferChars);
-          winStart = Math.max(0, winEnd - maxTransferChars);
-          const prevNl = winStart > 0 ? raw.lastIndexOf("\n", winStart) : -1;
-          if (prevNl >= 0 && winStart - prevNl < 200) winStart = prevNl + 1;
-          const nextNl = raw.indexOf("\n", winEnd);
-          if (nextNl >= 0 && nextNl - winEnd < 200) winEnd = nextNl;
-          const startLine = raw.slice(0, winStart).split("\n").length;
-          const relCursorLine = raw.slice(winStart, clampedHead).split("\n").length;
-          activeDocument = {
-            relPath: activeRelPath,
-            content: raw.slice(winStart, winEnd),
-            cursorLine: relCursorLine,
-            startLine,
-            dirty: buf.dirty
-          };
-        }
-      }
-    }
+    const activeDocument = includeActiveDoc
+      ? buildActiveDocumentPayload(activeRelPath)
+      : undefined;
 
     const ok = await onSend({
       text,
@@ -394,160 +296,41 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
       )}
 
       <div className="ns-asst-composer-card">
-        {popupKind === "slash" && slashCandidates.length > 0 && (
-          <div className="ns-asst-popup" role="listbox" aria-label="斜杠指令菜单">
-            {slashCandidates.map((item, idx) => (
-              <button
-                key={item.cmd}
-                type="button"
-                className={`ns-asst-popup-item ${idx === popupIdx ? "is-selected" : ""}`}
-                onMouseEnter={() => setPopupIdx(idx)}
-                onClick={() => applySlashCommand(item)}
-              >
-                <span className="ns-asst-slash-glyph">/</span>
-                <span className="ns-asst-popup-key">{item.cmd}</span>
-                <span className="ns-asst-popup-desc">{item.desc}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <ComposerMentionPopup
+          popupKind={popupKind}
+          popupIdx={popupIdx}
+          slashCandidates={slashCandidates}
+          mentionCandidates={mentionCandidates}
+          onHoverIndex={setPopupIdx}
+          onSelectSlash={applySlashCommand}
+          onSelectMention={applyMention}
+        />
 
-        {popupKind === "mention" && mentionCandidates.length > 0 && (
-          <div className="ns-asst-popup" role="listbox" aria-label="引用本书文件">
-            {mentionCandidates.map((file, idx) => (
-              <button
-                key={file.relPath}
-                type="button"
-                className={`ns-asst-popup-item ${idx === popupIdx ? "is-selected" : ""}`}
-                onMouseEnter={() => setPopupIdx(idx)}
-                onClick={() => applyMention(file.relPath)}
-              >
-                <FileText size={13} />
-                <span className="ns-asst-popup-key">{file.title}</span>
-                <span className="ns-asst-popup-desc">{file.relPath}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="ns-asst-composer-top">
-          <div className="ns-asst-composer-context-row">
-            <div className={`ns-asst-kb-split-pill ${kbPriorityEnabled ? "is-active" : ""}`}>
-              <button
-                type="button"
-                className="ns-asst-kb-split-toggle"
-                aria-pressed={kbPriorityEnabled}
-                onClick={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
-                title={
-                  kbPriorityEnabled
-                    ? `已开启知识库优先（当前生效 ${displayKbCount} 库）：回答优先遵循与引用本地知识库方法论和卡片（点击关闭）`
-                    : "已暂停知识库优先预检索（点击开启）"
-                }
-              >
-                <Books size={12} />
-                <span>{kbPriorityEnabled ? "知识库优先" : "知识库已关"}</span>
-              </button>
-              <button
-                ref={kbMountAnchorRef}
-                type="button"
-                className={`ns-asst-kb-split-mount ${kbPopoverOpen ? "is-open" : ""}`}
-                aria-haspopup="dialog"
-                aria-expanded={kbPopoverOpen}
-                onClick={() => setKbPopoverOpen((v) => !v)}
-                title="点击勾选当前作品挂载的知识库与参考书架"
-              >
-                <span>· {displayKbCount}库</span>
-                <CaretDown size={10} weight="bold" />
-              </button>
-            </div>
-
-            <BookKbMountPopover
-              open={kbPopoverOpen}
-              mode="popover"
-              placement="up"
-              align="left"
-              bookKey={activeBook?.bookRoot ?? null}
-              bookTitle={activeBook?.title ?? null}
-              anchorEl={kbMountAnchorRef.current}
-              onClose={() => setKbPopoverOpen(false)}
-              onChanged={(summary) => setKbCountOverride(summary.totalActiveCount)}
-            />
-
-            {hasUsableActiveDoc && activeRelPath && (
-              <button
-                type="button"
-                className={`ns-asst-active-doc-chip ${includeActiveDoc ? "is-active" : ""}`}
-                aria-pressed={includeActiveDoc}
-                onClick={() => setIncludeActiveDoc((v) => !v)}
-                title={
-                  includeActiveDoc
-                    ? "发送时将附带当前正在编辑的章节内容（点击关闭）"
-                    : "已暂停附带当前文档内容（点击开启）"
-                }
-              >
-                {includeActiveDoc ? <Eye size={12} /> : <EyeSlash size={12} />}
-                <span className="ns-ellipsis">
-                  {stripDocExtension(activeRelPath)}
-                  {activeDocBuffer?.dirty ? " · 未保存" : ""}
-                </span>
-              </button>
-            )}
-
-            {attachments.map((att) => (
-              <span
-                key={att.id}
-                className="ns-asst-composer-att-chip"
-                title={`${att.relPath} (L${att.startLine}${att.endLine > att.startLine ? `-${att.endLine}` : ""})\n${att.text}`}
-              >
-                <Paperclip size={11} />
-                <span className="ns-ellipsis">
-                  {att.relPath.split("/").pop()} · L{att.startLine}
-                  {att.endLine > att.startLine ? `-${att.endLine}` : ""}
-                </span>
-                <button
-                  type="button"
-                  className="ns-asst-chip-remove"
-                  onClick={() => removeAttachment(att.id)}
-                  aria-label="移除选区附件"
-                  title="移除选区附件"
-                >
-                  <X size={10} />
-                </button>
-              </span>
-            ))}
-
-            {attachments.length > 1 && (
-              <button
-                type="button"
-                className="ns-icon-btn ns-asst-att-clear-btn"
-                onClick={clearAttachments}
-                title="清空全部选区附件"
-                aria-label="清空全部选区附件"
-              >
-                <Trash size={11} />
-              </button>
-            )}
-          </div>
-
-          {attachments.length > 0 && selectionQuickActions.length > 0 && (
-            <div className="ns-asst-composer-quick-row">
-              {selectionQuickActions.map((act) => (
-                <button
-                  key={act.id}
-                  type="button"
-                  className="ns-asst-quick-pill"
-                  onClick={() => {
-                    applyQuickAction(act);
-                    textareaRef.current?.focus();
-                  }}
-                  title={act.prompt}
-                >
-                  {act.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <ComposerContextRow
+          kbPriorityEnabled={kbPriorityEnabled}
+          displayKbCount={displayKbCount}
+          kbPopoverOpen={kbPopoverOpen}
+          kbMountAnchorRef={kbMountAnchorRef}
+          activeBookRoot={activeBook?.bookRoot ?? null}
+          activeBookTitle={activeBook?.title ?? null}
+          hasUsableActiveDoc={hasUsableActiveDoc}
+          activeRelPath={activeRelPath}
+          includeActiveDoc={includeActiveDoc}
+          activeDocDirty={activeDocDirty}
+          attachments={attachments}
+          selectionQuickActions={selectionQuickActions}
+          onToggleKbPriority={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
+          onToggleKbPopover={() => setKbPopoverOpen((v) => !v)}
+          onCloseKbPopover={() => setKbPopoverOpen(false)}
+          onKbCountChanged={setKbCountOverride}
+          onToggleIncludeActiveDoc={() => setIncludeActiveDoc((v) => !v)}
+          onRemoveAttachment={removeAttachment}
+          onClearAttachments={clearAttachments}
+          onApplyQuickAction={(act) => {
+            applyQuickAction(act);
+            textareaRef.current?.focus();
+          }}
+        />
 
         <textarea
           ref={textareaRef}
@@ -562,41 +345,12 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
           onKeyDown={handleKeyDown}
         />
 
-        <div className="ns-asst-composer-bar">
-          <div className="ns-asst-composer-selectors">
-            <ChannelTargetControls
-              slot="assistant"
-              compact
-              placement="up"
-              disabled={Boolean(runtime?.busy)}
-            />
-          </div>
-
-          <div className="ns-asst-composer-actions">
-            {runtime?.busy ? (
-              <button
-                type="button"
-                className="ns-asst-send-circle-btn is-stop"
-                onClick={() => void onStop()}
-                title="停止生成"
-                aria-label="停止生成"
-              >
-                <Stop size={13} weight="fill" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ns-asst-send-circle-btn"
-                disabled={!draftPrompt.trim()}
-                onClick={() => void handleSubmit()}
-                title="发送消息 (Enter)"
-                aria-label="发送消息"
-              >
-                <ArrowUp size={15} weight="bold" />
-              </button>
-            )}
-          </div>
-        </div>
+        <ComposerTargetControlsBar
+          busy={Boolean(runtime?.busy)}
+          canSubmit={Boolean(draftPrompt.trim())}
+          onStop={() => void onStop()}
+          onSubmit={() => void handleSubmit()}
+        />
       </div>
     </div>
   );

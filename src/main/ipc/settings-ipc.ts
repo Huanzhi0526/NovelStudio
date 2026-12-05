@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { BrowserWindow, ipcMain } from "electron";
 import type {
   ActiveHarnessConfig,
   AiChannelSlot,
@@ -18,8 +18,6 @@ import type {
   ProviderProfileState,
   ProviderSavePayload,
   ProviderTestResult,
-  SkillPackageInfo,
-  SkillsOverviewState,
   ThemeMode
 } from "../../shared/types";
 import type { CliRegistry } from "../agent/cli-drivers/cli-registry";
@@ -30,6 +28,8 @@ import type { ProviderManager } from "../llm/provider-presets";
 import { assertValidHttpsUpdateUrl } from "../updater/update-source-resolver";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { assertTrustedIpcSender } from "./ipc-guard";
+import { wrapIpc } from "./ipc-wrap";
+import { registerSkillsIpcHandlers } from "./skills-ipc";
 
 export interface SettingsIpcDeps {
   settingsStore: AppSettingsStore;
@@ -39,22 +39,10 @@ export interface SettingsIpcDeps {
   cliRegistry?: CliRegistry;
   skillsManager: SkillsManager;
   getMainWindow: () => BrowserWindow | null;
+  getWorkspaceRootForSender?: (senderId: number) => string | null;
   onConfigChanged?: () => Promise<void> | void;
   onThemeChanged?: (theme: ThemeMode) => void;
   onUpdaterConfigChanged?: (settings: AppSettings) => void;
-}
-
-function wrapIpc<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
-  return Promise.resolve()
-    .then(fn)
-    .then((data): IpcResult<T> => ({ ok: true, data }))
-    .catch((err): IpcResult<T> => {
-      if (err instanceof Error) {
-        const code = "code" in err && typeof err.code === "string" ? err.code : undefined;
-        return { ok: false, error: err.message, ...(code ? { code } : {}) };
-      }
-      return { ok: false, error: String(err) };
-    });
 }
 
 export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
@@ -83,16 +71,19 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     "settings:updateApp",
     (event, patch: Partial<AppSettings>): Promise<IpcResult<AppSettings>> =>
       wrapIpc(() => {
-        const mutatesUpdaterSource = Boolean(
+        const mutatesPrivilegedGlobal = Boolean(
           patch &&
             typeof patch === "object" &&
             (patch.updateChannelMode !== undefined ||
               patch.customUpdateBaseUrl !== undefined ||
-              patch.customMirrorPrefix !== undefined)
+              patch.customMirrorPrefix !== undefined ||
+              patch.activeProviderId !== undefined ||
+              patch.providerConfigs !== undefined ||
+              patch.activeHarnessId !== undefined)
         );
         assertTrustedIpcSender(
           event,
-          mutatesUpdaterSource
+          mutatesPrivilegedGlobal
             ? { requireMainWindow: true, mainWindow: deps.getMainWindow() }
             : undefined
         );
@@ -177,7 +168,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     "settings:saveProvider",
     (event, payload: ProviderSavePayload): Promise<IpcResult<ProviderProfileState[]>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         const profiles = deps.providerManager.saveProfile(payload);
         await deps.onConfigChanged?.();
         return profiles;
@@ -196,7 +187,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       }
     ): Promise<IpcResult<ProviderTestResult>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         return deps.providerManager.testConnection(payload);
       })
   );
@@ -215,7 +206,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     "settings:saveApiConnection",
     (event, payload: ApiConnectionSavePayload): Promise<IpcResult<ApiConnectionState[]>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         if (!deps.apiConnectionManager) {
           throw new Error("API 连接管理器未初始化");
         }
@@ -229,7 +220,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     "settings:deleteApiConnection",
     (event, id: string): Promise<IpcResult<ApiConnectionState[]>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         if (!deps.apiConnectionManager) {
           throw new Error("API 连接管理器未初始化");
         }
@@ -252,7 +243,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       }
     ): Promise<IpcResult<ApiFetchModelsResult>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         if (!deps.apiConnectionManager) {
           throw new Error("API 连接管理器未初始化");
         }
@@ -275,7 +266,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       }
     ): Promise<IpcResult<ApiConnectionTestResult>> =>
       wrapIpc(() => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         if (!deps.apiConnectionManager) {
           throw new Error("API 连接管理器未初始化");
         }
@@ -301,7 +292,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     "settings:setActiveHarness",
     (event, harnessId: HarnessId): Promise<IpcResult<ActiveHarnessConfig>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         const current = deps.settingsStore.load();
         if (harnessId === "auto" || harnessId === "builtin-pi") {
           const providerId =
@@ -333,7 +324,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       payload: { slot: AiChannelSlot; target: AiChannelTarget }
     ): Promise<IpcResult<AppSettings>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         const slot: AiChannelSlot = payload?.slot === "expansion" ? "expansion" : "assistant";
         deps.settingsStore.setChannelTarget(slot, payload.target);
         if (slot === "assistant") {
@@ -357,7 +348,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
     "settings:probeCli",
     (event, cliId: string): Promise<IpcResult<CliProbeResult>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         if (!deps.cliRegistry) {
           throw new Error("CLI 注册表未初始化");
         }
@@ -372,7 +363,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       config: CustomCliConfig
     ): Promise<IpcResult<{ clis: CliInstanceInfo[]; settings: AppSettings }>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         if (!deps.cliRegistry) {
           throw new Error("CLI 注册表未初始化");
         }
@@ -389,7 +380,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       cliId: string
     ): Promise<IpcResult<{ clis: CliInstanceInfo[]; settings: AppSettings }>> =>
       wrapIpc(async () => {
-        assertTrustedIpcSender(event);
+        assertTrustedIpcSender(event, { requireMainWindow: true, mainWindow: deps.getMainWindow() });
         if (!deps.cliRegistry) {
           throw new Error("CLI 注册表未初始化");
         }
@@ -399,105 +390,9 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
       })
   );
 
-  ipcMain.handle(
-    "skills:list",
-    (event, bookKey?: string): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => {
-        assertTrustedIpcSender(event);
-        return deps.skillsManager.listSkills(bookKey);
-      })
-  );
-
-  ipcMain.handle(
-    "skills:importFolder",
-    async (event, bookKey?: string): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>> =>
-      wrapIpc(async () => {
-        assertTrustedIpcSender(event);
-        const parent = deps.getMainWindow();
-        const picked = parent
-          ? await dialog.showOpenDialog(parent, {
-              title: "选择包含 SKILL.md 的技能包文件夹",
-              properties: ["openDirectory"]
-            })
-          : await dialog.showOpenDialog({
-              title: "选择包含 SKILL.md 的技能包文件夹",
-              properties: ["openDirectory"]
-            });
-        if (picked.canceled || picked.filePaths.length === 0) {
-          return { imported: null, overview: deps.skillsManager.listSkills(bookKey) };
-        }
-        const imported = deps.skillsManager.importFolder(picked.filePaths[0]);
-        return { imported, overview: deps.skillsManager.listSkills(bookKey) };
-      })
-  );
-
-  ipcMain.handle(
-    "skills:importZip",
-    async (event, bookKey?: string): Promise<IpcResult<{ imported: SkillPackageInfo | null; overview: SkillsOverviewState }>> =>
-      wrapIpc(async () => {
-        assertTrustedIpcSender(event);
-        const parent = deps.getMainWindow();
-        const picked = parent
-          ? await dialog.showOpenDialog(parent, {
-              title: "选择技能包 .zip 压缩包",
-              properties: ["openFile"],
-              filters: [{ name: "Skill Zip Archive", extensions: ["zip"] }]
-            })
-          : await dialog.showOpenDialog({
-              title: "选择技能包 .zip 压缩包",
-              properties: ["openFile"],
-              filters: [{ name: "Skill Zip Archive", extensions: ["zip"] }]
-            });
-        if (picked.canceled || picked.filePaths.length === 0) {
-          return { imported: null, overview: deps.skillsManager.listSkills(bookKey) };
-        }
-        const imported = await deps.skillsManager.importZip(picked.filePaths[0]);
-        return { imported, overview: deps.skillsManager.listSkills(bookKey) };
-      })
-  );
-
-  ipcMain.handle(
-    "skills:delete",
-    (event, payload: { skillId: string; bookKey?: string }): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => {
-        assertTrustedIpcSender(event);
-        deps.skillsManager.deleteSkill(payload.skillId);
-        return deps.skillsManager.listSkills(payload.bookKey);
-      })
-  );
-
-  ipcMain.handle(
-    "skills:setGlobalEnabled",
-    (
-      event,
-      payload: { skillId: string; enabled: boolean; bookKey?: string }
-    ): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => {
-        assertTrustedIpcSender(event);
-        deps.skillsManager.setGlobalEnabled(payload.skillId, payload.enabled);
-        return deps.skillsManager.listSkills(payload.bookKey);
-      })
-  );
-
-  ipcMain.handle(
-    "skills:setBookEnabled",
-    (
-      event,
-      payload: { bookKey: string; skillId: string; enabled: boolean | null }
-    ): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => {
-        assertTrustedIpcSender(event);
-        deps.skillsManager.setBookEnabled(payload.bookKey, payload.skillId, payload.enabled);
-        return deps.skillsManager.listSkills(payload.bookKey);
-      })
-  );
-
-  ipcMain.handle("skills:openFolder", (event): Promise<IpcResult<{ path: string }>> =>
-    wrapIpc(async () => {
-      assertTrustedIpcSender(event);
-      const overview = deps.skillsManager.listSkills();
-      await shell.openPath(overview.skillsDir);
-      return { path: overview.skillsDir };
-    })
-  );
+  registerSkillsIpcHandlers({
+    skillsManager: deps.skillsManager,
+    getMainWindow: deps.getMainWindow,
+    getWorkspaceRootForSender: deps.getWorkspaceRootForSender
+  });
 }

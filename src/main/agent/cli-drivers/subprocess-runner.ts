@@ -55,11 +55,12 @@ export function killChildProcessTree(
   }
 
   const sendSignal = (sig: NodeJS.Signals) => {
-    if (isExited()) return;
     try {
       if (detachedGroup && pid) {
         process.kill(-pid, sig);
-      } else {
+        return;
+      }
+      if (!isExited()) {
         child.kill(sig);
       }
     } catch {
@@ -76,7 +77,9 @@ export function killChildProcessTree(
     sendSignal("SIGKILL");
   }, 1200);
   forceTimer.unref?.();
-  child.once("exit", () => clearTimeout(forceTimer));
+  if (!detachedGroup) {
+    child.once("exit", () => clearTimeout(forceTimer));
+  }
   child.once("close", () => clearTimeout(forceTimer));
 }
 
@@ -115,8 +118,22 @@ export function streamCliProcess(
       // handled via close/exit status
     });
 
-    let stdoutAll = "";
-    let stderrAll = "";
+    const stdoutChunks: string[] = [];
+    let stdoutLen = 0;
+    const stderrChunks: string[] = [];
+    let stderrLen = 0;
+    const pushBoundedChunk = (chunks: string[], curLen: number, chunk: string, maxLen: number): number => {
+      chunks.push(chunk);
+      let total = curLen + chunk.length;
+      while (total > maxLen && chunks.length > 1) {
+        total -= chunks.shift()!.length;
+      }
+      if (total > maxLen && chunks.length === 1) {
+        chunks[0] = chunks[0].slice(-maxLen);
+        total = chunks[0].length;
+      }
+      return total;
+    };
     let lineBuf = "";
     let settled = false;
     let exited = false;
@@ -180,15 +197,19 @@ export function streamCliProcess(
     child.stdout.on("data", (chunk: string) => {
       if (settled) return;
       resetIdleTimer();
-      stdoutAll = (stdoutAll + chunk).slice(-512_000);
+      stdoutLen = pushBoundedChunk(stdoutChunks, stdoutLen, chunk, 512_000);
       opts.onStdoutChunk?.(chunk);
       if (opts.onStdoutLine) {
         lineBuf += chunk;
+        let pos = 0;
         let nl: number;
-        while ((nl = lineBuf.indexOf("\n")) >= 0) {
-          const line = lineBuf.slice(0, nl).trim();
-          lineBuf = lineBuf.slice(nl + 1);
+        while ((nl = lineBuf.indexOf("\n", pos)) >= 0) {
+          const line = lineBuf.slice(pos, nl).trim();
+          pos = nl + 1;
           if (line && !settled) opts.onStdoutLine(line);
+        }
+        if (pos > 0) {
+          lineBuf = lineBuf.slice(pos);
         }
       }
     });
@@ -196,7 +217,7 @@ export function streamCliProcess(
     child.stderr.on("data", (chunk: string) => {
       if (settled) return;
       resetIdleTimer();
-      stderrAll = (stderrAll + chunk).slice(-32_000);
+      stderrLen = pushBoundedChunk(stderrChunks, stderrLen, chunk, 32_000);
       opts.onStderrChunk?.(chunk);
     });
 
@@ -220,6 +241,8 @@ export function streamCliProcess(
       if (opts.onStdoutLine && lineBuf.trim()) {
         opts.onStdoutLine(lineBuf.trim());
       }
+      const stdoutAll = stdoutChunks.join("").slice(-512_000);
+      const stderrAll = stderrChunks.join("").slice(-32_000);
       resolvePromise({ exitCode: code, stdout: stdoutAll, stderr: stderrAll });
     });
 

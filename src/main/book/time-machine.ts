@@ -1,16 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync
-} from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import { countNovelNetWords } from "../../shared/markdown-clean";
 import type {
@@ -21,27 +11,21 @@ import type {
 } from "../../shared/types";
 import {
   assertNoSymlinkInChain,
-  assertSafePathInput,
   atomicWriteInsideRoot,
   isStrictlyInside,
   SandboxError
 } from "./book-sandbox-fs";
-
-const MAX_SNAPSHOTS_PER_CHAPTER = 200;
-
-const TIME_MACHINE_SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS snapshots (
-  id TEXT PRIMARY KEY,
-  rel_path TEXT NOT NULL,
-  content_hash TEXT NOT NULL,
-  content TEXT NOT NULL,
-  word_count INTEGER NOT NULL,
-  trigger TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_snapshots_rel_time
-  ON snapshots(rel_path, created_at DESC);
-`;
+import {
+  type CachedTimeMachineDb,
+  closeAllTimeMachineDbs,
+  closeTimeMachineDb,
+  getOrOpenTimeMachineDb,
+  MAX_SNAPSHOTS_PER_CHAPTER,
+  migrateTimeMachineDbStorage,
+  resolveRealBookRoot,
+  safeRollback,
+  sha256Hex
+} from "./time-machine-db";
 
 export interface TimeMachineServiceOptions {
   storageDir: string;
@@ -52,19 +36,6 @@ export interface RecordSnapshotInput {
   relPath: string;
   content: string;
   trigger: TimeMachineTrigger;
-}
-
-function sha256Hex(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex");
-}
-
-function resolveRealBookRoot(bookRoot: string): string {
-  assertSafePathInput(bookRoot, "作品目录");
-  const resolved = resolve(bookRoot);
-  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
-    throw new SandboxError("BOOK_NOT_FOUND", `作品目录不存在: ${bookRoot}`);
-  }
-  return realpathSync(resolved);
 }
 
 function normalizeManuscriptPathOrPrefix(
@@ -108,58 +79,22 @@ export function normalizeManuscriptRelPath(
 
 export class BookTimeMachineService {
   readonly storageDir: string;
-  private readonly dbs = new Map<string, DatabaseSync>();
+  private readonly dbs = new Map<string, CachedTimeMachineDb>();
 
   constructor(options: TimeMachineServiceOptions) {
     this.storageDir = resolve(options.storageDir);
   }
 
-  private getDbForBook(realBookRoot: string): DatabaseSync {
-    const existing = this.dbs.get(realBookRoot);
-    if (existing) return existing;
-
-    mkdirSync(this.storageDir, { recursive: true });
-    const bookHash = sha256Hex(realBookRoot).slice(0, 16);
-    const dbPath = join(this.storageDir, `${bookHash}.sqlite`);
-    const db = new DatabaseSync(dbPath);
-    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-    db.exec(TIME_MACHINE_SCHEMA_SQL);
-    this.dbs.set(realBookRoot, db);
-    return db;
+  private getDbEntryForBook(realBookRoot: string): CachedTimeMachineDb {
+    return getOrOpenTimeMachineDb(this.dbs, this.storageDir, realBookRoot);
   }
 
   closeBook(bookRoot: string): void {
-    const candidates = new Set<string>([resolve(bookRoot)]);
-    try {
-      candidates.add(resolveRealBookRoot(bookRoot));
-    } catch {
-      // bookRoot may already be inaccessible
-    }
-    for (const [key, db] of Array.from(this.dbs.entries())) {
-      const normalizedKey = process.platform === "win32" ? key.toLowerCase() : key;
-      const matches = Array.from(candidates).some((cand) => {
-        const normalizedCand = process.platform === "win32" ? cand.toLowerCase() : cand;
-        return normalizedKey === normalizedCand;
-      });
-      if (!matches) continue;
-      try {
-        db.close();
-      } catch {
-        // ignore close errors
-      }
-      this.dbs.delete(key);
-    }
+    closeTimeMachineDb(this.dbs, bookRoot);
   }
 
   closeAll(): void {
-    for (const db of this.dbs.values()) {
-      try {
-        db.close();
-      } catch {
-        // ignore close errors
-      }
-    }
-    this.dbs.clear();
+    closeAllTimeMachineDbs(this.dbs);
   }
 
   recordSnapshot(input: RecordSnapshotInput): TimeMachineSnapshotMeta | null {
@@ -167,19 +102,13 @@ export class BookTimeMachineService {
     const relPath = normalizeManuscriptRelPath(realBook, input.relPath);
     if (!relPath) return null;
 
-    const db = this.getDbForBook(realBook);
+    const entry = this.getDbEntryForBook(realBook);
+    const { db } = entry;
     const content = String(input.content ?? "");
     const contentHash = sha256Hex(content);
 
     if (input.trigger !== "before_restore") {
-      const latest = db
-        .prepare(
-          `SELECT content_hash FROM snapshots
-           WHERE rel_path = ?
-           ORDER BY created_at DESC, rowid DESC
-           LIMIT 1`
-        )
-        .get(relPath) as { content_hash: string } | undefined;
+      const latest = entry.selectLatestHash.get(relPath) as { content_hash: string } | undefined;
 
       if (latest && latest.content_hash === contentHash) {
         return null;
@@ -192,25 +121,11 @@ export class BookTimeMachineService {
 
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.prepare(
-        `INSERT INTO snapshots(id, rel_path, content_hash, content, word_count, trigger, created_at)
-         VALUES(?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, relPath, contentHash, content, wordCount, input.trigger, createdAt);
-
-      db.prepare(
-        `DELETE FROM snapshots
-         WHERE rel_path = ?
-           AND id NOT IN (
-             SELECT id FROM snapshots
-             WHERE rel_path = ?
-             ORDER BY created_at DESC, rowid DESC
-             LIMIT ?
-           )`
-      ).run(relPath, relPath, MAX_SNAPSHOTS_PER_CHAPTER);
-
+      entry.insertSnapshot.run(id, relPath, contentHash, content, wordCount, input.trigger, createdAt);
+      entry.pruneSnapshots.run(relPath, relPath, MAX_SNAPSHOTS_PER_CHAPTER);
       db.exec("COMMIT");
     } catch (err) {
-      db.exec("ROLLBACK");
+      safeRollback(db);
       throw err;
     }
 
@@ -229,16 +144,11 @@ export class BookTimeMachineService {
     const relPath = normalizeManuscriptRelPath(realBook, rawRelPath);
     if (!relPath) return [];
 
-    const db = this.getDbForBook(realBook);
-    const rows = db
-      .prepare(
-        `SELECT id, rel_path, content_hash, word_count, trigger, created_at
-         FROM snapshots
-         WHERE rel_path = ?
-         ORDER BY created_at DESC, rowid DESC
-         LIMIT ?`
-      )
-      .all(relPath, Math.min(MAX_SNAPSHOTS_PER_CHAPTER, Math.max(1, limit))) as Array<{
+    const entry = this.getDbEntryForBook(realBook);
+    const rows = entry.listSnapshots.all(
+      relPath,
+      Math.min(MAX_SNAPSHOTS_PER_CHAPTER, Math.max(1, limit))
+    ) as Array<{
       id: string;
       rel_path: string;
       content_hash: string;
@@ -259,13 +169,8 @@ export class BookTimeMachineService {
 
   getSnapshot(bookRoot: string, snapshotId: string): TimeMachineSnapshotDetail | null {
     const realBook = resolveRealBookRoot(bookRoot);
-    const db = this.getDbForBook(realBook);
-    const row = db
-      .prepare(
-        `SELECT id, rel_path, content_hash, content, word_count, trigger, created_at
-         FROM snapshots WHERE id = ?`
-      )
-      .get(snapshotId) as
+    const entry = this.getDbEntryForBook(realBook);
+    const row = entry.getSnapshotById.get(snapshotId) as
       | {
           id: string;
           rel_path: string;
@@ -295,17 +200,13 @@ export class BookTimeMachineService {
     const newNorm = normalizeManuscriptPathOrPrefix(realBook, newRelPath);
     if (!oldNorm || !newNorm || oldNorm === newNorm) return 0;
 
-    const db = this.getDbForBook(realBook);
+    const entry = this.getDbEntryForBook(realBook);
+    const { db } = entry;
     const prefixSlash = `${oldNorm}/`;
 
     db.exec("BEGIN IMMEDIATE");
     try {
-      const rows = db
-        .prepare(
-          `SELECT id, rel_path FROM snapshots
-           WHERE rel_path = ? OR substr(rel_path, 1, length(?)) = ?`
-        )
-        .all(oldNorm, prefixSlash, prefixSlash) as Array<{
+      const rows = entry.selectPrefixRows.all(oldNorm, prefixSlash, prefixSlash) as Array<{
         id: string;
         rel_path: string;
       }>;
@@ -315,113 +216,22 @@ export class BookTimeMachineService {
         return 0;
       }
 
-      const updateStmt = db.prepare("UPDATE snapshots SET rel_path = ? WHERE id = ?");
       for (const row of rows) {
         const nextRel =
           row.rel_path === oldNorm ? newNorm : `${newNorm}${row.rel_path.slice(oldNorm.length)}`;
-        updateStmt.run(nextRel, row.id);
+        entry.updateRowPath.run(nextRel, row.id);
       }
 
       db.exec("COMMIT");
       return rows.length;
     } catch (err) {
-      db.exec("ROLLBACK");
+      safeRollback(db);
       throw err;
     }
   }
 
   migrateBookRoot(oldBookRoot: string, newBookRoot: string): boolean {
-    const resolveCanonicalForMigration = (targetPath: string): string => {
-      const resolved = resolve(targetPath);
-      if (existsSync(resolved)) {
-        return realpathSync(resolved);
-      }
-      const parent = dirname(resolved);
-      if (existsSync(parent)) {
-        return join(realpathSync(parent), basename(resolved));
-      }
-      return resolved;
-    };
-
-    const oldReal = resolveCanonicalForMigration(oldBookRoot);
-    const newReal = resolveCanonicalForMigration(newBookRoot);
-    const oldHash = sha256Hex(oldReal).slice(0, 16);
-    const newHash = sha256Hex(newReal).slice(0, 16);
-    if (oldHash === newHash) return false;
-
-    const oldDbPath = join(this.storageDir, `${oldHash}.sqlite`);
-    const newDbPath = join(this.storageDir, `${newHash}.sqlite`);
-    if (!existsSync(oldDbPath) || existsSync(newDbPath)) {
-      return false;
-    }
-
-    const runCheckpoint = (
-      db: DatabaseSync
-    ): { busy: number; log: number; checkpointed: number } | undefined => {
-      db.exec("PRAGMA busy_timeout = 150;");
-      return db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as
-        | { busy: number; log: number; checkpointed: number }
-        | undefined;
-    };
-
-    const vacuumIntoTarget = (db: DatabaseSync): void => {
-      const tmpTarget = `${newDbPath}.${randomUUID()}.tmp`;
-      try {
-        db.prepare("VACUUM INTO ?").run(tmpTarget);
-        renameSync(tmpTarget, newDbPath);
-      } finally {
-        rmSync(tmpTarget, { force: true });
-      }
-    };
-
-    const openDb = this.dbs.get(oldReal);
-    let fullyCheckpointed = false;
-    let migratedViaVacuum = false;
-
-    if (openDb) {
-      try {
-        const res = runCheckpoint(openDb);
-        fullyCheckpointed =
-          !res || (res.busy === 0 && (res.log === 0 || res.checkpointed >= res.log));
-        if (!fullyCheckpointed) {
-          vacuumIntoTarget(openDb);
-          migratedViaVacuum = true;
-        }
-      } finally {
-        openDb.close();
-        this.dbs.delete(oldReal);
-      }
-    } else if (existsSync(`${oldDbPath}-wal`)) {
-      const tempDb = new DatabaseSync(oldDbPath);
-      try {
-        tempDb.exec("PRAGMA busy_timeout = 5000;");
-        const res = runCheckpoint(tempDb);
-        fullyCheckpointed =
-          !res || (res.busy === 0 && (res.log === 0 || res.checkpointed >= res.log));
-        if (!fullyCheckpointed) {
-          vacuumIntoTarget(tempDb);
-          migratedViaVacuum = true;
-        }
-      } finally {
-        tempDb.close();
-      }
-    } else {
-      fullyCheckpointed = true;
-    }
-
-    if (migratedViaVacuum) {
-      // Do NOT delete oldDbPath-wal while external readers hold transactions; newDbPath already contains all committed snapshots.
-      return true;
-    }
-
-    if (!fullyCheckpointed) {
-      return false;
-    }
-
-    rmSync(`${oldDbPath}-wal`, { force: true });
-    rmSync(`${oldDbPath}-shm`, { force: true });
-    renameSync(oldDbPath, newDbPath);
-    return true;
+    return migrateTimeMachineDbStorage(this.dbs, this.storageDir, oldBookRoot, newBookRoot);
   }
 
   restoreSnapshot(

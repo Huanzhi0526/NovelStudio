@@ -138,12 +138,54 @@ export class DraftRecoveryStore {
     return removed;
   }
 
+  private pruneIfMatchesDisk(canonicalRoot: string, fullPath: string, entry: DraftRecoveryEntry): boolean {
+    const diskPath = join(canonicalRoot, ...entry.relPath.split("/"));
+    try {
+      assertNoSymlinkInChain(canonicalRoot, diskPath);
+      if (existsSync(diskPath) && !lstatSync(diskPath).isSymbolicLink() && statSync(diskPath).isFile()) {
+        const realDiskPath = realpathSync(diskPath);
+        if (isStrictlyInside(canonicalRoot, realDiskPath)) {
+          const diskText = readFileSync(realDiskPath, "utf8");
+          if (diskText === entry.content) {
+            rmSync(fullPath, { force: true });
+            return true;
+          }
+        }
+      }
+    } catch {
+      // keep recoverable draft if disk read fails or path is unsafe
+    }
+    return false;
+  }
+
   listForWorkspace(
     workspaceRoot: string,
-    options?: { pruneMatchingDisk?: boolean }
+    options?: { pruneMatchingDisk?: boolean; onlyRelPath?: string }
   ): DraftRecoveryEntry[] {
     if (!existsSync(this.storageDir)) return [];
     const pruneMatchingDisk = options?.pruneMatchingDisk ?? true;
+
+    // When scoped to a single file (e.g. file popout), read ONLY its hashed draft record directly.
+    if (options?.onlyRelPath) {
+      const { canonicalRoot, normalizedRel, filePath } = this.getDraftFilePath(
+        workspaceRoot,
+        options.onlyRelPath
+      );
+      if (!existsSync(filePath)) return [];
+      const entry = this.readEntrySafe(filePath);
+      if (!entry) return [];
+      if (
+        normalizeRootKey(canonicalizeRoot(entry.workspaceRoot)) !== normalizeRootKey(canonicalRoot) ||
+        normalizeRelPath(entry.relPath) !== normalizedRel
+      ) {
+        return [];
+      }
+      if (pruneMatchingDisk && this.pruneIfMatchesDisk(canonicalRoot, filePath, entry)) {
+        return [];
+      }
+      return [entry];
+    }
+
     const canonicalRoot = canonicalizeRoot(workspaceRoot);
     const targetKey = normalizeRootKey(canonicalRoot);
     const results: DraftRecoveryEntry[] = [];
@@ -154,26 +196,9 @@ export class DraftRecoveryStore {
       const entry = this.readEntrySafe(fullPath);
       if (!entry) continue;
       if (normalizeRootKey(canonicalizeRoot(entry.workspaceRoot)) !== targetKey) continue;
-
-      if (pruneMatchingDisk) {
-        const diskPath = join(canonicalRoot, ...entry.relPath.split("/"));
-        try {
-          assertNoSymlinkInChain(canonicalRoot, diskPath);
-          if (existsSync(diskPath) && !lstatSync(diskPath).isSymbolicLink() && statSync(diskPath).isFile()) {
-            const realDiskPath = realpathSync(diskPath);
-            if (isStrictlyInside(canonicalRoot, realDiskPath)) {
-              const diskText = readFileSync(realDiskPath, "utf8");
-              if (diskText === entry.content) {
-                rmSync(fullPath, { force: true });
-                continue;
-              }
-            }
-          }
-        } catch {
-          // keep recoverable draft if disk read fails or path is unsafe
-        }
+      if (pruneMatchingDisk && this.pruneIfMatchesDisk(canonicalRoot, fullPath, entry)) {
+        continue;
       }
-
       results.push(entry);
     }
 

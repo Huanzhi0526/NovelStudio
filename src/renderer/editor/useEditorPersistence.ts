@@ -2,6 +2,7 @@ import { useEffect, useRef, type MutableRefObject } from "react";
 import type { EditorView } from "@codemirror/view";
 import type { WorkspaceViewState } from "../../shared/types";
 import type { OpenFileBuffer } from "../stores/workspace-state-types";
+import { useWorkspaceStore } from "../stores/workspace-store";
 import type { StandaloneEditorBuffer } from "./editor-pane-types";
 
 export function useEditorDraftAndAutoSave(params: {
@@ -110,6 +111,7 @@ export function attachViewStateTracking(params: {
   view: EditorView;
   viewRef: MutableRefObject<EditorView | null>;
   standalone: boolean;
+  workspaceRoot?: string | null;
   relPath: string;
   restoredView?: WorkspaceViewState;
   latestSelectionRef: MutableRefObject<{ anchor: number; head: number }>;
@@ -117,9 +119,13 @@ export function attachViewStateTracking(params: {
 }): () => void {
   const { view, viewRef, standalone, relPath, restoredView, latestSelectionRef, setViewState } =
     params;
+  const boundWorkspaceRoot =
+    params.workspaceRoot ?? useWorkspaceStore.getState().snapshot?.workspaceRoot ?? null;
 
+  let restoreRafId = 0;
   if (restoredView && restoredView.scrollTop > 0) {
-    requestAnimationFrame(() => {
+    restoreRafId = requestAnimationFrame(() => {
+      restoreRafId = 0;
       if (viewRef.current === view) {
         view.scrollDOM.scrollTop = restoredView.scrollTop;
       }
@@ -129,6 +135,10 @@ export function attachViewStateTracking(params: {
   let viewSyncTimer: ReturnType<typeof setTimeout> | null = null;
   const syncViewState = () => {
     if (standalone) return;
+    const currentRoot = useWorkspaceStore.getState().snapshot?.workspaceRoot ?? null;
+    if (boundWorkspaceRoot && currentRoot !== boundWorkspaceRoot) {
+      return;
+    }
     const sel = view.state.selection.main;
     latestSelectionRef.current = { anchor: sel.anchor, head: sel.head };
     setViewState(relPath, {
@@ -148,6 +158,7 @@ export function attachViewStateTracking(params: {
   view.dom.addEventListener("mouseup", scheduleViewSync);
 
   return () => {
+    if (restoreRafId) cancelAnimationFrame(restoreRafId);
     if (viewSyncTimer) clearTimeout(viewSyncTimer);
     view.scrollDOM.removeEventListener("scroll", scheduleViewSync);
     view.dom.removeEventListener("keyup", scheduleViewSync);

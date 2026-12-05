@@ -80,12 +80,15 @@ export interface AssistantServiceOptions {
 
 export interface AssistantCommandDeps {
   providerManager: ProviderManager;
+  apiConnectionManager?: ApiConnectionManager;
+  resolveCompactConnection?: () => import("../llm/pi-model-factory").PiModelConnectionInput | null;
   skillsManager: SkillsManager;
+  signal?: AbortSignal;
   resolveHarness: () => { selected: HarnessId; resolved: ResolvedHarnessId };
   createToolContext: (entry: BookEntry) => ToolExecutionContext;
   buildRuntimeState: (entry: BookEntry) => AssistantRuntimeState;
   closeEntryAcp: (entry: BookEntry) => Promise<void>;
-  newThread: (entry: BookEntry) => AssistantRuntimeState;
+  newThread: (entry: BookEntry) => Promise<AssistantRuntimeState> | AssistantRuntimeState;
   emit: (event: AssistantStreamEvent) => void;
   recordCheckpoint: (
     entry: BookEntry,

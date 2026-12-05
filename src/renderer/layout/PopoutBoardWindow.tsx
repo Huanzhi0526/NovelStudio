@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowSquareOut, BookOpenText } from "@phosphor-icons/react";
 import type { ThemeMode } from "../../shared/types";
 import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
 import { BoardPageTabs } from "../board/BoardPageTabs";
-import { FlatSelect } from "../components/ui";
 import { useBoardStore } from "../stores/board-store";
 import { useCardStore } from "../stores/card-store";
 import { sameWorkspacePath } from "../stores/workspace-state-types";
@@ -29,6 +28,7 @@ export function PopoutBoardWindow({
   const refreshWorkspace = useWorkspaceStore((s) => s.refreshWorkspace);
 
   const loadBoard = useBoardStore((s) => s.loadBoard);
+  const clearBoard = useBoardStore((s) => s.clearBoard);
   const initBoardSubscription = useBoardStore((s) => s.initBoardSubscription);
   const saveStatus = useBoardStore((s) => s.saveStatus);
 
@@ -74,14 +74,23 @@ export function PopoutBoardWindow({
     });
     const unsubWs = api.onWorkspaceChanged((events) => {
       void refreshWorkspace();
-      if (events.some((ev) => ev.relPath.replace(/\\/g, "/").endsWith(".novel-studio/cards.json"))) {
-        const wsState = useWorkspaceStore.getState();
-        const curBook =
-          wsState.snapshot?.books.find((b) => b.id === wsState.activeBookId) ??
-          wsState.snapshot?.books[0];
-        if (curBook) {
-          void useCardStore.getState().loadCards(curBook.id, curBook.bookRoot);
-        }
+      const wsState = useWorkspaceStore.getState();
+      const curBook =
+        wsState.snapshot?.books.find((b) => b.id === wsState.activeBookId) ??
+        wsState.snapshot?.books[0];
+      if (!curBook) return;
+      const cardsChanged = events.some((ev) =>
+        ev.relPath.replace(/\\/g, "/").endsWith(".novel-studio/cards.json")
+      );
+      if (cardsChanged) {
+        void useCardStore.getState().loadCards(curBook.id, curBook.bookRoot);
+      }
+      const outlineOrMdChanged = events.some((ev) => {
+        const lower = ev.relPath.replace(/\\/g, "/").toLowerCase();
+        return lower.endsWith(".md") && !lower.includes("/.novel-studio/");
+      });
+      if (outlineOrMdChanged) {
+        void useBoardStore.getState().loadOutlinePresetData(curBook.id, curBook.bookRoot);
       }
     });
     const unsubRenamed = api.onEntriesRenamed((ev) => {
@@ -94,6 +103,10 @@ export function PopoutBoardWindow({
         }
       }
     });
+    const unsubClose = api.onWindowCloseCheck((payload) => {
+      void api.window.ackCloseCheck({ requestId: payload.requestId });
+      void api.window.confirmClose({ requestId: payload.requestId, allow: true });
+    });
 
     return () => {
       unsubBoard();
@@ -101,6 +114,7 @@ export function PopoutBoardWindow({
       unsubTheme();
       unsubWs();
       unsubRenamed();
+      unsubClose();
     };
   }, [
     init,
@@ -118,17 +132,13 @@ export function PopoutBoardWindow({
 
   useEffect(() => {
     if (!activeBook) {
+      clearBoard();
       clearCards();
       return;
     }
     void loadBoard(activeBook.id, activeBook.bookRoot);
     void loadCards(activeBook.id, activeBook.bookRoot);
-  }, [activeBook?.id, activeBook?.bookRoot, loadBoard, loadCards, clearCards]);
-
-  const bookOptions = useMemo(
-    () => (snapshot?.books ?? []).map((b) => ({ value: b.id, label: `《${b.title}》` })),
-    [snapshot?.books]
-  );
+  }, [activeBook?.id, activeBook?.bookRoot, loadBoard, loadCards, clearBoard, clearCards]);
 
   return (
     <div className="ns-popout-shell">
@@ -136,15 +146,7 @@ export function PopoutBoardWindow({
         <div className="ns-popout-title-group">
           <BookOpenText size={14} weight="duotone" style={{ color: "var(--accent-primary)" }} />
           <span className="ns-brand-name">白板</span>
-          {bookOptions.length > 0 && (
-            <FlatSelect
-              compact
-              value={activeBook?.id ?? ""}
-              options={bookOptions}
-              onChange={(nextBookId) => setActiveBook(nextBookId)}
-              ariaLabel="切换作品看板"
-            />
-          )}
+          {activeBook && <span className="ns-mode-pill">《{activeBook.title}》</span>}
         </div>
 
         <BoardPageTabs activePageId={popoutPageId} onSelectPage={setPopoutPageId} />

@@ -2,25 +2,6 @@
  * Built strictly on tokens.css variables (zero hardcoded theme colors).
  */
 
-.ns-settings-tabs {
-  gap: 2px;
-  padding: 6px 12px 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.ns-settings-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.ns-settings-tab {
-  gap: 5px;
-  padding: 0 10px;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .ns-settings-theme-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

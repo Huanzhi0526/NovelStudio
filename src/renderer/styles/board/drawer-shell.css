@@ -1,0 +1,206 @@
+/* Milestone 4: Board Drawer Shell, Toolbar, Page Tabs & Compact Numeric Input
+ * Strictly uses design tokens from tokens.css (zero hardcoded theme colors).
+ */
+
+.ns-drawer-body-flush {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-board-panel-root,
+.ns-board-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+  outline: none;
+}
+
+.ns-popout-board-main {
+  padding: 0;
+  overflow: hidden;
+}
+
+.ns-board-save-badge {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.ns-board-error-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-board-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-board-toolbar .ns-btn.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-primary);
+  color: var(--accent-text);
+}
+
+.ns-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background-color: var(--border-default);
+  flex-shrink: 0;
+}
+
+.ns-tool-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+}
+
+.ns-tool-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.ns-tool-seg-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-hover);
+}
+
+.ns-tool-seg-btn.is-active {
+  background-color: var(--bg-surface);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.ns-board-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ns-board-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.ns-board-empty.is-error {
+  color: var(--color-danger);
+}
+
+.ns-input-num {
+  width: 58px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Storyline Canvas Main & Page Tabs */
+.ns-storyline-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ns-board-page-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ns-board-page-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ns-board-page-tab {
+  gap: 5px;
+  padding-right: 6px;
+}
+
+.ns-board-page-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.ns-board-page-close:hover {
+  opacity: 1;
+  color: var(--color-danger);
+  background-color: var(--color-danger-soft);
+}
+
+.ns-board-page-add {
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+
+.ns-board-page-rename {
+  height: 24px;
+  width: 112px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-primary);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  outline: none;
+}

@@ -152,14 +152,10 @@ describe("repo-hygiene", () => {
     expect(pngBuf[25]).toBe(6);
   });
 
-  it("enforces assertTrustedIpcSender on every ipcMain.handle registration in main & ipc modules (F10)", () => {
-    const ipcFiles: string[] = [join(ROOT, "src", "main", "index.ts")];
-    const ipcDir = join(ROOT, "src", "main", "ipc");
-    for (const entry of readdirSync(ipcDir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith(".ts")) {
-        ipcFiles.push(join(ipcDir, entry.name));
-      }
-    }
+  it("enforces assertTrustedIpcSender on every ipcMain.handle registration across all src/main modules (F10)", () => {
+    const ipcFiles: string[] = [];
+    collectFilesRecursively(join(ROOT, "src", "main"), ipcFiles);
+    const tsFiles = ipcFiles.filter((f) => f.endsWith(".ts"));
 
     const extractCallBlock = (src: string, openParenIdx: number): string => {
       let depth = 0;
@@ -204,7 +200,7 @@ describe("repo-hygiene", () => {
     let totalHandlers = 0;
     const missingGuard: string[] = [];
 
-    for (const filePath of ipcFiles) {
+    for (const filePath of tsFiles) {
       const content = readFileSync(filePath, "utf8");
       const re = /ipcMain\.handle\s*\(/g;
       let m: RegExpExecArray | null;
@@ -249,5 +245,59 @@ describe("repo-hygiene", () => {
         }
       }
     }
+  });
+
+  it("keeps package.json dependency boundary slim (no dead libs or renderer-only runtime externals)", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const deps = pkg.dependencies ?? {};
+    const allDeps = { ...deps, ...(pkg.devDependencies ?? {}) };
+
+    // Dead / replaced packages must not creep back in
+    expect(allDeps["lucide-react"]).toBeUndefined();
+    expect(allDeps["@dnd-kit/core"]).toBeUndefined();
+    expect(allDeps["@lezer/markdown"]).toBeUndefined();
+
+    // Renderer-bundled libraries and tree-shaken docx must stay out of production runtime dependencies
+    for (const forbiddenRuntimeDep of [
+      "react",
+      "react-dom",
+      "zustand",
+      "dockview-react",
+      "@xyflow/react",
+      "@phosphor-icons/react",
+      "react-arborist",
+      "force-graph",
+      "docx"
+    ]) {
+      expect(
+        deps[forbiddenRuntimeDep],
+        `Renderer/bundled package "${forbiddenRuntimeDep}" should live in devDependencies, not dependencies`
+      ).toBeUndefined();
+    }
+  });
+
+  it("keeps every source TS/TSX/CSS file within modular line ceiling (<= 460 lines)", () => {
+    const srcFiles: string[] = [];
+    collectFilesRecursively(join(ROOT, "src"), srcFiles);
+    const oversized: string[] = [];
+    for (const filePath of srcFiles) {
+      const ext = extname(filePath);
+      if (ext !== ".ts" && ext !== ".tsx" && ext !== ".css") continue;
+      if (
+        filePath.endsWith(".woff2.css") ||
+        filePath.endsWith(`${join("styles", "tokens.css")}`) ||
+        filePath.endsWith("t2cn.mjs")
+      ) {
+        continue;
+      }
+      const lineCount = readFileSync(filePath, "utf8").split("\n").length;
+      if (lineCount > 460) {
+        oversized.push(`${filePath} (${lineCount} lines)`);
+      }
+    }
+    expect(oversized).toEqual([]);
   });
 });

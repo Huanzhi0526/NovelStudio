@@ -1,4 +1,4 @@
-import type { Extension, Range } from "@codemirror/state";
+import { StateEffect, type ChangeDesc, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import {
   compileEntityMatcher,
@@ -12,6 +12,11 @@ import type { EntityDictionaryItem, ExpansionSyntaxOptions } from "../../../shar
 
 export { compileEntityMatcher, findEntityMatchesInText, findFirstEntityOccurrencesInText };
 export type { CompiledEntityMatcher, EntityMatchOptions, EntityTextMatch };
+
+export const refreshEntityHighlightsEffect = StateEffect.define<void>();
+
+const ENTITY_DEBOUNCE_THRESHOLD = 4000;
+const ENTITY_DEBOUNCE_MS = 200;
 
 function computeDocumentFirstMatches(
   view: EditorView,
@@ -29,6 +34,47 @@ function computeDocumentFirstMatches(
   });
 }
 
+export function mapFirstMatchesAcrossChanges(
+  firstMatches: ReadonlyArray<EntityTextMatch>,
+  changes: ChangeDesc
+): { matches: EntityTextMatch[]; invalidated: boolean } {
+  if (firstMatches.length === 0) return { matches: [], invalidated: false };
+  const changedOldRanges: Array<{ fromA: number; toA: number }> = [];
+  changes.iterChangedRanges((fromA, toA) => {
+    changedOldRanges.push({ fromA, toA });
+  });
+  const nextLen = changes.newLength;
+  const mapped: EntityTextMatch[] = [];
+  let invalidated = false;
+
+  for (const m of firstMatches) {
+    let touched = false;
+    for (const r of changedOldRanges) {
+      if (r.fromA === r.toA) {
+        if (r.fromA > m.from && r.fromA < m.to) {
+          touched = true;
+          break;
+        }
+      } else if (r.fromA < m.to && r.toA > m.from) {
+        touched = true;
+        break;
+      }
+    }
+    if (touched) {
+      invalidated = true;
+      continue;
+    }
+    const from = changes.mapPos(m.from, 1);
+    const to = changes.mapPos(m.to, -1);
+    if (from < 0 || to > nextLen || from >= to || to - from !== m.to - m.from) {
+      invalidated = true;
+      continue;
+    }
+    mapped.push(from === m.from && to === m.to ? m : { ...m, from, to });
+  }
+  return { matches: mapped, invalidated };
+}
+
 function buildVisibleDecorations(
   view: EditorView,
   firstMatches: ReadonlyArray<EntityTextMatch>
@@ -36,11 +82,13 @@ function buildVisibleDecorations(
   if (firstMatches.length === 0) return Decoration.none;
   const visibleRanges = view.visibleRanges;
   if (visibleRanges.length === 0) return Decoration.none;
+  const docLen = view.state.doc.length;
 
   const decorations: Range<Decoration>[] = [];
   let rangeIdx = 0;
 
   for (const m of firstMatches) {
+    if (m.from < 0 || m.to > docLen || m.from >= m.to) continue;
     while (rangeIdx < visibleRanges.length && visibleRanges[rangeIdx].to <= m.from) {
       rangeIdx++;
     }
@@ -85,6 +133,9 @@ export function entityHighlightExtension(opts: {
       compiledMatcher: CompiledEntityMatcher;
       firstMatches: EntityTextMatch[];
       decorations: DecorationSet;
+      private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+      private destroyed = false;
+
       constructor(view: EditorView) {
         const entities = opts.getEntities();
         this.lastEntitiesRef = entities;
@@ -98,6 +149,7 @@ export function entityHighlightExtension(opts: {
         );
         this.decorations = buildVisibleDecorations(view, this.firstMatches);
       }
+
       update(update: ViewUpdate): void {
         const entities = opts.getEntities();
         const entitiesChanged = entities !== this.lastEntitiesRef;
@@ -105,7 +157,15 @@ export function entityHighlightExtension(opts: {
           this.lastEntitiesRef = entities;
           this.compiledMatcher = compileEntityMatcher(entities);
         }
-        if (update.docChanged || entitiesChanged) {
+        const forcedRefresh = update.transactions.some((tr) =>
+          tr.effects.some((ef) => ef.is(refreshEntityHighlightsEffect))
+        );
+
+        if (entitiesChanged || forcedRefresh) {
+          if (this.debounceTimer) {
+            clearTimeout(this.debounceTimer);
+            this.debounceTimer = null;
+          }
           this.firstMatches = computeDocumentFirstMatches(
             update.view,
             entities,
@@ -114,8 +174,44 @@ export function entityHighlightExtension(opts: {
             resolveSelfRelPath()
           );
           this.decorations = buildVisibleDecorations(update.view, this.firstMatches);
+        } else if (update.docChanged) {
+          if (update.state.doc.length <= ENTITY_DEBOUNCE_THRESHOLD) {
+            if (this.debounceTimer) {
+              clearTimeout(this.debounceTimer);
+              this.debounceTimer = null;
+            }
+            this.firstMatches = computeDocumentFirstMatches(
+              update.view,
+              entities,
+              this.compiledMatcher,
+              opts.expansionOptions,
+              resolveSelfRelPath()
+            );
+            this.decorations = buildVisibleDecorations(update.view, this.firstMatches);
+          } else {
+            const mapped = mapFirstMatchesAcrossChanges(this.firstMatches, update.changes);
+            this.firstMatches = mapped.matches;
+            this.decorations =
+              update.viewportChanged || mapped.invalidated
+                ? buildVisibleDecorations(update.view, this.firstMatches)
+                : this.decorations.map(update.changes);
+            if (this.debounceTimer) clearTimeout(this.debounceTimer);
+            this.debounceTimer = setTimeout(() => {
+              this.debounceTimer = null;
+              if (this.destroyed) return;
+              update.view.dispatch({ effects: refreshEntityHighlightsEffect.of(undefined) });
+            }, ENTITY_DEBOUNCE_MS);
+          }
         } else if (update.viewportChanged) {
           this.decorations = buildVisibleDecorations(update.view, this.firstMatches);
+        }
+      }
+
+      destroy(): void {
+        this.destroyed = true;
+        if (this.debounceTimer) {
+          clearTimeout(this.debounceTimer);
+          this.debounceTimer = null;
         }
       }
     },

@@ -180,12 +180,23 @@ async function compactAssistantThread(
     return deps.buildRuntimeState(entry);
   }
 
-  const conn = deps.providerManager.resolveConnection();
+  const conn = deps.resolveCompactConnection?.() ?? deps.providerManager.resolveConnection();
   const history = formatHistoryMessages(thread.messages, thread.compactedSummary);
   let summaryRaw = "";
+  const apiKeyOptional = Boolean(
+    conn && ("apiKeyOptional" in conn ? conn.apiKeyOptional : conn.preset?.apiKeyOptional)
+  );
 
-  if (conn.hasApiKey || conn.preset.apiKeyOptional) {
+  if (conn && (conn.hasApiKey || apiKeyOptional)) {
     const ctrl = new AbortController();
+    const timeoutId = setTimeout(() => ctrl.abort(new Error("会话压缩请求超时")), 60_000);
+    timeoutId.unref?.();
+    const onParentAbort = () => ctrl.abort(deps.signal?.reason);
+    if (deps.signal?.aborted) {
+      ctrl.abort(deps.signal.reason);
+    } else {
+      deps.signal?.addEventListener("abort", onParentAbort, { once: true });
+    }
     try {
       const res = await runPiAssistantTurn({
         connection: conn,
@@ -203,7 +214,13 @@ async function compactAssistantThread(
       });
       summaryRaw = res.text;
     } catch {
+      if (deps.signal?.aborted) {
+        throw new Error("已停止会话压缩");
+      }
       summaryRaw = "";
+    } finally {
+      clearTimeout(timeoutId);
+      deps.signal?.removeEventListener("abort", onParentAbort);
     }
   }
 

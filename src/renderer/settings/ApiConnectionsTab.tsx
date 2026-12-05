@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { KeyRound, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Key, PencilSimple, Plus, Sparkle, Trash } from "@phosphor-icons/react";
 import type { ApiConnectionState, ApiProtocolKind } from "../../shared/types";
 import { useSettingsStore } from "../stores/settings-store";
 import { ApiConnectionForm } from "./ApiConnectionForm";
@@ -82,7 +82,7 @@ export function ApiConnectionsTab() {
 
       {apiConnections.length === 0 && !formOpen ? (
         <div className="ns-settings-empty-card">
-          <KeyRound size={22} style={{ color: "var(--accent-primary)" }} />
+          <Key size={22} style={{ color: "var(--accent-primary)" }} />
           <strong>尚未添加 API 接口</strong>
           <p>
             点击右上角「添加 API 接口」，选择接口协议并填写地址与密钥，即可获取可用模型列表。
@@ -109,7 +109,7 @@ export function ApiConnectionsTab() {
               >
                 <div className="ns-harness-card-head">
                   <span className="ns-harness-title">
-                    <Sparkles size={13} style={{ color: "var(--accent-primary)" }} />
+                    <Sparkle size={13} style={{ color: "var(--accent-primary)" }} />
                     <span>{conn.name}</span>
                     <span className="ns-badge">{PROTOCOL_LABEL[conn.protocol]}</span>
                   </span>
@@ -141,7 +141,7 @@ export function ApiConnectionsTab() {
                     className="ns-btn ns-btn-compact"
                     onClick={() => openEditForm(conn)}
                   >
-                    <Pencil size={11} />
+                    <PencilSimple size={11} />
                     <span>编辑</span>
                   </button>
                   <button
@@ -177,7 +177,7 @@ export function ApiConnectionsTab() {
                     aria-label={`删除 ${conn.name}`}
                     onClick={() => void handleDelete(conn.id)}
                   >
-                    <Trash2 size={12} />
+                    <Trash size={12} />
                   </button>
                 </div>
               </div>

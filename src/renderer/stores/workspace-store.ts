@@ -1,12 +1,17 @@
 import { create } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
-import type { BookshelfBookEntry, WorkspaceSnapshot } from "../../shared/types";
-import { openWorkspaceTab } from "../layout/dockview-bridge";
-import { clampSidebarWidth } from "../layout/useLayoutBudget";
-import { bumpBufferGen, bumpWorkspaceEpoch, createFileStoreActions } from "./workspace-file-ops";
+import { registerWorkspaceTabOpener } from "../layout/dockview-bridge";
+import {
+  createWorkspaceTransitionsAndBookTabs,
+  isCommittingWorkspaceTransition
+} from "./workspace-book-tabs-ops";
+import {
+  bumpBufferGen,
+  createFileStoreActions,
+  getWorkspaceEpoch
+} from "./workspace-file-ops";
 import { buildUnsavedFilesList, createSessionStoreActions } from "./workspace-session-ops";
 import {
-  findFirstChapterRelPath,
   flattenWorkspaceFiles,
   getActiveFileNetWords,
   pickInitialBookId,
@@ -23,6 +28,7 @@ import {
   type UnsavedChangesRequest,
   type WorkspaceState
 } from "./workspace-state-types";
+import { createWorkspaceUiActions } from "./workspace-ui-actions";
 
 export {
   flattenWorkspaceFiles,
@@ -46,334 +52,23 @@ function getApi(): NovelBridgeApi | undefined {
   return (globalThis as unknown as { novelApi?: NovelBridgeApi }).novelApi;
 }
 
-let statusTimer: ReturnType<typeof setTimeout> | null = null;
 let bookshelfReqSeq = 0;
-let workspaceTransitionSeq = 0;
-let workspaceTransitionQueue: Promise<void> = Promise.resolve();
-let committingTransition = false;
-
-function enqueueRendererTransition<T>(fn: (seq: number) => Promise<T>): Promise<T> {
-  const seq = ++workspaceTransitionSeq;
-  const next = workspaceTransitionQueue.then(() => fn(seq), () => fn(seq));
-  workspaceTransitionQueue = next.then(
-    () => undefined,
-    () => undefined
-  );
-  return next;
-}
-
-function createEmptyBuffersReset(): Partial<WorkspaceState> {
-  return {
-    bookLocked: false,
-    openFiles: {},
-    activeRelPath: null,
-    dockedDocRelPath: null,
-    entityModalRelPath: null,
-    compareRelPath: null,
-    pendingEditorJump: null,
-    recoverableDrafts: [],
-    viewStates: {},
-    searchResults: []
-  };
-}
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
-  const applyOpenedSnapshot = async (
-    snap: WorkspaceSnapshot | null,
-    statusText: string,
-    expectedSeq?: number
-  ): Promise<boolean> => {
-    const api = getApi();
-    if (!api) return false;
-    if (expectedSeq !== undefined && expectedSeq !== workspaceTransitionSeq) {
-      return false;
-    }
-    bumpWorkspaceEpoch();
-    const settingsRes = await api.workspace.getSettings();
-    if (expectedSeq !== undefined && expectedSeq !== workspaceTransitionSeq) {
-      return false;
-    }
-    set({
-      ...createEmptyBuffersReset(),
-      snapshot: snap,
-      activeBookId: pickInitialBookId(snap, null),
-      settings: settingsRes.ok ? settingsRes.data : get().settings,
-      errorMessage: null,
-      ...(snap ? { viewMode: "workbench" as const } : {})
-    });
-    if (snap) {
-      get().flashStatus(`${statusText}：${snap.workspaceName}`);
-      await sessionOps.restoreSessionAndDrafts(snap);
-    }
-    return true;
-  };
+  let sessionOpsRef: ReturnType<typeof createSessionStoreActions>;
 
-  const performOpenWorkspace = async (
-    targetPath?: string,
-    opts?: {
-      guardUnsaved?: boolean;
-      onUnsavedAbort?: (dirty: Array<{ relPath: string; name: string }>) => void;
-    }
-  ): Promise<boolean> =>
-    enqueueRendererTransition(async (seq) => {
-      const api = getApi();
-      if (!api || seq !== workspaceTransitionSeq) return false;
-      committingTransition = true;
-      try {
-        await get().saveWorkspaceSessionNow();
-        if (seq !== workspaceTransitionSeq) return false;
-        if (opts?.guardUnsaved) {
-          const remainingDirty = await flushDirtyIfAutoSaveEnabled();
-          if (seq !== workspaceTransitionSeq) return false;
-          if (remainingDirty.length > 0) {
-            opts.onUnsavedAbort?.(remainingDirty);
-            return false;
-          }
-        }
-        const res = await api.workspace.open(targetPath);
-        if (seq !== workspaceTransitionSeq) return false;
-        if (!res.ok) {
-          set({ errorMessage: res.error });
-          return false;
-        }
-        return await applyOpenedSnapshot(res.data, "已打开工作区", seq);
-      } finally {
-        committingTransition = false;
-      }
-    });
-
-  const performCreateDemoVault = async () =>
-    enqueueRendererTransition(async (seq) => {
-      const api = getApi();
-      if (!api || seq !== workspaceTransitionSeq) return;
-      committingTransition = true;
-      try {
-        await get().saveWorkspaceSessionNow();
-        if (seq !== workspaceTransitionSeq) return;
-        const res = await api.workspace.createDemoVault();
-        if (seq !== workspaceTransitionSeq) return;
-        if (!res.ok) {
-          set({ errorMessage: res.error });
-          return;
-        }
-        if (!res.data) return;
-        await applyOpenedSnapshot(res.data, "已创建示例书库", seq);
-        void get().loadBookshelfCatalog();
-      } finally {
-        committingTransition = false;
-      }
-    });
-
-  const performCloseWorkspace = async (): Promise<boolean> =>
-    enqueueRendererTransition(async (seq) => {
-      const api = getApi();
-      if (!api || seq !== workspaceTransitionSeq) return false;
-      committingTransition = true;
-      try {
-        await get().saveWorkspaceSessionNow();
-        if (seq !== workspaceTransitionSeq) return false;
-        const res = await api.workspace.close();
-        if (seq !== workspaceTransitionSeq) return false;
-        if (!res.ok) {
-          set({ errorMessage: res.error });
-          return false;
-        }
-        bumpWorkspaceEpoch();
-        set({
-          ...createEmptyBuffersReset(),
-          snapshot: null,
-          activeBookId: null,
-          rightRailTab: "assistant"
-        });
-        return true;
-      } finally {
-        committingTransition = false;
-      }
-    });
-
-  const ensureBookHasOpenTab = async (snap: WorkspaceSnapshot, targetBookId: string) => {
-    const state = get();
-    const activeMatches =
-      state.activeRelPath &&
-      resolveBookIdForRelPath(snap, state.activeRelPath) === targetBookId &&
-      Boolean(state.openFiles[state.activeRelPath]);
-    if (activeMatches) return;
-
-    const existingPath = Object.keys(state.openFiles).find(
-      (p) => resolveBookIdForRelPath(snap, p) === targetBookId
-    );
-    if (existingPath) {
-      await openWorkspaceTab(existingPath);
-      return;
-    }
-    const firstChapter = findFirstChapterRelPath(snap, targetBookId);
-    if (firstChapter) {
-      await openWorkspaceTab(firstChapter);
-    }
-  };
-
-  const upsertOpenBookTab = (tab: OpenBookTab) => {
-    const platform = getApi()?.platform;
-    set((state) => {
-      const idx = state.openBookTabs.findIndex((t) =>
-        sameWorkspacePath(t.bookRoot, tab.bookRoot, platform)
-      );
-      if (idx >= 0) {
-        const next = [...state.openBookTabs];
-        next[idx] = { ...next[idx], ...tab };
-        return { openBookTabs: next };
-      }
-      return { openBookTabs: [...state.openBookTabs, tab] };
-    });
-  };
-
-  const flushDirtyIfAutoSaveEnabled = async (): Promise<Array<{ relPath: string; name: string }>> => {
-    const state = get();
-    const dirtyFiles = buildUnsavedFilesList(state);
-    if (dirtyFiles.length === 0) return [];
-    const autoSaveEnabled = state.settings?.autoSaveEnabled !== false;
-    if (!autoSaveEnabled) return dirtyFiles;
-
-    for (const item of dirtyFiles) {
-      await get().saveFile(item.relPath);
-    }
-    return buildUnsavedFilesList(get());
-  };
-
-  const performOpenBookshelfBook = async (entry: BookshelfBookEntry) => {
-    // v0.6.0: Always open the individual book folder directly so the workbench is 100% single-book scoped.
-    const opened = await performOpenWorkspace(entry.bookRoot, {
-      guardUnsaved: true,
-      onUnsavedAbort: (dirty) =>
-        sessionOps.openUnsavedPromptForAction({ kind: "open-bookshelf-book", entry }, dirty)
-    });
-    if (!opened) return;
-    const snap = get().snapshot;
-    if (
-      !snap ||
-      !sameWorkspacePath(snap.workspaceRoot, entry.bookRoot, getApi()?.platform)
-    ) {
-      return;
-    }
-    const targetBookId = snap.books[0]?.id ?? ".";
-    upsertOpenBookTab({
-      bookRoot: snap.workspaceRoot,
-      title: entry.title || snap.workspaceName,
-      coverColorIndex: entry.coverColorIndex
-    });
-
-    set({
-      activeBookId: targetBookId,
-      viewMode: "workbench",
-      searchQuery: "",
-      searchResults: []
-    });
-    await ensureBookHasOpenTab(snap, targetBookId);
-  };
-
-  const performSwitchBookTab = async (bookRoot: string): Promise<boolean> => {
-    const platform = getApi()?.platform;
-    const existingTab = get().openBookTabs.find((t) =>
-      sameWorkspacePath(t.bookRoot, bookRoot, platform)
-    );
-    const opened = await performOpenWorkspace(bookRoot, {
-      guardUnsaved: true,
-      onUnsavedAbort: (dirty) =>
-        sessionOps.openUnsavedPromptForAction({ kind: "switch-book-tab", bookRoot }, dirty)
-    });
-    if (!opened) return false;
-    const snap = get().snapshot;
-    if (!snap || !sameWorkspacePath(snap.workspaceRoot, bookRoot, platform)) {
-      return false;
-    }
-    const targetBookId = snap.books[0]?.id ?? ".";
-    upsertOpenBookTab({
-      bookRoot: snap.workspaceRoot,
-      title: existingTab?.title || snap.workspaceName,
-      coverColorIndex: existingTab?.coverColorIndex
-    });
-    set({
-      activeBookId: targetBookId,
-      viewMode: "workbench",
-      searchQuery: "",
-      searchResults: []
-    });
-    await ensureBookHasOpenTab(snap, targetBookId);
-    return true;
-  };
-
-  const performCloseBookTab = async (bookRoot: string) => {
-    const platform = getApi()?.platform;
-    const state = get();
-    const closedIdx = state.openBookTabs.findIndex((t) =>
-      sameWorkspacePath(t.bookRoot, bookRoot, platform)
-    );
-    const remaining = state.openBookTabs.filter(
-      (t) => !sameWorkspacePath(t.bookRoot, bookRoot, platform)
-    );
-    const isClosingActive = Boolean(
-      state.snapshot && sameWorkspacePath(state.snapshot.workspaceRoot, bookRoot, platform)
-    );
-
-    if (!isClosingActive) {
-      set({ openBookTabs: remaining });
-      return;
-    }
-
-    // Try replacement tabs in order BEFORE mutating openBookTabs so a missing/moved
-    // replacement never leaves the current active book orphaned without a tab.
-    let candidates = [...remaining];
-    let preferredIdx = closedIdx >= 0 ? Math.min(closedIdx, Math.max(0, candidates.length - 1)) : candidates.length - 1;
-    while (candidates.length > 0) {
-      const nextTab = candidates[preferredIdx] ?? candidates[candidates.length - 1];
-      const switched = await performSwitchBookTab(nextTab.bookRoot);
-      if (switched) {
-        set({ openBookTabs: candidates });
-        return;
-      }
-      // If an unsaved modal interrupted closing, preserve current tabs intact
-      if (get().unsavedModal) {
-        return;
-      }
-      // Replacement folder was likely moved/deleted; drop dead tab and try next
-      candidates = candidates.filter(
-        (t) => !sameWorkspacePath(t.bookRoot, nextTab.bookRoot, platform)
-      );
-      preferredIdx = Math.min(preferredIdx, Math.max(0, candidates.length - 1));
-    }
-
-    const closed = await performCloseWorkspace();
-    if (!closed) return;
-    set({ openBookTabs: [], viewMode: "home" });
-    await get().loadBookshelfCatalog();
-  };
-
-  const performCloseBookToHome = async () => {
-    const activeRoot = get().snapshot?.workspaceRoot;
-    if (activeRoot) {
-      await performCloseBookTab(activeRoot);
-      return;
-    }
-    await performCloseWorkspace();
-    set({ viewMode: "home", openBookTabs: [] });
-    await get().loadBookshelfCatalog();
-  };
-
-  const ensureBufferLoaded = (relPath: string) => {
-    const state = get();
-    if (state.openFiles[relPath]) return;
-    void state.openFile(relPath, false, { activate: false });
-  };
-
-  const sessionOps = createSessionStoreActions(set, get, {
-    performOpenWorkspace,
-    performCreateDemoVault,
-    performCloseWorkspace,
-    performOpenBookshelfBook,
-    performSwitchBookTab,
-    performCloseBookTab,
-    performCloseBookToHome
+  const transitions = createWorkspaceTransitionsAndBookTabs(set, get, getApi, () => sessionOpsRef);
+  sessionOpsRef = createSessionStoreActions(set, get, {
+    performOpenWorkspace: transitions.performOpenWorkspace,
+    performCreateDemoVault: transitions.performCreateDemoVault,
+    performCloseWorkspace: transitions.performCloseWorkspace,
+    performOpenBookshelfBook: transitions.performOpenBookshelfBook,
+    performSwitchBookTab: transitions.performSwitchBookTab,
+    performCloseBookTab: transitions.performCloseBookTab,
+    performCloseBookToHome: transitions.performCloseBookToHome
   });
+
+  const uiActions = createWorkspaceUiActions(set, get, getApi);
 
   return {
     initialized: false,
@@ -474,147 +169,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       }
     },
 
-    openBookFromBookshelf: async (entry) => {
-      const state = get();
-      const platform = getApi()?.platform;
-      if (
-        state.snapshot &&
-        sameWorkspacePath(state.snapshot.workspaceRoot, entry.bookRoot, platform)
-      ) {
-        const targetBookId = state.snapshot.books[0]?.id ?? ".";
-        upsertOpenBookTab({
-          bookRoot: state.snapshot.workspaceRoot,
-          title: entry.title || state.snapshot.workspaceName,
-          coverColorIndex: entry.coverColorIndex
-        });
-        set({
-          activeBookId: targetBookId,
-          viewMode: "workbench"
-        });
-        await ensureBookHasOpenTab(state.snapshot, targetBookId);
-        return true;
-      }
-
-      const remainingDirty = await flushDirtyIfAutoSaveEnabled();
-      if (remainingDirty.length > 0) {
-        sessionOps.openUnsavedPromptForAction(
-          { kind: "open-bookshelf-book", entry },
-          remainingDirty
-        );
-        return false;
-      }
-      await performOpenBookshelfBook(entry);
-      const after = get();
-      return Boolean(
-        after.snapshot &&
-          sameWorkspacePath(after.snapshot.workspaceRoot, entry.bookRoot, platform)
-      );
-    },
-
-    switchBookTab: async (bookRoot) => {
-      const state = get();
-      const platform = getApi()?.platform;
-      if (
-        state.snapshot &&
-        sameWorkspacePath(state.snapshot.workspaceRoot, bookRoot, platform)
-      ) {
-        set({ viewMode: "workbench" });
-        return true;
-      }
-
-      const remainingDirty = await flushDirtyIfAutoSaveEnabled();
-      if (remainingDirty.length > 0) {
-        sessionOps.openUnsavedPromptForAction(
-          { kind: "switch-book-tab", bookRoot },
-          remainingDirty
-        );
-        return false;
-      }
-      await performSwitchBookTab(bookRoot);
-      const after = get();
-      return Boolean(
-        after.snapshot && sameWorkspacePath(after.snapshot.workspaceRoot, bookRoot, platform)
-      );
-    },
-
-    closeBookTab: async (bookRoot, options) => {
-      const state = get();
-      const platform = getApi()?.platform;
-      const isClosingActive = Boolean(
-        state.snapshot && sameWorkspacePath(state.snapshot.workspaceRoot, bookRoot, platform)
-      );
-      if (isClosingActive && options?.confirmUnsaved) {
-        const remainingDirty = await flushDirtyIfAutoSaveEnabled();
-        if (remainingDirty.length > 0) {
-          sessionOps.openUnsavedPromptForAction(
-            { kind: "close-book-tab", bookRoot },
-            remainingDirty
-          );
-          return;
-        }
-      }
-      await performCloseBookTab(bookRoot);
-    },
-
-    closeActiveBookToHome: async (options) => {
-      const activeRoot = get().snapshot?.workspaceRoot;
-      if (activeRoot) {
-        await get().closeBookTab(activeRoot, options);
-        return;
-      }
-      await performCloseBookToHome();
-    },
-
-    setRightRailTab: (tab) =>
-      set((state) => ({
-        rightRailTab: tab,
-        ...(state.rightSidebarOpen ? {} : { rightSidebarOpen: true })
-      })),
-
-    openRightRailTab: (tab) => {
-      get().setRightRailTab(tab);
-    },
-
-    openEntityDocModal: (relPath) => {
-      ensureBufferLoaded(relPath);
-      set({ entityModalRelPath: relPath });
-    },
-
-    closeEntityDocModal: () => set({ entityModalRelPath: null }),
-
-    dockEntityDocToSidebar: (relPath) => {
-      ensureBufferLoaded(relPath);
-      set({
-        entityModalRelPath: null,
-        dockedDocRelPath: relPath,
-        rightRailTab: "docked-doc",
-        rightSidebarOpen: true
-      });
-    },
-
-    closeDockedDoc: () => set({ dockedDocRelPath: null, rightRailTab: "assistant" }),
-
-    setCompareRelPath: (relPath) => {
-      if (relPath) {
-        ensureBufferLoaded(relPath);
-      }
-      set({ compareRelPath: relPath });
-    },
-
-    jumpToDocumentLocation: async (relPath, opts) => {
-      await openWorkspaceTab(relPath);
-      set({
-        viewMode: "workbench",
-        pendingEditorJump: {
-          relPath,
-          snippet: opts?.snippet,
-          line: opts?.line,
-          ts: Date.now()
-        }
-      });
-    },
-
-    clearPendingEditorJump: () => set({ pendingEditorJump: null }),
+    ...transitions.publicActions,
 
     setTheme: async (theme) => {
       set({ theme });
@@ -644,31 +199,39 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       if (options?.confirmUnsaved) {
         const dirtyFiles = buildUnsavedFilesList(get());
         if (dirtyFiles.length > 0) {
-          sessionOps.openUnsavedPromptForAction(
+          sessionOpsRef.openUnsavedPromptForAction(
             { kind: "open-workspace", targetPath },
             dirtyFiles
           );
           return;
         }
       }
-      await performOpenWorkspace(targetPath);
+      await transitions.performOpenWorkspace(targetPath);
     },
 
     createDemoVault: async (options) => {
       if (options?.confirmUnsaved) {
         const dirtyFiles = buildUnsavedFilesList(get());
         if (dirtyFiles.length > 0) {
-          sessionOps.openUnsavedPromptForAction({ kind: "create-demo" }, dirtyFiles);
+          sessionOpsRef.openUnsavedPromptForAction({ kind: "create-demo" }, dirtyFiles);
           return;
         }
       }
-      await performCreateDemoVault();
+      await transitions.performCreateDemoVault();
     },
 
     refreshWorkspace: async () => {
       const api = getApi();
       if (!api) return;
+      const reqEpoch = getWorkspaceEpoch();
+      const reqRoot = get().snapshot?.workspaceRoot ?? null;
       const res = await api.workspace.refresh();
+      if (
+        getWorkspaceEpoch() !== reqEpoch ||
+        (get().snapshot?.workspaceRoot ?? null) !== reqRoot
+      ) {
+        return;
+      }
       if (res.ok) {
         set((state) => ({
           snapshot: res.data,
@@ -681,198 +244,143 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       if (options?.confirmUnsaved) {
         const dirtyFiles = buildUnsavedFilesList(get());
         if (dirtyFiles.length > 0) {
-          sessionOps.openUnsavedPromptForAction({ kind: "close-workspace" }, dirtyFiles);
+          sessionOpsRef.openUnsavedPromptForAction({ kind: "close-workspace" }, dirtyFiles);
           return;
         }
       }
-      await performCloseWorkspace();
+      await transitions.performCloseWorkspace();
     },
 
-  removeRecentWorkspace: async (targetPath) => {
-    const api = getApi();
-    if (!api) return;
-    const res = await api.workspace.removeRecent(targetPath);
-    if (res.ok) set({ settings: res.data });
-  },
+    removeRecentWorkspace: async (targetPath) => {
+      const api = getApi();
+      if (!api) return;
+      const res = await api.workspace.removeRecent(targetPath);
+      if (res.ok) set({ settings: res.data });
+    },
 
-  setActiveBook: (bookId) =>
-    set((state) => {
-      if (state.activeBookId === bookId) return state;
-      return {
-        activeBookId: bookId,
-        dockedDocRelPath: null,
-        entityModalRelPath: null,
-        compareRelPath: null,
-        rightRailTab: state.rightRailTab === "docked-doc" ? "assistant" : state.rightRailTab
-      };
-    }),
-  toggleBookLock: () => set((state) => ({ bookLocked: !state.bookLocked })),
+    setActiveBook: (bookId) =>
+      set((state) => {
+        if (state.activeBookId === bookId) return state;
+        return {
+          activeBookId: bookId,
+          dockedDocRelPath: null,
+          entityModalRelPath: null,
+          compareRelPath: null,
+          rightRailTab: state.rightRailTab === "docked-doc" ? "assistant" : state.rightRailTab
+        };
+      }),
 
-  syncActiveBookFromFile: (relPath) => {
-    const state = get();
-    if (state.bookLocked || !state.snapshot) return;
-    const bookId = resolveBookIdForRelPath(state.snapshot, relPath);
-    if (bookId && bookId !== state.activeBookId) {
-      set({ activeBookId: bookId });
-    }
-  },
+    toggleBookLock: () => set((state) => ({ bookLocked: !state.bookLocked })),
 
-  setActiveRelPath: (relPath) => {
-    set({ activeRelPath: relPath });
-    if (relPath) get().syncActiveBookFromFile(relPath);
-  },
+    syncActiveBookFromFile: (relPath) => {
+      const state = get();
+      if (state.bookLocked || !state.snapshot) return;
+      const bookId = resolveBookIdForRelPath(state.snapshot, relPath);
+      if (bookId && bookId !== state.activeBookId) {
+        set({ activeBookId: bookId });
+      }
+    },
 
-  updateFileContent: (relPath, content) => {
-    if (committingTransition) return;
-    set((state) => {
-      const buf = state.openFiles[relPath];
-      if (!buf) return state;
-      return {
-        openFiles: {
-          ...state.openFiles,
-          [relPath]: { ...buf, content, dirty: content !== buf.savedContent }
+    setActiveRelPath: (relPath) => {
+      set({ activeRelPath: relPath });
+      if (relPath) get().syncActiveBookFromFile(relPath);
+    },
+
+    updateFileContent: (relPath, content) => {
+      if (isCommittingWorkspaceTransition()) return;
+      set((state) => {
+        const buf = state.openFiles[relPath];
+        if (!buf) return state;
+        return {
+          openFiles: {
+            ...state.openFiles,
+            [relPath]: { ...buf, content, dirty: content !== buf.savedContent }
+          }
+        };
+      });
+    },
+
+    syncRestoredFileContent: (relPath, content, contentHash) => {
+      set((state) => {
+        const buf = state.openFiles[relPath];
+        if (!buf) return state;
+        return {
+          openFiles: {
+            ...state.openFiles,
+            [relPath]: {
+              ...buf,
+              content,
+              savedContent: content,
+              ...(contentHash ? { contentHash } : {}),
+              dirty: false
+            }
+          }
+        };
+      });
+    },
+
+    closeFileBuffer: (relPath) => {
+      bumpBufferGen(relPath);
+      set((state) => {
+        const next = { ...state.openFiles };
+        delete next[relPath];
+        const closedDocked = state.dockedDocRelPath === relPath;
+        return {
+          openFiles: next,
+          activeRelPath: state.activeRelPath === relPath ? null : state.activeRelPath,
+          compareRelPath: state.compareRelPath === relPath ? null : state.compareRelPath,
+          entityModalRelPath: state.entityModalRelPath === relPath ? null : state.entityModalRelPath,
+          dockedDocRelPath: closedDocked ? null : state.dockedDocRelPath,
+          rightRailTab:
+            closedDocked && state.rightRailTab === "docked-doc" ? "assistant" : state.rightRailTab
+        };
+      });
+    },
+
+    handleWorkspaceChanged: async (events) => {
+      await get().refreshWorkspace();
+      const state = get();
+      const api = getApi();
+      if (!api) return;
+      const activeRoot = state.snapshot?.workspaceRoot;
+      for (const ev of events) {
+        if (
+          ev.workspaceRoot &&
+          activeRoot &&
+          !sameWorkspacePath(ev.workspaceRoot, activeRoot, api.platform)
+        ) {
+          continue;
         }
-      };
-    });
-  },
-
-  syncRestoredFileContent: (relPath, content, contentHash) => {
-    set((state) => {
-      const buf = state.openFiles[relPath];
-      if (!buf) return state;
-      return {
-        openFiles: {
-          ...state.openFiles,
-          [relPath]: {
-            ...buf,
-            content,
-            savedContent: content,
-            ...(contentHash ? { contentHash } : {}),
-            dirty: false
+        if (ev.type === "change") {
+          const buf = get().openFiles[ev.relPath];
+          if (buf && !buf.dirty && !buf.saving) {
+            await get().syncExternalFileChange(ev.relPath);
           }
         }
-      };
-    });
-  },
-
-  closeFileBuffer: (relPath) => {
-    bumpBufferGen(relPath);
-    set((state) => {
-      const next = { ...state.openFiles };
-      delete next[relPath];
-      return {
-        openFiles: next,
-        activeRelPath: state.activeRelPath === relPath ? null : state.activeRelPath
-      };
-    });
-  },
-
-  handleWorkspaceChanged: async (events) => {
-    await get().refreshWorkspace();
-    const state = get();
-    if (!getApi()) return;
-    const activeRoot = state.snapshot?.workspaceRoot;
-    for (const ev of events) {
-      if (ev.workspaceRoot && activeRoot && ev.workspaceRoot !== activeRoot) {
-        continue;
       }
-      if (ev.type === "change") {
-        const buf = get().openFiles[ev.relPath];
-        if (buf && !buf.dirty && !buf.saving) {
-          await get().syncExternalFileChange(ev.relPath);
-        }
-      }
-    }
-  },
+    },
 
-  ...createFileStoreActions(set, get),
+    ...createFileStoreActions(set, get),
+    ...uiActions,
 
-  setSidebarTab: (sidebarTab) => set({ sidebarTab, leftSidebarOpen: true }),
-  setSearchQuery: (searchQuery) => set({ searchQuery }),
-  setSearchOnlyActiveBook: (searchOnlyActiveBook) => set({ searchOnlyActiveBook }),
-
-  runSearch: async (explicitQuery) => {
-    const api = getApi();
-    const state = get();
-    const q = (explicitQuery ?? state.searchQuery).trim();
-    if (!api || !state.snapshot) return;
-    if (!q) {
-      set({ searchResults: [], searchLoading: false });
-      return;
-    }
-    set({ searchLoading: true });
-    const bookId = state.searchOnlyActiveBook ? (state.activeBookId ?? undefined) : undefined;
-    const res = await api.workspace.search({ query: q, bookId });
-    if (!res.ok) {
-      set({ searchLoading: false, errorMessage: res.error });
-      return;
-    }
-    set({ searchResults: res.data, searchLoading: false });
-  },
-
-  toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen, focusMode: false })),
-  setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open, ...(open ? { focusMode: false } : {}) }),
-  setLeftSidebarWidth: (width) => {
-    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const state = get();
-    set({
-      leftSidebarWidth: clampSidebarWidth(width, 180, vw, {
-        otherSidebarWidth: state.rightSidebarWidth,
-        otherSidebarOpen: state.rightSidebarOpen
-      })
-    });
-  },
-  toggleRightSidebar: () => set((s) => ({ rightSidebarOpen: !s.rightSidebarOpen, focusMode: false })),
-  setRightSidebarOpen: (open) => set({ rightSidebarOpen: open, ...(open ? { focusMode: false } : {}) }),
-  setRightSidebarWidth: (width) => {
-    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const state = get();
-    set({
-      rightSidebarWidth: clampSidebarWidth(width, 240, vw, {
-        otherSidebarWidth: state.leftSidebarWidth,
-        otherSidebarOpen: state.leftSidebarOpen
-      })
-    });
-  },
-  toggleBottomDrawer: () => set((s) => ({ bottomDrawerOpen: !s.bottomDrawerOpen, focusMode: false })),
-  setBottomDrawerOpen: (open) => set({ bottomDrawerOpen: open }),
-  setBottomDrawerHeight: (height) => set({ bottomDrawerHeight: Math.min(680, Math.max(180, height)) }),
-  toggleBottomDrawerMaximized: () => set((s) => ({ bottomDrawerMaximized: !s.bottomDrawerMaximized })),
-  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
-  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
-  setExportModalOpen: (exportModalOpen) => set({ exportModalOpen }),
-  openEvidenceReader: (evidenceReaderTarget) => set({ evidenceReaderTarget }),
-  closeEvidenceReader: () => set({ evidenceReaderTarget: null }),
-  openKbReader: (kbReaderTarget) => set({ kbReaderTarget }),
-  closeKbReader: () => set({ kbReaderTarget: null }),
-  setPromptDialog: (promptDialog) => set({ promptDialog }),
-  setUnsavedModal: sessionOps.setUnsavedModal,
-  resolveUnsavedModal: sessionOps.resolveUnsavedModal,
-  registerTabCloseHandler: sessionOps.registerTabCloseHandler,
-  requestCloseTab: sessionOps.requestCloseTab,
-  openCreateDocModal: (opts) =>
-    set({
-      createDocModal: {
-        open: true,
-        category: opts?.category ?? "chapter",
-        targetDirRelPath: opts?.targetDirRelPath,
-        targetBookId: opts?.targetBookId,
-        targetBookRoot: opts?.targetBookRoot
-      }
-    }),
-  closeCreateDocModal: () => set({ createDocModal: null }),
-  clearLastCreatedBookId: () => set({ lastCreatedBookId: null }),
-  setQuittingLocked: (quittingLocked) => set({ quittingLocked }),
-  setViewState: sessionOps.setViewState,
-  saveWorkspaceSessionNow: sessionOps.saveWorkspaceSessionNow,
-  restoreAllRecoverableDrafts: sessionOps.restoreAllRecoverableDrafts,
-  discardAllRecoverableDrafts: sessionOps.discardAllRecoverableDrafts,
-  clearError: () => set({ errorMessage: null }),
-
-  flashStatus: (msg) => {
-    set({ statusMessage: msg });
-    if (statusTimer) clearTimeout(statusTimer);
-    statusTimer = setTimeout(() => set({ statusMessage: null }), 3200);
-  }
+    setUnsavedModal: sessionOpsRef.setUnsavedModal,
+    resolveUnsavedModal: sessionOpsRef.resolveUnsavedModal,
+    registerTabCloseHandler: sessionOpsRef.registerTabCloseHandler,
+    requestCloseTab: sessionOpsRef.requestCloseTab,
+    setViewState: sessionOpsRef.setViewState,
+    saveWorkspaceSessionNow: sessionOpsRef.saveWorkspaceSessionNow,
+    restoreAllRecoverableDrafts: sessionOpsRef.restoreAllRecoverableDrafts,
+    discardAllRecoverableDrafts: sessionOpsRef.discardAllRecoverableDrafts
   };
+});
+
+registerWorkspaceTabOpener(async (relPath) => {
+  const store = useWorkspaceStore.getState();
+  // Feedback #4.2: if the bottom Whiteboard drawer is maximized over the editor,
+  // opening any document immediately yields space back to the editor.
+  if (store.bottomDrawerOpen && store.bottomDrawerMaximized) {
+    store.setBottomDrawerOpen(false);
+    useWorkspaceStore.setState({ bottomDrawerMaximized: false });
+  }
+  await store.openFile(relPath);
 });

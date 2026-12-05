@@ -1,6 +1,12 @@
 import { Converter } from "./t2cn.mjs";
 
-const simplify = Converter({ from: "t", to: "cn" });
+let simplifyConverter: ((input: string) => string) | null = null;
+function getSimplifyConverter(): (input: string) => string {
+  if (!simplifyConverter) {
+    simplifyConverter = Converter({ from: "t", to: "cn" });
+  }
+  return simplifyConverter;
+}
 const segmenter = new Intl.Segmenter("zh-CN", { granularity: "word" });
 const WORD_PATTERN = /[\p{L}\p{N}]+/gu;
 const HAN_RUN_PATTERN = /\p{Script=Han}{2,}/gu;
@@ -60,7 +66,7 @@ const STOP_TOKENS = new Set([
 
 export function normalizeTextV2(text: string): string {
   if (typeof text !== "string") return "";
-  return simplify(text.normalize("NFKC").toLowerCase())
+  return getSimplifyConverter()(text.normalize("NFKC").toLowerCase())
     .replace(/\s+/g, " ")
     .trim();
 }

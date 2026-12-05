@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { BOARD_CONFIG_FILENAME, BOOK_CONFIG_DIR } from "../../shared/brand";
@@ -10,29 +9,10 @@ import {
   writeBookConfigJson
 } from "./book-sandbox-fs";
 import { syncBookCardLinks } from "./card-store";
+import { normalizeRenamePairs, rewriteBookRelPath } from "./path-remapper";
 import { VaultBookAdapter } from "./vault-book-adapter";
 
 const BOARD_REL_PATH = `${BOOK_CONFIG_DIR}/${BOARD_CONFIG_FILENAME}`;
-
-function normalizeBookRel(raw: string): string {
-  return raw
-    .replace(/\\/g, "/")
-    .split("/")
-    .filter(Boolean)
-    .join("/");
-}
-
-function matchAndRewrite(
-  current: string,
-  fromNorm: string,
-  toNorm: string
-): string | null {
-  if (current === fromNorm) return toNorm;
-  if (current.startsWith(`${fromNorm}/`)) {
-    return `${toNorm}${current.slice(fromNorm.length)}`;
-  }
-  return null;
-}
 
 /**
  * Remaps `linkedRelPath` references on legacy v2 boards; v3 boards store card links
@@ -46,47 +26,10 @@ export function remapBoardLinkedPaths(
     return { board, changed: false };
   }
 
-  const normalizedPairs = pairs
-    .map((p) => ({
-      from: normalizeBookRel(p.from),
-      to: normalizeBookRel(p.to)
-    }))
-    .filter((p) => p.from && p.to && p.from !== p.to);
-
+  const normalizedPairs = normalizeRenamePairs(pairs);
   if (normalizedPairs.length === 0) {
     return { board, changed: false };
   }
-
-  const sortedPairs = [...normalizedPairs].sort((a, b) => b.from.length - a.from.length);
-  const sentinelPrefix = `__ns_board_sync_${randomUUID()}__`;
-  const phase2Map = new Map<string, string>();
-
-  const rewritePath = (rawPath: string | undefined): string | undefined => {
-    if (!rawPath) return rawPath;
-    const norm = normalizeBookRel(rawPath);
-
-    let staged = norm;
-    let matched = false;
-    for (let i = 0; i < sortedPairs.length; i++) {
-      const p = sortedPairs[i];
-      const hit = matchAndRewrite(norm, p.from, `${sentinelPrefix}${i}`);
-      if (hit !== null) {
-        staged = hit;
-        phase2Map.set(`${sentinelPrefix}${i}`, p.to);
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) return rawPath;
-
-    for (const [sentinel, finalTarget] of phase2Map.entries()) {
-      const resolved = matchAndRewrite(staged, sentinel, finalTarget);
-      if (resolved !== null) {
-        return resolved;
-      }
-    }
-    return rawPath;
-  };
 
   let changed = false;
   const next: BookVisualBoardV2 = structuredClone(board);
@@ -94,9 +37,9 @@ export function remapBoardLinkedPaths(
   for (const page of next.pages) {
     for (const node of page.nodes) {
       if (!node.linkedRelPath) continue;
-      const updated = rewritePath(node.linkedRelPath);
-      if (updated && updated !== node.linkedRelPath) {
-        node.linkedRelPath = updated;
+      const res = rewriteBookRelPath(node.linkedRelPath, normalizedPairs, false);
+      if (res.changed) {
+        node.linkedRelPath = res.value;
         changed = true;
       }
     }
@@ -104,9 +47,9 @@ export function remapBoardLinkedPaths(
 
   for (const card of next.scratchpad) {
     if (!card.linkedRelPath) continue;
-    const updated = rewritePath(card.linkedRelPath);
-    if (updated && updated !== card.linkedRelPath) {
-      card.linkedRelPath = updated;
+    const res = rewriteBookRelPath(card.linkedRelPath, normalizedPairs, false);
+    if (res.changed) {
+      card.linkedRelPath = res.value;
       changed = true;
     }
   }

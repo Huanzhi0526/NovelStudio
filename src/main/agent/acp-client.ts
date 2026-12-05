@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolveSpawnCommand } from "./cli-drivers/binary-discovery";
 import { killChildProcessTree } from "./cli-drivers/subprocess-runner";
+import { AcpJsonRpcTransport, MAX_ACP_SESSION_TEXT_CHARS } from "./acp-jsonrpc-transport";
 import {
   AcpClientError,
   buildAcpChildEnv,
@@ -22,17 +23,6 @@ export {
   type AcpSessionUpdate
 };
 
-const MAX_LINE_BUFFER_BYTES = 4 * 1024 * 1024;
-const MAX_SESSION_TEXT_CHARS = 512_000;
-
-interface PendingRpc {
-  resolve: (value: unknown) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-  signal?: AbortSignal;
-  onAbort?: () => void;
-}
-
 /**
  * Cross-platform JSON-RPC 2.0 over stdio client implementing the Agent Client Protocol (ACP).
  */
@@ -41,15 +31,12 @@ export class AcpClient {
   private readonly spawnImpl: typeof spawn;
   private readonly initializeTimeoutMs: number;
   private readonly requestTimeoutMs: number;
+  private readonly transport = new AcpJsonRpcTransport();
 
   private child: ChildProcessWithoutNullStreams | null = null;
   private childExited = false;
   private childDetachedGroup = false;
-  private seq = 0;
-  private pending = new Map<number, PendingRpc>();
   private closed = false;
-  private stdoutBuffer = "";
-  private stderrTail = "";
   private sessionBuffers = new Map<string, { text: string; thought: string }>();
   private agentCapabilities: Record<string, unknown> = {};
   private availableModels: Array<{ id?: string; modelId?: string; name?: string }> = [];
@@ -74,7 +61,7 @@ export class AcpClient {
   }
 
   get lastStderr(): string {
-    return this.stderrTail;
+    return this.transport.lastStderr;
   }
 
   setHandlers(handlers: {
@@ -209,8 +196,8 @@ export class AcpClient {
   }
 
   cancel(sessionId: string): void {
-    if (!this.child || this.child.killed || this.closed) return;
-    this.writeJsonLine({
+    if (!this.child || this.childExited || this.closed) return;
+    this.transport.writeJsonLine(this.child, this.childExited, {
       jsonrpc: "2.0",
       method: "session/cancel",
       params: { sessionId }
@@ -223,7 +210,7 @@ export class AcpClient {
     const child = this.child;
     this.child = null;
 
-    this.rejectAllPending(new AcpClientError("ACP_CLOSED", "ACP 会话已关闭"));
+    this.transport.rejectAllPending(new AcpClientError("ACP_CLOSED", "ACP 会话已关闭"));
 
     if (!child || this.childExited) return;
     await new Promise<void>((resolve) => {
@@ -294,84 +281,28 @@ export class AcpClient {
       stdio: ["pipe", "pipe", "pipe"]
     });
     this.childDetachedGroup = detachedGroup;
-    child.stdin.on("error", () => {
-      // avoid unhandled EPIPE if child exits before consuming stdin
-    });
     this.child = child;
     this.childExited = false;
-    this.stdoutBuffer = "";
-    this.stderrTail = "";
 
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-
-    child.stderr.on("data", (chunk: string) => {
-      if (this.child !== child) return;
-      this.stderrTail = (this.stderrTail + chunk).slice(-4000);
-      this.options.onStderr?.(chunk);
+    this.transport.attachProcess(child, {
+      isCurrentChild: (target) => this.child === target,
+      onMessage: (msg, target) => this.dispatchMessage(msg, target),
+      onStderr: (chunk) => this.options.onStderr?.(chunk),
+      onTerminated: (reason, target) => {
+        this.childExited = true;
+        if (this.child !== target) return;
+        // Flush any trailing unterminated JSON-RPC line before rejecting pending RPCs
+        this.transport.flushTrailingLine(target, (msg, c) => this.dispatchMessage(msg, c));
+        this.child = null;
+        const tail = this.transport.lastStderr.trim().slice(-240);
+        this.transport.rejectAllPending(
+          new AcpClientError(
+            "ACP_PROCESS_EXIT",
+            `ACP 子进程退出（${reason}）${tail ? `: ${tail}` : ""}`
+          )
+        );
+      }
     });
-
-    child.stdout.on("data", (chunk: string) => {
-      if (this.child !== child) return;
-      this.handleStdoutChunk(chunk, child);
-    });
-
-    const handleTerminated = (reason: string) => {
-      this.childExited = true;
-      if (this.child !== child) return;
-      // Flush any trailing unterminated JSON-RPC line before rejecting pending RPCs
-      const trailing = this.stdoutBuffer.trim();
-      this.stdoutBuffer = "";
-      if (trailing) {
-        try {
-          const msg = JSON.parse(trailing) as Record<string, unknown>;
-          this.dispatchMessage(msg, child);
-        } catch {
-          // ignore partial trailing frame
-        }
-      }
-      this.child = null;
-      this.rejectAllPending(
-        new AcpClientError(
-          "ACP_PROCESS_EXIT",
-          `ACP 子进程退出（${reason}）${this.stderrTail ? `: ${this.stderrTail.trim().slice(-240)}` : ""}`
-        )
-      );
-    };
-
-    child.on("error", (err) => handleTerminated(err.message));
-    child.on("close", (code, sig) =>
-      handleTerminated(sig ? `signal=${sig}` : `code=${code ?? "unknown"}`)
-    );
-  }
-
-  private handleStdoutChunk(chunk: string, child: ChildProcessWithoutNullStreams): void {
-    this.stdoutBuffer += chunk;
-    if (Buffer.byteLength(this.stdoutBuffer, "utf8") > MAX_LINE_BUFFER_BYTES) {
-      this.stdoutBuffer = "";
-      this.rejectAllPending(new AcpClientError("ACP_FRAME_LIMIT", "ACP stdout 帧超过 4MB 限制"));
-      try {
-        child.kill("SIGTERM");
-      } catch {
-        // ignore
-      }
-      return;
-    }
-
-    let nlIdx: number;
-    while ((nlIdx = this.stdoutBuffer.indexOf("\n")) >= 0) {
-      const rawLine = this.stdoutBuffer.slice(0, nlIdx).trim();
-      this.stdoutBuffer = this.stdoutBuffer.slice(nlIdx + 1);
-      if (!rawLine) continue;
-
-      let msg: Record<string, unknown>;
-      try {
-        msg = JSON.parse(rawLine) as Record<string, unknown>;
-      } catch {
-        continue;
-      }
-      this.dispatchMessage(msg, child);
-    }
   }
 
   private dispatchMessage(
@@ -391,15 +322,15 @@ export class AcpClient {
         return;
       }
       if (update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
-        if (buf.text.length < MAX_SESSION_TEXT_CHARS) {
-          buf.text += update.content.text.slice(0, MAX_SESSION_TEXT_CHARS - buf.text.length);
+        if (buf.text.length < MAX_ACP_SESSION_TEXT_CHARS) {
+          buf.text += update.content.text.slice(0, MAX_ACP_SESSION_TEXT_CHARS - buf.text.length);
         }
       } else if (
         update.sessionUpdate === "agent_thought_chunk" &&
         typeof update.content?.text === "string"
       ) {
-        if (buf.thought.length < MAX_SESSION_TEXT_CHARS) {
-          buf.thought += update.content.text.slice(0, MAX_SESSION_TEXT_CHARS - buf.thought.length);
+        if (buf.thought.length < MAX_ACP_SESSION_TEXT_CHARS) {
+          buf.thought += update.content.text.slice(0, MAX_ACP_SESSION_TEXT_CHARS - buf.thought.length);
         }
       }
       this.options.onUpdate?.(sessionId, update);
@@ -410,19 +341,31 @@ export class AcpClient {
       const params = (msg.params ?? {}) as AcpPermissionParams;
       if (!this.options.onPermissionRequest) {
         if (this.child === child) {
-          this.writeJsonLine({ jsonrpc: "2.0", id, result: { outcome: { outcome: "cancelled" } } });
+          this.transport.writeJsonLine(child, this.childExited, {
+            jsonrpc: "2.0",
+            id,
+            result: { outcome: { outcome: "cancelled" } }
+          });
         }
         return;
       }
       Promise.resolve(this.options.onPermissionRequest(params))
         .then((outcome) => {
           if (this.child === child && !this.closed) {
-            this.writeJsonLine({ jsonrpc: "2.0", id, result: { outcome } });
+            this.transport.writeJsonLine(child, this.childExited, {
+              jsonrpc: "2.0",
+              id,
+              result: { outcome }
+            });
           }
         })
         .catch(() => {
           if (this.child === child && !this.closed) {
-            this.writeJsonLine({ jsonrpc: "2.0", id, result: { outcome: { outcome: "cancelled" } } });
+            this.transport.writeJsonLine(child, this.childExited, {
+              jsonrpc: "2.0",
+              id,
+              result: { outcome: { outcome: "cancelled" } }
+            });
           }
         });
       return;
@@ -430,7 +373,7 @@ export class AcpClient {
 
     if (method && id !== undefined && id !== null) {
       if (this.child === child && !this.closed) {
-        this.writeJsonLine({
+        this.transport.writeJsonLine(child, this.childExited, {
           jsonrpc: "2.0",
           id,
           error: { code: -32601, message: `Unsupported client method: ${method}` }
@@ -439,41 +382,8 @@ export class AcpClient {
       return;
     }
 
-    if (!method && typeof id === "number" && this.pending.has(id)) {
-      const entry = this.pending.get(id)!;
-      this.clearPending(id, entry);
-      if (msg.error && typeof msg.error === "object") {
-        const errObj = msg.error as Record<string, unknown>;
-        const message =
-          typeof errObj.message === "string" ? errObj.message : JSON.stringify(msg.error);
-        entry.reject(new AcpClientError("ACP_RPC_ERROR", message));
-      } else {
-        entry.resolve(msg.result);
-      }
-    }
-  }
-
-  private writeJsonLine(payload: unknown): void {
-    if (!this.child || this.child.killed) return;
-    try {
-      this.child.stdin.write(`${JSON.stringify(payload)}\n`);
-    } catch {
-      // process pipe closed
-    }
-  }
-
-  private clearPending(id: number, entry: PendingRpc): void {
-    clearTimeout(entry.timer);
-    if (entry.signal && entry.onAbort) {
-      entry.signal.removeEventListener("abort", entry.onAbort);
-    }
-    this.pending.delete(id);
-  }
-
-  private rejectAllPending(err: Error): void {
-    for (const [id, entry] of this.pending.entries()) {
-      this.clearPending(id, entry);
-      entry.reject(err);
+    if (!method) {
+      this.transport.resolvePendingResponse(msg);
     }
   }
 
@@ -482,47 +392,10 @@ export class AcpClient {
     params: unknown,
     opts: { timeoutMs: number; signal?: AbortSignal; cancelSessionId?: string }
   ): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      if (opts.signal?.aborted) {
-        reject(new AcpClientError("CANCELLED", "操作已取消"));
-        return;
-      }
-      if (!this.child || this.child.killed || this.closed) {
-        reject(new AcpClientError("ACP_NOT_RUNNING", "ACP 进程未运行"));
-        return;
-      }
-
-      const id = ++this.seq;
-      const timer = setTimeout(() => {
-        this.clearPending(id, entry);
-        if (opts.cancelSessionId) {
-          this.cancel(opts.cancelSessionId);
-        }
-        reject(
-          new AcpClientError("ACP_TIMEOUT", `ACP 请求 ${method} 超时（>${opts.timeoutMs}ms）`)
-        );
-      }, opts.timeoutMs);
-
-      const entry: PendingRpc = { resolve, reject, timer, signal: opts.signal };
-
-      if (opts.signal) {
-        entry.onAbort = () => {
-          this.clearPending(id, entry);
-          if (opts.cancelSessionId) {
-            this.cancel(opts.cancelSessionId);
-          }
-          reject(new AcpClientError("CANCELLED", "操作已取消"));
-        };
-        opts.signal.addEventListener("abort", entry.onAbort, { once: true });
-      }
-
-      this.pending.set(id, entry);
-      try {
-        this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-      } catch (err) {
-        this.clearPending(id, entry);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
+    return this.transport.rpc(this.child, !this.childExited && !this.closed, method, params, {
+      timeoutMs: opts.timeoutMs,
+      signal: opts.signal,
+      onCancel: opts.cancelSessionId ? () => this.cancel(opts.cancelSessionId!) : undefined
     });
   }
 }

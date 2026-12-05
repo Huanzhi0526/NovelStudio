@@ -5,14 +5,19 @@ import type {
   ApiConnectionState,
   ApiConnectionTestResult,
   ApiFetchModelsResult,
-  ApiProtocolKind,
-  ProviderPresetId
+  ApiProtocolKind
 } from "../../shared/types";
 import type { SecretVault } from "../secret-vault";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
 import { isValidApiProtocolKind, isValidProviderId } from "../workspace/settings-migration";
-import { fetchRemoteApiModels, testRemoteApiConnection } from "./api-connection-http";
-import { normalizePiBaseUrl, type PiModelConnectionInput } from "./pi-model-factory";
+import type { PiModelConnectionInput } from "./pi-model-factory";
+import {
+  isSameBoundEndpoint,
+  mapLegacyPresetProtocol,
+  probeFetchConnectionModels,
+  probeTestConnection,
+  secretKeyForApiConnection
+} from "./api-connection-prober";
 import {
   getProviderPreset,
   isValidEndpointBaseUrl,
@@ -21,27 +26,9 @@ import {
   secretKeyForProvider
 } from "./provider-presets";
 
+export { secretKeyForApiConnection };
+
 const VALID_CONNECTION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/;
-
-function isSameBoundEndpoint(
-  saved: Pick<ApiConnectionConfig, "protocol" | "baseUrl">,
-  incomingProtocol: ApiProtocolKind,
-  incomingBaseUrl: string
-): boolean {
-  if (saved.protocol !== incomingProtocol) return false;
-  try {
-    return (
-      normalizePiBaseUrl(saved.baseUrl, saved.protocol) ===
-      normalizePiBaseUrl(incomingBaseUrl, incomingProtocol)
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function secretKeyForApiConnection(id: string): string {
-  return `api-conn:${id}:apiKey`;
-}
 
 export interface ResolvedApiConnection extends PiModelConnectionInput {
   id: string;
@@ -52,13 +39,6 @@ export interface ResolvedApiConnection extends PiModelConnectionInput {
   apiKey: string;
   hasApiKey: boolean;
   apiKeyOptional: boolean;
-}
-
-function mapLegacyPresetProtocol(id: ProviderPresetId): ApiProtocolKind {
-  if (id === "anthropic") return "anthropic";
-  if (id === "gemini") return "gemini";
-  if (id === "ollama") return "ollama";
-  return "openai";
 }
 
 export class ApiConnectionManager {
@@ -373,37 +353,6 @@ export class ApiConnectionManager {
     return this.listConnections();
   }
 
-  private resolveKeyForEndpointRequest(payload: {
-    id?: string;
-    protocol: ApiProtocolKind;
-    baseUrl: string;
-    apiKey?: string;
-  }): { apiKey: string; mismatchError?: string } {
-    const explicitKey = payload.apiKey?.trim() ?? "";
-    if (explicitKey) {
-      return { apiKey: explicitKey };
-    }
-    const cleanId = payload.id?.trim();
-    if (!cleanId) {
-      return { apiKey: "" };
-    }
-    const saved = this.ensureMigrated().find((c) => c.id === cleanId);
-    const storedKey = this.getStoredApiKey(cleanId);
-    if (!saved || !storedKey) {
-      return { apiKey: "" };
-    }
-    const protocol: ApiProtocolKind = isValidApiProtocolKind(payload.protocol)
-      ? payload.protocol
-      : "openai";
-    if (!isSameBoundEndpoint(saved, protocol, payload.baseUrl.trim())) {
-      return {
-        apiKey: "",
-        mismatchError: "修改接口地址或协议后，请重新填写 API 密钥后再获取模型或测试连接。"
-      };
-    }
-    return { apiKey: storedKey };
-  }
-
   async fetchModels(payload: {
     id?: string;
     protocol: ApiProtocolKind;
@@ -411,16 +360,7 @@ export class ApiConnectionManager {
     apiKey?: string;
     apiKeyOptional?: boolean;
   }): Promise<ApiFetchModelsResult> {
-    const resolvedKey = this.resolveKeyForEndpointRequest(payload);
-    if (resolvedKey.mismatchError) {
-      throw new Error(resolvedKey.mismatchError);
-    }
-    return fetchRemoteApiModels({
-      protocol: payload.protocol,
-      baseUrl: payload.baseUrl,
-      apiKey: resolvedKey.apiKey,
-      apiKeyOptional: payload.apiKeyOptional
-    });
+    return probeFetchConnectionModels(this, payload);
   }
 
   async testConnection(
@@ -435,27 +375,6 @@ export class ApiConnectionManager {
     },
     timeoutMs = 15_000
   ): Promise<ApiConnectionTestResult> {
-    const resolvedKey = this.resolveKeyForEndpointRequest(payload);
-    if (resolvedKey.mismatchError) {
-      return {
-        ok: false,
-        connectionId: payload.id,
-        model: payload.model?.trim() ?? "",
-        latencyMs: 0,
-        errorCode: "KEY_REENTRY_REQUIRED",
-        message: resolvedKey.mismatchError
-      };
-    }
-    return testRemoteApiConnection(
-      {
-        connectionId: payload.id,
-        protocol: payload.protocol,
-        baseUrl: payload.baseUrl,
-        apiKey: resolvedKey.apiKey,
-        model: payload.model ?? "",
-        apiKeyOptional: payload.apiKeyOptional
-      },
-      timeoutMs
-    );
+    return probeTestConnection(this, payload, timeoutMs);
   }
 }

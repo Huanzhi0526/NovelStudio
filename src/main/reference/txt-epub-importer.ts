@@ -1,9 +1,18 @@
-import * as chardet from "chardet";
-import JSZip from "jszip";
+import { createRequire } from "node:module";
+import type JSZip from "jszip";
 import { lstatSync, readFileSync } from "node:fs";
 import { basename, extname, posix as pathPosix } from "node:path";
 import { cleanMarkdownForPureCopy, parseSimpleFrontmatter } from "../../shared/markdown-clean";
 import { assertZipEntryCountWithinLimit, readZipEntryWithBudget } from "../book/zip-budget";
+
+let cachedChardet: typeof import("chardet") | null = null;
+function getChardet(): typeof import("chardet") {
+  if (!cachedChardet) {
+    const req = createRequire(import.meta.url);
+    cachedChardet = req("chardet") as typeof import("chardet");
+  }
+  return cachedChardet;
+}
 
 export { assertZipEntryCountWithinLimit, readZipEntryWithBudget };
 
@@ -63,7 +72,7 @@ export function decodeBufferSmart(buf: Buffer): string {
   }
 
   const sample = buf.subarray(0, Math.min(buf.length, 64 * 1024));
-  const detected = String(chardet.detect(sample) ?? "").toLowerCase();
+  const detected = String(getChardet().detect(sample) ?? "").toLowerCase();
 
   if (detected.includes("big5")) {
     try {
@@ -209,7 +218,8 @@ function htmlToParagraphs(html: string): { heading: string; lines: string[] } {
 
 export async function importEpubBuffer(buf: Buffer, fallbackTitle: string): Promise<ImportedBookPayload> {
   assertZipEntryCountWithinLimit(buf, MAX_EPUB_ZIP_ENTRIES, "EPUB");
-  const zip = await JSZip.loadAsync(buf);
+  const { default: JSZipCtor } = await import("jszip");
+  const zip = await JSZipCtor.loadAsync(buf);
   const totalArchiveEntries = Object.keys(zip.files).length;
   if (totalArchiveEntries > MAX_EPUB_ZIP_ENTRIES) {
     throw new Error(`EPUB 内部条目数超过上限（>${MAX_EPUB_ZIP_ENTRIES}）`);

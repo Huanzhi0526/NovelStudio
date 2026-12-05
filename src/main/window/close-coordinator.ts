@@ -28,6 +28,7 @@ interface PendingWindowRequest {
   wcId: number;
   kind: "close" | "quit" | "install";
   acked: boolean;
+  prompting: boolean;
   ackTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -243,7 +244,7 @@ export class WindowCloseCoordinator {
     const wcId = win.webContents.id;
     const reqId = this.pendingRequestByWcId.get(wcId);
     if (!reqId) return;
-    void this.handleUnresponsiveRequest(reqId, win);
+    void this.handleUnresponsiveRequest(reqId, win, true);
   }
 
   private collectWindowsRequiringCheck(): ManagedWindowLike[] {
@@ -369,7 +370,7 @@ export class WindowCloseCoordinator {
     const wcId = win.webContents.id;
     const requestId = randomUUID();
     const ackTimer = setTimeout(() => {
-      void this.handleUnresponsiveRequest(requestId, win);
+      void this.handleUnresponsiveRequest(requestId, win, false);
     }, this.ackTimeoutMs);
     ackTimer.unref?.();
 
@@ -378,6 +379,7 @@ export class WindowCloseCoordinator {
       wcId,
       kind,
       acked: false,
+      prompting: false,
       ackTimer
     });
     this.pendingRequestByWcId.set(wcId, requestId);
@@ -393,16 +395,23 @@ export class WindowCloseCoordinator {
 
   private async handleUnresponsiveRequest(
     requestId: string,
-    win: ManagedWindowLike
+    win: ManagedWindowLike,
+    forceEvenIfAcked = false
   ): Promise<void> {
     const req = this.pendingByRequestId.get(requestId);
-    if (!req || req.acked) return;
+    if (!req || req.prompting || (!forceEvenIfAcked && req.acked)) return;
     if (win.isDestroyed() || win.webContents.isCrashed()) {
       this.handleWindowGone(req.wcId);
       return;
     }
 
-    const forceClose = await this.deps.promptUnresponsiveForceClose(win);
+    req.prompting = true;
+    let forceClose = false;
+    try {
+      forceClose = await this.deps.promptUnresponsiveForceClose(win);
+    } finally {
+      req.prompting = false;
+    }
     // Re-check in case renderer responded while the native dialog was open
     if (!this.pendingByRequestId.has(requestId)) return;
 

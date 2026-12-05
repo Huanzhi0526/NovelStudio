@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AlignmentType, Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
-import JSZip from "jszip";
+import type { Paragraph as DocxParagraph } from "docx";
 import { APP_NAME } from "../../shared/brand";
 
 export interface CollectedChapter {
@@ -58,6 +57,7 @@ export async function buildEpubExport(
   author: string,
   volumes: readonly CollectedVolume[]
 ): Promise<Buffer> {
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
 
@@ -206,7 +206,8 @@ export async function buildDocxExport(
   author: string,
   volumes: readonly CollectedVolume[]
 ): Promise<Buffer> {
-  const children: Paragraph[] = [
+  const { AlignmentType, Document, HeadingLevel, Packer, Paragraph, TextRun } = await import("docx");
+  const children: DocxParagraph[] = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 400, after: 180 },

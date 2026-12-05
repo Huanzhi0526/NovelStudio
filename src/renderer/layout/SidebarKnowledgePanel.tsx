@@ -1,46 +1,25 @@
 import {
   ArrowsClockwise,
-  BookOpenText,
   Books,
   CaretDown,
-  Check,
-  Copy,
-  FolderPlus,
   MagnifyingGlass,
-  Quotes,
   SlidersHorizontal,
   X
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  KbDocKind,
-  KbDocSummary,
-  KbSearchHit,
-  KbTreeResult
-} from "../../shared/types";
+import type { KbDocKind, KbSearchHit, KbTreeResult } from "../../shared/types";
 import { BookKbMountPopover } from "../components/BookKbMountPopover";
-import { DropZoneBox, FlatSelect, PathToken } from "../components/ui";
+import { DropZoneBox, FlatSelect } from "../components/ui";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import {
+  buildKbListItems,
+  resolveKbExcerptText,
+  SidebarKbCardList,
+  type KbListItem
+} from "./SidebarKbCardList";
 import "../styles/bookshelf-kb-v07.css";
-
-interface KbListItem {
-  id: string;
-  docId: string;
-  mountId: string;
-  mountName: string;
-  relPath: string;
-  title: string;
-  format: string;
-  docKind: KbDocKind;
-  paragraphStart: number;
-  paragraphEnd: number;
-  snippet: string;
-  chapterTitle?: string;
-  tags: string[];
-  charCount?: number;
-}
 
 const DOC_KIND_OPTIONS = [
   { value: "", label: "全部类型" },
@@ -88,8 +67,11 @@ export function SidebarKnowledgePanel() {
     const reqId = ++treeReqIdRef.current;
     setLoading(true);
     const res = await api.kb.listTree({
-      bookKey, mountId: selectedMountId || undefined, folderPrefix: selectedFolder || undefined,
-      docKind: docKindFilter || undefined, limit: 200
+      bookKey,
+      mountId: selectedMountId || undefined,
+      folderPrefix: selectedFolder || undefined,
+      docKind: docKindFilter || undefined,
+      limit: 200
     });
     if (reqId !== treeReqIdRef.current) return;
     setLoading(false);
@@ -124,16 +106,28 @@ export function SidebarKnowledgePanel() {
       const api = window.novelApi;
       const trimmed = rawQuery.trim();
       const reqId = ++searchReqIdRef.current;
-      if (!api || !trimmed) { setHits([]); setSearchMessage(null); return; }
+      if (!api || !trimmed) {
+        setHits([]);
+        setSearchMessage(null);
+        return;
+      }
       setLoading(true);
       const res = await api.kb.search({
-        query: trimmed, bookKey, mountId: selectedMountId || undefined,
-        folderPrefix: selectedFolder || undefined, docKind: docKindFilter || undefined, limit: 24
+        query: trimmed,
+        bookKey,
+        mountId: selectedMountId || undefined,
+        folderPrefix: selectedFolder || undefined,
+        docKind: docKindFilter || undefined,
+        limit: 24
       });
       if (reqId !== searchReqIdRef.current) return;
       setLoading(false);
-      if (res.ok) { setHits(res.data.hits); setSearchMessage(res.data.message ?? null); }
-      else setSearchMessage(res.error);
+      if (res.ok) {
+        setHits(res.data.hits);
+        setSearchMessage(res.data.message ?? null);
+      } else {
+        setSearchMessage(res.error);
+      }
     },
     [bookKey, docKindFilter, selectedFolder, selectedMountId]
   );
@@ -159,9 +153,7 @@ export function SidebarKnowledgePanel() {
     setSyncing(false);
     if (res.ok) {
       await loadTree();
-      if (query.trim()) {
-        await runSearch(query);
-      }
+      if (query.trim()) await runSearch(query);
       flashStatus(`参考书架同步完成（共 ${res.data.totalDocs} 份资料）`);
     } else {
       flashStatus(`同步失败：${res.error}`);
@@ -219,72 +211,56 @@ export function SidebarKnowledgePanel() {
     return filtered.filter((f) => f.folderPath !== "");
   }, [selectedMountId, tree?.folders]);
 
-  const activeMounts = useMemo(() => (tree?.mounts ?? []).filter((m) => m.effectiveEnabled), [tree?.mounts]);
+  const activeMounts = useMemo(
+    () => (tree?.mounts ?? []).filter((m) => m.effectiveEnabled),
+    [tree?.mounts]
+  );
   const mountSelectOptions = useMemo(
-    () => [{ value: "", label: `全部启用书架 (${activeMounts.length})` }, ...activeMounts.map((m) => ({ value: m.id, label: `${m.name} (${m.docCount})` }))],
+    () => [
+      { value: "", label: `全部启用书架 (${activeMounts.length})` },
+      ...activeMounts.map((m) => ({ value: m.id, label: `${m.name} (${m.docCount})` }))
+    ],
     [activeMounts]
   );
   const folderSelectOptions = useMemo(
-    () => [{ value: "", label: "全部子目录" }, ...folderOptions.map((f) => ({ value: f.folderPath, label: `${f.folderPath} (${f.docCount})` }))],
+    () => [
+      { value: "", label: "全部子目录" },
+      ...folderOptions.map((f) => ({ value: f.folderPath, label: `${f.folderPath} (${f.docCount})` }))
+    ],
     [folderOptions]
   );
 
-  const items = useMemo<KbListItem[]>(() => {
-    if (query.trim()) {
-      return hits.map((h) => ({
-        id: h.hitId, docId: h.docId, mountId: h.mountId, mountName: h.mountName,
-        relPath: h.relPath, title: h.title, format: h.format, docKind: h.docKind,
-        paragraphStart: h.paragraphStart, paragraphEnd: h.paragraphEnd,
-        snippet: h.snippet, chapterTitle: h.chapterTitle, tags: h.tags
-      }));
-    }
-    return (tree?.docs ?? []).map((d: KbDocSummary) => ({
-      id: d.docId, docId: d.docId, mountId: d.mountId, mountName: d.mountName,
-      relPath: d.relPath, title: d.title, format: d.format, docKind: d.docKind,
-      paragraphStart: 1, paragraphEnd: Math.max(1, Math.min(d.paragraphCount, 12)),
-      snippet: d.headings.length > 0
-        ? `目录：${d.headings.slice(0, 4).join(" · ")}`
-        : `${d.charCount.toLocaleString("zh-CN")} 字 · ${d.paragraphCount} 段`,
-      tags: d.tags, charCount: d.charCount
-    }));
-  }, [hits, query, tree?.docs]);
+  const items = useMemo<KbListItem[]>(
+    () => buildKbListItems(query, hits, tree?.docs ?? []),
+    [hits, query, tree?.docs]
+  );
 
-  const resolveExcerptText = async (
-    item: KbListItem
-  ): Promise<{ text: string; startLine: number; endLine: number }> => {
-    const api = window.novelApi;
-    if (!api) return { text: item.snippet, startLine: item.paragraphStart, endLine: item.paragraphEnd };
-    if (item.docKind === "note") {
-      const res = await api.kb.readDoc(item.docId, bookKey);
-      if (res.ok && res.data.content) {
-        return { text: res.data.content.slice(0, 4000), startLine: 1, endLine: Math.max(1, res.data.paragraphCount) };
-      }
-    } else {
-      const res = await api.kb.readRange({
-        docId: item.docId, bookKey, startIdx: item.paragraphStart, endIdx: item.paragraphEnd, beforeCount: 0, afterCount: 0
-      });
-      if (res.ok && res.data.paragraphs.length > 0) {
-        return { text: res.data.paragraphs.map((p) => p.text).join("\n"), startLine: res.data.startOrdinal, endLine: res.data.endOrdinal };
-      }
-    }
-    return { text: item.snippet, startLine: item.paragraphStart, endLine: item.paragraphEnd };
-  };
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const handleCopyItem = async (item: KbListItem) => {
-    const resolved = await resolveExcerptText(item);
+    const resolved = await resolveKbExcerptText(item, bookKey);
     const payload = `【来源：${item.mountName} / ${item.relPath} · ${item.title}】\n${resolved.text}`;
     try {
       await navigator.clipboard.writeText(payload);
       setCopiedId(item.id);
       flashStatus(`已复制《${item.title}》摘录`);
-      setTimeout(() => setCopiedId((cur) => (cur === item.id ? null : cur)), 1800);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedId((cur) => (cur === item.id ? null : cur));
+      }, 1800);
     } catch {
       flashStatus("剪贴板写入失败");
     }
   };
 
   const handleQuoteItem = async (item: KbListItem) => {
-    const resolved = await resolveExcerptText(item);
+    const resolved = await resolveKbExcerptText(item, bookKey);
     addAttachment({
       relPath: `参考书架/${item.mountName}/${item.relPath}`,
       startLine: resolved.startLine,
@@ -357,9 +333,7 @@ export function SidebarKnowledgePanel() {
           onClose={() => setMountPopoverOpen(false)}
           onChanged={() => {
             void loadTree();
-            if (query.trim()) {
-              void runSearch(query);
-            }
+            if (query.trim()) void runSearch(query);
           }}
         />
 
@@ -400,7 +374,6 @@ export function SidebarKnowledgePanel() {
                 setSelectedFolder("");
               }}
             />
-
             <FlatSelect
               compact
               ariaLabel="按文档类型筛选"
@@ -431,102 +404,20 @@ export function SidebarKnowledgePanel() {
         ariaLabel="参考书架资料区，支持拖入本地参考书或资料文件夹挂载"
       >
         <div className="ns-kb-results">
-          {activeMounts.length === 0 ? (
-            <div className="ns-kb-empty-state">
-              <Books size={24} className="ns-kb-empty-icon" />
-              <div className="ns-kb-empty-title">尚未启用参考书架</div>
-              <p className="ns-muted-text">
-                拖入或挂载本地参考书、写作技巧或设定资料文件夹（支持 .md / .txt / .epub / .docx / .canvas），绝不改动原文件夹。
-              </p>
-              <div className="ns-kb-empty-actions">
-                <button
-                  type="button"
-                  className="ns-btn ns-btn-compact ns-btn-primary"
-                  onClick={() => void handlePickMount()}
-                >
-                  <FolderPlus size={13} />
-                  <span>挂载本地参考书/资料文件夹</span>
-                </button>
-                {(tree?.mounts.length ?? 0) > 0 && (
-                  <button
-                    type="button"
-                    className="ns-btn ns-btn-compact"
-                    onClick={() => setMountPopoverOpen(true)}
-                  >
-                    <Books size={13} />
-                    <span>从已有资源池勾选 ({tree?.mounts.length ?? 0})</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : loading && items.length === 0 ? (
-            <div className="ns-sidebar-empty">正在检索参考书架…</div>
-          ) : items.length === 0 ? (
-            <div className="ns-sidebar-empty">
-              {searchMessage ?? (query.trim() ? "未找到匹配的资料" : "当前筛选条件下暂无资料")}
-            </div>
-          ) : (
-            <div className="ns-kb-card-list">
-              {items.map((item) => (
-                <div key={item.id} className="ns-kb-card">
-                  <div className="ns-kb-card-head">
-                    <span className="ns-kb-card-title ns-ellipsis" title={item.title}>
-                      {item.title}
-                    </span>
-                    <span className={`ns-badge ${item.docKind === "note" ? "is-success" : ""}`}>
-                      {item.docKind === "note" ? "技巧/卡片" : "长篇原著"}
-                    </span>
-                  </div>
-
-                  <div className="ns-kb-card-source ns-ellipsis" title={`${item.mountName}/${item.relPath}`}>
-                    <PathToken>
-                      {item.mountName}/{item.relPath}
-                    </PathToken>
-                    {item.chapterTitle && <span> · {item.chapterTitle}</span>}
-                  </div>
-
-                  {item.snippet && <div className="ns-kb-card-snippet">{item.snippet}</div>}
-
-                  <div className="ns-kb-card-actions">
-                    <button
-                      type="button"
-                      className="ns-btn ns-btn-compact"
-                      onClick={() =>
-                        openKbReader({
-                          docId: item.docId,
-                          title: item.title,
-                          mountName: item.mountName,
-                          relPath: item.relPath,
-                          docKind: item.docKind,
-                          startOrdinal: item.paragraphStart,
-                          endOrdinal: item.paragraphEnd
-                        })
-                      }
-                    >
-                      <BookOpenText size={12} />
-                      <span>打开精读</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ns-btn ns-btn-compact"
-                      onClick={() => void handleCopyItem(item)}
-                    >
-                      {copiedId === item.id ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{copiedId === item.id ? "已复制" : "复制摘录"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ns-btn ns-btn-compact"
-                      onClick={() => void handleQuoteItem(item)}
-                    >
-                      <Quotes size={12} />
-                      <span>引用到助手</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <SidebarKbCardList
+            activeMountCount={activeMounts.length}
+            totalPoolMountCount={tree?.mounts.length ?? 0}
+            loading={loading}
+            query={query}
+            searchMessage={searchMessage}
+            items={items}
+            copiedId={copiedId}
+            onPickMount={() => void handlePickMount()}
+            onOpenMountPool={() => setMountPopoverOpen(true)}
+            onOpenReader={openKbReader}
+            onCopyItem={(item) => void handleCopyItem(item)}
+            onQuoteItem={(item) => void handleQuoteItem(item)}
+          />
         </div>
       </DropZoneBox>
     </div>

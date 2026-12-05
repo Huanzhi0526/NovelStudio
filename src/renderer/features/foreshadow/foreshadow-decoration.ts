@@ -4,6 +4,9 @@ import { stripInlineColorTags } from "../../../shared/editor-formatting";
 import type { ForeshadowItem } from "../../../shared/types";
 
 export const setForeshadowItemsEffect = StateEffect.define<readonly ForeshadowItem[]>();
+const refreshForeshadowsEffect = StateEffect.define<void>();
+const LARGE_DOC_DEBOUNCE_THRESHOLD = 4000;
+const LARGE_DOC_DEBOUNCE_MS = 180;
 
 export const foreshadowItemsField = StateField.define<readonly ForeshadowItem[]>({
   create() {
@@ -112,7 +115,8 @@ function mapStrippedOffsetToRaw(rawDoc: string, strippedOffset: number): number 
  */
 export function findForeshadowAnchorOffset(
   docText: string,
-  item: Pick<ForeshadowItem, "anchorText" | "contextBefore" | "contextAfter">
+  item: Pick<ForeshadowItem, "anchorText" | "contextBefore" | "contextAfter">,
+  precomputedStrippedDoc?: string
 ): { from: number; to: number } | null {
   if (!docText || !item.anchorText) return null;
 
@@ -124,7 +128,7 @@ export function findForeshadowAnchorOffset(
   );
   if (direct) return direct;
 
-  const strippedDoc = stripInlineColorTags(docText);
+  const strippedDoc = precomputedStrippedDoc ?? stripInlineColorTags(docText);
   const strippedAnchor = stripInlineColorTags(item.anchorText);
   if (!strippedAnchor) return null;
 
@@ -147,8 +151,21 @@ export function findOverlappingForeshadow(
   from: number,
   to: number
 ): ForeshadowItem | null {
+  let strippedDocCache: string | undefined;
+  const getStrippedDoc = () => {
+    if (strippedDocCache === undefined) {
+      strippedDocCache = stripInlineColorTags(docText);
+    }
+    return strippedDocCache;
+  };
   for (const item of items) {
-    const range = findForeshadowAnchorOffset(docText, item);
+    const direct = pickBestOccurrence(
+      docText,
+      item.anchorText,
+      item.contextBefore ?? "",
+      item.contextAfter ?? ""
+    );
+    const range = direct ?? findForeshadowAnchorOffset(docText, item, getStrippedDoc());
     if (!range) continue;
     if (from < range.to && to > range.from) {
       return item;
@@ -162,10 +179,23 @@ function buildForeshadowDecorations(view: EditorView): DecorationSet {
   if (items.length === 0) return Decoration.none;
 
   const docText = view.state.doc.toString();
+  let strippedDocCache: string | undefined;
   const decorations: Range<Decoration>[] = [];
 
   for (const item of items) {
-    const match = findForeshadowAnchorOffset(docText, item);
+    const direct = pickBestOccurrence(
+      docText,
+      item.anchorText,
+      item.contextBefore ?? "",
+      item.contextAfter ?? ""
+    );
+    let match = direct;
+    if (!match) {
+      if (strippedDocCache === undefined) {
+        strippedDocCache = stripInlineColorTags(docText);
+      }
+      match = findForeshadowAnchorOffset(docText, item, strippedDocCache);
+    }
     if (!match) continue;
     decorations.push(
       Decoration.mark({
@@ -190,15 +220,54 @@ export function foreshadowDecorationsExtension(initialItems: readonly Foreshadow
     ViewPlugin.fromClass(
       class {
         decorations: DecorationSet;
+        private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+        private destroyed = false;
+
         constructor(view: EditorView) {
           this.decorations = buildForeshadowDecorations(view);
         }
+
         update(update: ViewUpdate): void {
           const itemsChanged =
             update.state.field(foreshadowItemsField, false) !==
             update.startState.field(foreshadowItemsField, false);
-          if (update.docChanged || itemsChanged) {
+          const forcedRefresh = update.transactions.some((tr) =>
+            tr.effects.some((ef) => ef.is(refreshForeshadowsEffect))
+          );
+
+          if (itemsChanged || forcedRefresh) {
+            if (this.debounceTimer) {
+              clearTimeout(this.debounceTimer);
+              this.debounceTimer = null;
+            }
             this.decorations = buildForeshadowDecorations(update.view);
+            return;
+          }
+
+          if (update.docChanged) {
+            if (update.state.doc.length <= LARGE_DOC_DEBOUNCE_THRESHOLD) {
+              if (this.debounceTimer) {
+                clearTimeout(this.debounceTimer);
+                this.debounceTimer = null;
+              }
+              this.decorations = buildForeshadowDecorations(update.view);
+            } else {
+              this.decorations = this.decorations.map(update.changes);
+              if (this.debounceTimer) clearTimeout(this.debounceTimer);
+              this.debounceTimer = setTimeout(() => {
+                this.debounceTimer = null;
+                if (this.destroyed) return;
+                update.view.dispatch({ effects: refreshForeshadowsEffect.of(undefined) });
+              }, LARGE_DOC_DEBOUNCE_MS);
+            }
+          }
+        }
+
+        destroy(): void {
+          this.destroyed = true;
+          if (this.debounceTimer) {
+            clearTimeout(this.debounceTimer);
+            this.debounceTimer = null;
           }
         }
       },

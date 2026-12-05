@@ -1,7 +1,14 @@
-import { useMemo } from "react";
-import { PopoutBoardWindow } from "./layout/PopoutBoardWindow";
-import { PopoutWindow } from "./layout/PopoutWindow";
-import { WorkbenchShell } from "./layout/WorkbenchShell";
+import { lazy, Suspense, useMemo } from "react";
+
+const WorkbenchShell = lazy(() =>
+  import("./layout/WorkbenchShell").then((m) => ({ default: m.WorkbenchShell }))
+);
+const PopoutWindow = lazy(() =>
+  import("./layout/PopoutWindow").then((m) => ({ default: m.PopoutWindow }))
+);
+const PopoutBoardWindow = lazy(() =>
+  import("./layout/PopoutBoardWindow").then((m) => ({ default: m.PopoutBoardWindow }))
+);
 
 type PopoutRoute =
   | { kind: "main" }
@@ -34,22 +41,36 @@ function parsePopoutRoute(hash: string): PopoutRoute {
   return { kind: "main" };
 }
 
+function AppFallback() {
+  return <div className="ns-app-loading-shell" aria-busy="true" />;
+}
+
 export function App() {
   const route = useMemo(() => parsePopoutRoute(window.location.hash), []);
 
   if (route.kind === "board") {
     return (
-      <PopoutBoardWindow
-        initialBookId={route.bookId}
-        initialBookRoot={route.bookRoot}
-        initialPageId={route.pageId}
-      />
+      <Suspense fallback={<AppFallback />}>
+        <PopoutBoardWindow
+          initialBookId={route.bookId}
+          initialBookRoot={route.bookRoot}
+          initialPageId={route.pageId}
+        />
+      </Suspense>
     );
   }
 
   if (route.kind === "file") {
-    return <PopoutWindow relPath={route.relPath} />;
+    return (
+      <Suspense fallback={<AppFallback />}>
+        <PopoutWindow relPath={route.relPath} />
+      </Suspense>
+    );
   }
 
-  return <WorkbenchShell />;
+  return (
+    <Suspense fallback={<AppFallback />}>
+      <WorkbenchShell />
+    </Suspense>
+  );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BookmarkCheck, BookmarkPlus, Trash2, X } from "lucide-react";
+import { Bookmark, BookmarksSimple, Trash, X } from "@phosphor-icons/react";
 import type { ForeshadowItem } from "../../../shared/types";
 import type { EditorSelectionRect } from "../../editor/plugin-types";
 
@@ -109,7 +109,7 @@ export function ForeshadowPopover({
     >
       <div className="ns-foreshadow-popover-head">
         <span className="ns-foreshadow-popover-title">
-          {existing ? <BookmarkCheck size={14} /> : <BookmarkPlus size={14} />}
+          {existing ? <Bookmark size={14} /> : <BookmarksSimple size={14} />}
           <span>{existing ? "伏笔详情" : "标记伏笔"}</span>
         </span>
         <button
@@ -153,7 +153,7 @@ export function ForeshadowPopover({
               title="删除此伏笔"
               aria-label="删除伏笔"
             >
-              <Trash2 size={13} />
+              <Trash size={13} />
             </button>
           )}
           <div className="ns-foreshadow-popover-spacer" />

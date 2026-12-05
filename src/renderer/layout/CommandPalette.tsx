@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Command, FileText, LayoutGrid } from "lucide-react";
+import { Command, FileText, SquaresFour } from "@phosphor-icons/react";
 import { stripDocExtension } from "../../shared/doc-templates";
 import { useAssistantStore } from "../stores/assistant-store";
 import {
@@ -107,7 +107,7 @@ export function CommandPalette() {
           kind: "file",
           title: stripDocExtension(file.name),
           subtitle: stripDocExtension(file.relPath),
-          icon: file.extension === ".canvas" ? LayoutGrid : FileText,
+          icon: file.extension === ".canvas" ? SquaresFour : FileText,
           run: () => openWorkspaceTab(file.relPath)
         }))
       : [];
@@ -169,6 +169,7 @@ export function CommandPalette() {
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (filtered.length > 0) setSelectedIdx((i) => (i + 1) % filtered.length);

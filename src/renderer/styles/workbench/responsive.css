@@ -1,0 +1,98 @@
+/* Workbench Responsive Container Queries, Overlay Modes, Focus Immersion & Popout Window */
+
+@container (max-width: 1180px) {
+  .ns-topbar .ns-btn-label,
+  .ns-cmd-trigger kbd {
+    display: none;
+  }
+}
+
+@container (max-width: 980px) {
+  .ns-cmd-trigger > .ns-cmd-trigger-main > span,
+  .ns-cmd-trigger > span {
+    display: none;
+  }
+}
+
+@container (max-width: 640px) {
+  .ns-editor-subbar .ns-subbar-label {
+    display: none;
+  }
+}
+
+.ns-workbench-main.is-hidden-for-home {
+  display: none !important;
+}
+
+.ns-right-sidebar.is-overlay {
+  position: absolute;
+  top: 0;
+  right: 44px;
+  bottom: 0;
+  z-index: 45;
+  box-shadow: var(--shadow-lg);
+}
+
+.ns-bottom-drawer.is-maximized {
+  position: absolute;
+  inset: 0 0 28px 0;
+  z-index: 40;
+}
+
+/* Focus Mode Immersion */
+.is-focus-mode .dv-tabs-and-actions-container {
+  display: none;
+}
+
+.is-focus-mode .ns-editor-subbar {
+  opacity: 0.14;
+  transition: opacity var(--duration-normal) var(--ease-standard);
+}
+
+.is-focus-mode .ns-editor-subbar:hover,
+.is-focus-mode .ns-editor-subbar:focus-within {
+  opacity: 1;
+}
+
+/* Popout Window */
+.ns-popout-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.ns-popout-header {
+  height: 40px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-popout-title-group,
+.ns-popout-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ns-popout-path {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-popout-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}

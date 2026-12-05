@@ -73,8 +73,31 @@ export class InlineExpansionWidget extends WidgetType {
     if (this.status === "generating") {
       return other.promptPreview === this.promptPreview && other.draftText === this.draftText;
     }
-    if (this.status === "editing") return true;
     return other.draftText === this.draftText;
+  }
+
+  override updateDOM(dom: HTMLElement, view: EditorView): boolean {
+    if (this.status === "editing" && dom instanceof HTMLTextAreaElement) {
+      const nextValue = viewCallbacks.get(view)?.getDraftText() ?? this.draftText;
+      if (dom.value !== nextValue) {
+        dom.value = nextValue;
+        autoSizeTextarea(dom);
+      }
+      return true;
+    }
+    if (
+      this.status === "generating" &&
+      this.draftText &&
+      dom.classList.contains("ns-inline-preview-prose") &&
+      dom.classList.contains("is-streaming")
+    ) {
+      const firstNode = dom.firstChild;
+      if (firstNode && firstNode.nodeType === Node.TEXT_NODE) {
+        firstNode.textContent = this.draftText;
+        return true;
+      }
+    }
+    return false;
   }
 
   override ignoreEvent(): boolean {

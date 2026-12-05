@@ -16,7 +16,7 @@ import {
   normalizeCliModels,
   resolveEffectiveCliModelAndEffort,
   resolveNormalizedSelectionForUi
-} from "../src/main/agent/cli-drivers/model-normalizer";
+} from "../src/shared/model-normalizer";
 import { ApiConnectionManager } from "../src/main/llm/api-connection-manager";
 import { createPiModelFromConnection } from "../src/main/llm/pi-model-factory";
 import { ProviderManager } from "../src/main/llm/provider-presets";

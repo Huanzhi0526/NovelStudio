@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, Columns2 } from "lucide-react";
+import { BookOpen, Columns } from "@phosphor-icons/react";
 import type { BookNoteKind } from "../../shared/types";
 
 export interface HoveredCardData {
@@ -128,7 +128,7 @@ export function EntityHoverCard({
           className="ns-btn ns-btn-compact"
           onClick={() => onOpenNote(card.relPath, true)}
         >
-          <Columns2 size={12} />
+          <Columns size={12} />
           <span>分屏打开</span>
         </button>
       </div>

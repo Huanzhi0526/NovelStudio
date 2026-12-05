@@ -211,7 +211,7 @@ async function downloadFromSingleCandidate(
 
     writeStream = createWriteStream(partPath, { flags: "wx" });
     const hash = createHash("sha512");
-    const reader = response.body.getReader();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = response.body.getReader();
 
     let transferred = 0;
     let windowStartMs = Date.now();
@@ -238,44 +238,57 @@ async function downloadFromSingleCandidate(
     }, checkIntervalMs);
     speedTimer.unref?.();
 
-    while (true) {
-      if (abortReason) {
-        throw abortReason;
+    try {
+      while (true) {
+        if (abortReason) {
+          throw abortReason;
+        }
+        const { done, value } = await reader.read();
+        if (done) {
+          reader = null;
+          break;
+        }
+        if (!value || value.byteLength === 0) continue;
+
+        transferred += value.byteLength;
+        windowBytes += value.byteLength;
+        if (transferred > options.expectedSize) {
+          throw new Error(
+            `${candidate.label} 传输字节超出权威清单大小（>${options.expectedSize} 字节），已中止并丢弃`
+          );
+        }
+
+        hash.update(value);
+        await writeChunkWithBackpressure(writeStream, value);
+
+        const now = Date.now();
+        if (
+          options.onProgress &&
+          (transferred === options.expectedSize || now - lastEmitMs >= PROGRESS_THROTTLE_MS)
+        ) {
+          lastEmitMs = now;
+          const totalElapsedSec = Math.max(0.001, (now - downloadStartMs) / 1000);
+          const windowElapsedSec = Math.max(0.001, (now - windowStartMs) / 1000);
+          const bytesPerSecond =
+            windowBytes > 0 && windowElapsedSec >= 0.25
+              ? Math.round(windowBytes / windowElapsedSec)
+              : Math.round(transferred / totalElapsedSec);
+          options.onProgress({
+            percent: Math.min(100, (transferred / options.expectedSize) * 100),
+            transferred,
+            total: options.expectedSize,
+            bytesPerSecond,
+            sourceLabel: candidate.label
+          });
+        }
       }
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-
-      transferred += value.byteLength;
-      windowBytes += value.byteLength;
-      if (transferred > options.expectedSize) {
-        throw new Error(
-          `${candidate.label} 传输字节超出权威清单大小（>${options.expectedSize} 字节），已中止并丢弃`
-        );
-      }
-
-      hash.update(value);
-      await writeChunkWithBackpressure(writeStream, value);
-
-      const now = Date.now();
-      if (
-        options.onProgress &&
-        (transferred === options.expectedSize || now - lastEmitMs >= PROGRESS_THROTTLE_MS)
-      ) {
-        lastEmitMs = now;
-        const totalElapsedSec = Math.max(0.001, (now - downloadStartMs) / 1000);
-        const windowElapsedSec = Math.max(0.001, (now - windowStartMs) / 1000);
-        const bytesPerSecond =
-          windowBytes > 0 && windowElapsedSec >= 0.25
-            ? Math.round(windowBytes / windowElapsedSec)
-            : Math.round(transferred / totalElapsedSec);
-        options.onProgress({
-          percent: Math.min(100, (transferred / options.expectedSize) * 100),
-          transferred,
-          total: options.expectedSize,
-          bytesPerSecond,
-          sourceLabel: candidate.label
-        });
+    } finally {
+      if (reader) {
+        try {
+          await reader.cancel();
+        } catch {
+          // ignore stream cancel errors
+        }
       }
     }
 

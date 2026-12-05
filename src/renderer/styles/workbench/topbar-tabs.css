@@ -1,0 +1,418 @@
+/* Top Header Bar, Theme Switcher, Segmented Controls, Sidebar/Drawer/Dockview Tabs */
+
+/* Top Header */
+.ns-topbar {
+  container-type: inline-size;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  position: relative;
+  z-index: 50;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.ns-topbar.is-platform-darwin {
+  padding-left: 76px;
+}
+
+.ns-topbar.is-platform-win32 {
+  padding-right: 138px;
+}
+
+.ns-topbar.is-platform-linux {
+  padding-right: 6px;
+}
+
+.ns-topbar button,
+.ns-topbar select,
+.ns-topbar input,
+.ns-topbar a,
+.ns-topbar .ns-book-switcher,
+.ns-topbar .ns-header-book-tabs-strip,
+.ns-topbar .ns-header-book-tab,
+.ns-topbar .ns-cmd-trigger,
+.ns-topbar .ns-theme-menu-wrap,
+.ns-topbar .ns-theme-popover,
+.ns-topbar .ns-panel-toggles,
+.ns-topbar .ns-window-controls {
+  -webkit-app-region: no-drag;
+}
+
+.ns-window-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.ns-win-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-win-ctrl-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ns-win-ctrl-btn.is-close:hover {
+  background-color: var(--color-danger);
+  color: var(--danger-contrast);
+}
+
+.ns-topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.ns-topbar-left {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ns-topbar-drag-spacer {
+  flex: 0 1 28px;
+  min-width: 12px;
+  height: 100%;
+  -webkit-app-region: drag;
+}
+
+.ns-topbar-center {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  justify-content: center;
+}
+
+.ns-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 13px;
+  max-width: 240px;
+}
+
+.ns-brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-mode-pill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.ns-book-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ns-select-compact {
+  height: 26px;
+  max-width: 180px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+.ns-cmd-trigger {
+  flex: 1;
+  max-width: 420px;
+  min-width: 140px;
+  margin: 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.ns-cmd-trigger-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-cmd-trigger:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.ns-cmd-trigger kbd,
+.ns-watermark-actions kbd,
+.ns-palette-item-tag kbd,
+.ns-kbd-hint {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ns-theme-menu-wrap {
+  position: relative;
+}
+
+.ns-theme-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 200;
+  min-width: 172px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ns-theme-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 9px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ns-theme-option:hover {
+  background-color: var(--bg-hover);
+}
+
+.ns-theme-option.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.ns-theme-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--preview-bg);
+  border: 1px solid var(--preview-border);
+  flex-shrink: 0;
+}
+
+.ns-theme-swatch-bg {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--preview-bg);
+  border: 1px solid var(--preview-border);
+}
+
+.ns-theme-swatch-accent {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--preview-accent);
+}
+
+.ns-theme-option-label {
+  white-space: nowrap;
+}
+
+.ns-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.ns-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ns-seg-btn.is-active {
+  background-color: var(--bg-surface);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-sm);
+  outline: 1px solid var(--border-default);
+}
+
+.ns-seg-btn.ns-icon-btn {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+}
+
+.ns-panel-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ns-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: 12px;
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-error-banner span {
+  flex: 1;
+}
+
+/* Bottom Drawer Tabs */
+.ns-drawer-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.ns-drawer-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ns-drawer-tab.is-active {
+  background-color: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+/* Dockview Tabs */
+.ns-dv-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 8px 0 10px;
+  font-size: 12px;
+  max-width: 220px;
+}
+
+.ns-dv-tab-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.ns-dv-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-dv-tab-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-dv-tab-action.is-close {
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+}
+
+.ns-dv-tab-action:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ns-dv-tab-action.is-close:hover {
+  background-color: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.ns-dv-tab-action:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}

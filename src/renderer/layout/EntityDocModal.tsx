@@ -7,16 +7,18 @@ import { ModalShell } from "./ModalShell";
 
 export function EntityDocModal() {
   const entityModalRelPath = useWorkspaceStore((s) => s.entityModalRelPath);
-  const openFiles = useWorkspaceStore((s) => s.openFiles);
+  const entityBufferLoaded = useWorkspaceStore((s) =>
+    Boolean(s.entityModalRelPath && s.openFiles[s.entityModalRelPath])
+  );
   const openFile = useWorkspaceStore((s) => s.openFile);
   const closeEntityDocModal = useWorkspaceStore((s) => s.closeEntityDocModal);
   const dockEntityDocToSidebar = useWorkspaceStore((s) => s.dockEntityDocToSidebar);
 
   useEffect(() => {
-    if (entityModalRelPath && !openFiles[entityModalRelPath]) {
+    if (entityModalRelPath && !entityBufferLoaded) {
       void openFile(entityModalRelPath, false, { activate: false });
     }
-  }, [entityModalRelPath, openFiles, openFile]);
+  }, [entityModalRelPath, entityBufferLoaded, openFile]);
 
   const title = entityModalRelPath
     ? stripDocExtension(entityModalRelPath.split("/").pop() ?? entityModalRelPath)

@@ -1,7 +1,5 @@
 import { ArrowCounterClockwise } from "@phosphor-icons/react";
-import type { ExpansionTargetLength, ExpansionTriggerSyntax } from "../../shared/types";
-import { ChannelTargetControls } from "../components/ChannelTargetControls";
-import { FlatSelect, SwitchToggle } from "../components/ui";
+import { SwitchToggle } from "../components/ui";
 import {
   useEditorPrefsStore,
   EDITOR_COMFORT_PRESETS,
@@ -15,6 +13,7 @@ import {
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import "../styles/settings-v07.css";
+import { ExpansionPromptRulesSection } from "./ExpansionPromptRulesSection";
 
 const COMFORT_ORDER: readonly EditorComfortPreset[] = ["compact", "standard", "relaxed"];
 const WIDTH_ORDER: readonly EditorWidthPreset[] = ["standard", "wide", "full"];
@@ -24,19 +23,6 @@ const GRID_LINE_OPTIONS: ReadonlyArray<{ mode: EditorGridLinesMode; label: strin
   { mode: "dashed", label: "虚线稿纸" },
   { mode: "solid", label: "实线稿纸" }
 ];
-
-const SYNTAX_OPTIONS = [
-  { value: "double", label: "双括号（（…））（默认）" },
-  { value: "prefixed", label: "前缀括号（AI: …）" },
-  { value: "paren", label: "单括号（…）" }
-] as const;
-
-const LENGTH_OPTIONS = [
-  { value: "default", label: "标准短段（约 60~160 字）" },
-  { value: "short", label: "紧凑（约 100~180 字）" },
-  { value: "medium", label: "中等展开（约 300~450 字）" },
-  { value: "long", label: "充分铺陈（约 650~900 字）" }
-] as const;
 
 export function EditorExpansionTab() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
@@ -89,7 +75,8 @@ export function EditorExpansionTab() {
   const setDailyWordGoal = useEditorPrefsStore((s) => s.setDailyWordGoal);
   const updateSelectionQuickAction = useEditorPrefsStore((s) => s.updateSelectionQuickAction);
 
-  const effectiveWidthValue = editorLineWidthPx === 0 ? 1200 : Math.max(560, Math.min(1200, editorLineWidthPx));
+  const effectiveWidthValue =
+    editorLineWidthPx === 0 ? 1200 : Math.max(560, Math.min(1200, editorLineWidthPx));
 
   const handleResetTypographyPresets = () => {
     setEditorComfort(editorComfort);
@@ -376,126 +363,24 @@ export function EditorExpansionTab() {
         </div>
       </div>
 
-      <div className="ns-settings-form-card">
-        <div className="ns-settings-form-head">
-          <div>
-            <h4>正文括号扩写与保存</h4>
-            <p>选中（…）右键呼出「AI 扩写」，或输入（（…））按 Alt+E 触发。</p>
-          </div>
-        </div>
-
-        <div className="ns-field">
-          <span className="ns-field-label">扩写默认模型</span>
-          <ChannelTargetControls slot="expansion" placement="down" />
-        </div>
-
-        <div className="ns-field-row-2">
-          <div className="ns-field">
-            <span className="ns-field-label">Alt+E 识别方式</span>
-            <FlatSelect
-              ariaLabel="Alt+E 识别方式"
-              value={expansionSyntax}
-              options={SYNTAX_OPTIONS}
-              onChange={(val) => setExpansionSyntax(val as ExpansionTriggerSyntax)}
-            />
-          </div>
-
-          <label className="ns-field">
-            <span className="ns-field-label">前缀触发词</span>
-            <input
-              type="text"
-              className="ns-input"
-              disabled={expansionSyntax !== "prefixed"}
-              value={expansionPrefix}
-              onChange={(e) => setExpansionSyntax(expansionSyntax, e.target.value)}
-              placeholder="AI"
-            />
-          </label>
-        </div>
-
-        <div className="ns-field-row-2">
-          <div className="ns-field">
-            <span className="ns-field-label">默认扩写篇幅</span>
-            <FlatSelect
-              ariaLabel="默认扩写篇幅"
-              value={expansionDefaultLength}
-              options={LENGTH_OPTIONS}
-              onChange={(val) => setExpansionDefaultLength(val as ExpansionTargetLength)}
-            />
-          </div>
-
-          <label className="ns-field">
-            <span className="ns-field-label">
-              每日码字目标字数{activeBook ? `（《${activeBook.title}》）` : ""}
-            </span>
-            <input
-              type="number"
-              min={100}
-              max={200000}
-              step={500}
-              className="ns-input"
-              value={dailyWordGoal}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n) && n >= 100) {
-                  void setDailyWordGoal(n, activeBook?.id, activeBook?.bookRoot);
-                }
-              }}
-            />
-          </label>
-        </div>
-
-        <SwitchToggle
-          checked={expansionQuickMode}
-          onChange={setExpansionQuickMode}
-          label="快速扩写模式"
-          description="开启后按 Alt+E 直接流式生成，仍可用 Alt+Shift+E 打开参数弹窗微调。"
-        />
-
-        <SwitchToggle
-          checked={autoIncludeMaterials}
-          onChange={setAutoIncludeMaterials}
-          label="自动关联召回人物与设定卡"
-          description="扩写时按双链、别名与场景词自动引入相关设定卡，不会混入其他章节正文。"
-        />
-
-        <SwitchToggle
-          checked={autoSaveEnabled}
-          onChange={(checked) => void setAutoSaveEnabled(checked)}
-          label="停笔自动保存原稿"
-          description="默认开启，停笔片刻后自动将修改写入原稿；关闭后仅通过手动保存。"
-        />
-      </div>
-
-      <div className="ns-settings-form-card">
-        <div className="ns-settings-form-head">
-          <div>
-            <h4>Alt+L 选区投递 4 个快捷动作</h4>
-            <p>选中片段按 Alt+L 投递到右侧助手后，可一键填入以下预设指令。</p>
-          </div>
-        </div>
-
-        <div className="ns-quick-edit-list">
-          {selectionQuickActions.map((act, idx) => (
-            <div key={act.id} className="ns-quick-edit-row">
-              <input
-                type="text"
-                className="ns-input ns-quick-edit-label"
-                aria-label={`快捷动作 ${idx + 1} 名称`}
-                value={act.label}
-                onChange={(e) => updateSelectionQuickAction(act.id, { label: e.target.value })}
-              />
-              <input
-                type="text"
-                className="ns-input ns-quick-edit-prompt"
-                aria-label={`快捷动作 ${idx + 1} 提示词`}
-                value={act.prompt}
-                onChange={(e) => updateSelectionQuickAction(act.id, { prompt: e.target.value })}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
+      <ExpansionPromptRulesSection
+        activeBook={activeBook}
+        expansionSyntax={expansionSyntax}
+        expansionPrefix={expansionPrefix}
+        expansionDefaultLength={expansionDefaultLength}
+        dailyWordGoal={dailyWordGoal}
+        expansionQuickMode={expansionQuickMode}
+        autoIncludeMaterials={autoIncludeMaterials}
+        autoSaveEnabled={autoSaveEnabled}
+        selectionQuickActions={selectionQuickActions}
+        onSetExpansionSyntax={setExpansionSyntax}
+        onSetExpansionDefaultLength={setExpansionDefaultLength}
+        onSetDailyWordGoal={(goal, bookId, bookRoot) => void setDailyWordGoal(goal, bookId, bookRoot)}
+        onSetExpansionQuickMode={setExpansionQuickMode}
+        onSetAutoIncludeMaterials={setAutoIncludeMaterials}
+        onSetAutoSaveEnabled={(checked) => void setAutoSaveEnabled(checked)}
+        onUpdateSelectionQuickAction={updateSelectionQuickAction}
+      />
     </div>
   );
 }

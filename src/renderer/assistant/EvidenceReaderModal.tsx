@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpen, Quote } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Quotes } from "@phosphor-icons/react";
 import type { ReferenceParagraphItem, ReferenceReadRangeResult } from "../../shared/types";
 import { ModalShell } from "../layout/ModalShell";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
@@ -221,7 +221,7 @@ export function EvidenceReaderModal() {
               disabled={!data || quotedParagraphs.length === 0}
               onClick={handleQuoteToAssistant}
             >
-              <Quote size={12} />
+              <Quotes size={12} />
               <span>引用到对话</span>
             </button>
           </div>

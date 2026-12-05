@@ -278,6 +278,18 @@ body {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+.ns-input-compact {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  min-width: 120px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

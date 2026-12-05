@@ -1,4 +1,11 @@
-export type EditorHeadingLevel = 0 | 1 | 2 | 3;
+export {
+  getLineHeadingLevel,
+  setLineHeadingLevel,
+  computeHeadingFoldRangeByAccessor,
+  computeHeadingFoldRange,
+  type EditorHeadingLevel,
+  type EditorHeadingFoldRange
+} from "./editor-heading-fold";
 
 export const EDITOR_MARK_COLORS = [
   "red",
@@ -11,11 +18,6 @@ export const EDITOR_MARK_COLORS = [
 
 export type EditorMarkColor = (typeof EDITOR_MARK_COLORS)[number];
 
-export interface EditorHeadingFoldRange {
-  fromLine: number;
-  toLine: number;
-}
-
 export interface ApplyInlineColorResult {
   doc: string;
   from: number;
@@ -23,9 +25,7 @@ export interface ApplyInlineColorResult {
   changed: boolean;
 }
 
-const HEADING_PREFIX_RE = /^[ ]{0,3}(#{1,6})(?:[ \t]+|$)/;
 const HEADING_VISUAL_PREFIX_RE = /^([ ]{0,3}#{1,6}[ \t]+)/;
-const FENCE_RE = /^[ ]{0,3}(`{3,}|~{3,})/;
 const SPAN_TAG_EVENT_RE =
   /<span(?:\s+data-ns-color="(red|orange|yellow|green|blue|purple)"|\s[^>]*)?>|<\/span>/gi;
 const COLOR_CLOSE_TAG = "</span>";
@@ -34,85 +34,6 @@ const BRACKET_CLOSE_FOR: Record<string, string> = {
   "(": ")",
   "（": "）"
 };
-
-/**
- * Returns normalized heading level (0=body, 1=H1, 2=H2, 3=H3..H6) for a single Markdown line.
- */
-export function getLineHeadingLevel(lineText: string): EditorHeadingLevel {
-  if (typeof lineText !== "string" || !lineText) return 0;
-  const match = HEADING_PREFIX_RE.exec(lineText);
-  if (!match) return 0;
-  const hashes = match[1].length;
-  if (hashes === 1) return 1;
-  if (hashes === 2) return 2;
-  return 3;
-}
-
-/**
- * Converts a single Markdown line to the target heading level (0..3),
- * stripping any existing ATX `#` prefix first.
- */
-export function setLineHeadingLevel(lineText: string, level: EditorHeadingLevel): string {
-  const safeLine = typeof lineText === "string" ? lineText : "";
-  const stripped = safeLine.replace(HEADING_PREFIX_RE, "");
-  if (level === 0) {
-    return stripped;
-  }
-  const content = stripped.replace(/^[ \t]+/, "");
-  return `${"#".repeat(level)} ${content}`;
-}
-
-/**
- * Computes the 0-based inclusive line fold range for a heading line.
- * Folds downward until just before the next heading with level > 0 and <= L (or EOF).
- * Returns null if `headingLineIndex` is not a heading or has no foldable content below it.
- */
-export function computeHeadingFoldRange(
-  lines: readonly string[],
-  headingLineIndex: number
-): EditorHeadingFoldRange | null {
-  if (!Array.isArray(lines) || headingLineIndex < 0 || headingLineIndex >= lines.length) {
-    return null;
-  }
-
-  let activeFence: { char: "`" | "~"; len: number } | null = null;
-  const updateFence = (line: string) => {
-    const m = FENCE_RE.exec(line);
-    if (!m) return;
-    const seq = m[1];
-    const ch = seq[0] as "`" | "~";
-    if (!activeFence) {
-      activeFence = { char: ch, len: seq.length };
-    } else if (activeFence.char === ch && seq.length >= activeFence.len && line.trim().length === seq.length) {
-      activeFence = null;
-    }
-  };
-
-  for (let i = 0; i <= headingLineIndex; i++) {
-    updateFence(lines[i]);
-  }
-  if (activeFence) return null;
-
-  const level = getLineHeadingLevel(lines[headingLineIndex]);
-  if (level === 0) return null;
-
-  let toLine = lines.length - 1;
-  for (let i = headingLineIndex + 1; i < lines.length; i++) {
-    const prevFence = activeFence;
-    updateFence(lines[i]);
-    if (prevFence || activeFence) continue;
-    const nextLevel = getLineHeadingLevel(lines[i]);
-    if (nextLevel > 0 && nextLevel <= level) {
-      toLine = i - 1;
-      break;
-    }
-  }
-
-  if (toLine <= headingLineIndex) {
-    return null;
-  }
-  return { fromLine: headingLineIndex, toLine };
-}
 
 /**
  * Finds all balanced controlled `<span data-ns-color="...">...</span>` pairs in `text`,

@@ -1,26 +1,26 @@
 import {
   AlignCenterVertical,
-  BarChart3,
-  BookMarked,
-  BookPlus,
-  ClipboardCopy,
-  Download,
+  ChartBar,
+  BookBookmark,
+  BookOpenText,
+  ClipboardText,
+  DownloadSimple,
   Eye,
   FileText,
   FolderOpen,
-  Library,
-  Maximize2,
-  MessageSquarePlus,
+  Books,
+  ArrowsOutSimple,
+  ChatCircleText,
   Palette,
-  PanelLeft,
-  PanelRight,
-  Pilcrow,
-  RefreshCw,
-  Search,
-  Settings,
-  Share2,
-  Sparkles
-} from "lucide-react";
+  SidebarSimple,
+  Sidebar,
+  Paragraph,
+  ArrowsClockwise,
+  MagnifyingGlass,
+  GearSix,
+  ShareNetwork,
+  Sparkle
+} from "@phosphor-icons/react";
 import { formatShortcut } from "../../shared/shortcut-label";
 import type { ThemeMode, WorkspaceSnapshot } from "../../shared/types";
 import type { SettingsTabId } from "../stores/settings-store";
@@ -103,7 +103,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
             kind: "action" as const,
             title: "新建作品",
             subtitle: "自动初始化正文 / 大纲 / 人物 / 设定结构",
-            icon: BookPlus,
+            icon: BookOpenText,
             run: () => {
               deps.setPromptDialog({
                 kind: "input",
@@ -125,7 +125,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       title: "全书全文搜索",
       subtitle: "切换到左侧全文搜索面板",
       shortcut: formatShortcut("Mod+Shift+F"),
-      icon: Search,
+      icon: MagnifyingGlass,
       run: () => deps.setSidebarTab("search")
     },
     {
@@ -134,7 +134,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       title: "打开知识库侧边栏",
       subtitle: "切换到左侧「知识库」标签页进行繁简检索、精读与摘录",
       shortcut: formatShortcut("Mod+Shift+K"),
-      icon: Library,
+      icon: Books,
       run: () => deps.setSidebarTab("kb")
     },
     {
@@ -142,7 +142,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "同步本地知识库",
       subtitle: "增量扫描已挂载本地知识库并更新检索索引",
-      icon: RefreshCw,
+      icon: ArrowsClockwise,
       run: async () => {
         if (!window.novelApi) return;
         const res = await window.novelApi.kb.syncAll(activeBook?.bookRoot ?? null);
@@ -159,7 +159,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       title: "切换底部白板",
       subtitle: "打开或收起底部图形化白板抽屉",
       shortcut: formatShortcut("Alt+B"),
-      icon: BarChart3,
+      icon: ChartBar,
       run: () => deps.toggleBottomDrawer()
     },
     {
@@ -167,7 +167,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "打开人物与设定关系图谱",
       subtitle: "可视化查看当前作品的人物与设定双链关系网",
-      icon: Share2,
+      icon: ShareNetwork,
       run: () => openEntityGraphTab()
     },
     {
@@ -176,7 +176,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       title: "一键复制本章纯净正文",
       subtitle: "清理排版标记、颜色标注、双链与未采纳提示后写入剪贴板",
       shortcut: formatShortcut("Mod+Shift+C"),
-      icon: ClipboardCopy,
+      icon: ClipboardText,
       run: async () => {
         const handlers = deps.getEditorHandlers();
         if (!handlers) {
@@ -192,7 +192,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       title: "跳转到下一个待扩写提示",
       subtitle: "定位当前章下一个待扩写括号并选中",
       shortcut: "F2",
-      icon: Sparkles,
+      icon: Sparkle,
       run: () => {
         const handlers = deps.getEditorHandlers();
         if (!handlers) {
@@ -209,7 +209,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       subtitle: deps.lastLostDraft
         ? `可找回最近放弃/意外清除的扩写稿（${deps.lastLostDraft.length} 字符）`
         : "暂无可找回的未采纳扩写稿",
-      icon: ClipboardCopy,
+      icon: ClipboardText,
       run: async () => {
         if (!deps.lastLostDraft) {
           deps.flashStatus("暂无可找回的未采纳扩写草稿");
@@ -236,7 +236,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "切换段首空两格",
       subtitle: "切换中文段落首行空两格显示",
-      icon: Pilcrow,
+      icon: Paragraph,
       run: () => deps.toggleFirstLineIndent(activeBook?.id, activeBook?.bookRoot)
     },
     {
@@ -244,7 +244,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "切换防吃书词条高亮",
       subtitle: "开启或关闭正文内角色/设定词条柔和虚线下划线与悬停卡",
-      icon: BookMarked,
+      icon: BookBookmark,
       run: () => deps.toggleEntityHighlight(activeBook?.id, activeBook?.bookRoot)
     },
     {
@@ -261,7 +261,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       title: "切换专注模式",
       subtitle: "隐藏周边面板聚焦写作",
       shortcut: `${formatShortcut("F11")} / ${formatShortcut("Mod+Shift+Enter")}`,
-      icon: Maximize2,
+      icon: ArrowsOutSimple,
       run: () => deps.toggleFocusMode()
     },
     {
@@ -269,7 +269,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "折叠 / 展开左侧目录栏",
       subtitle: "切换左侧文件树与搜索面板",
-      icon: PanelLeft,
+      icon: SidebarSimple,
       run: () => deps.toggleLeftSidebar()
     },
     {
@@ -277,7 +277,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "折叠 / 展开右侧创作助手栏",
       subtitle: "切换右侧 AI 助手面板",
-      icon: PanelRight,
+      icon: Sidebar,
       run: () => deps.toggleRightSidebar()
     },
     {
@@ -285,7 +285,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "打开创作设置中心",
       subtitle: "管理 API 接口、本机 AI 工具、技能包与写作偏好",
-      icon: Settings,
+      icon: GearSix,
       run: () => deps.openSettingsModal("providers")
     },
     {
@@ -293,7 +293,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "管理本地知识库与参考书架",
       subtitle: "挂载本地参考资料文件夹或导入参考书",
-      icon: Library,
+      icon: Books,
       run: () => deps.openSettingsModal("reference")
     },
     {
@@ -301,7 +301,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "检查软件更新与关于信息",
       subtitle: "检查新版本并在软件内下载安装",
-      icon: Download,
+      icon: DownloadSimple,
       run: () => deps.openSettingsModal("about")
     },
     ...(deps.snapshot && deps.snapshot.books.length > 0
@@ -311,7 +311,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
             kind: "action" as const,
             title: "导出整书 / 分卷（TXT / EPUB / DOCX）",
             subtitle: "按目录树章节顺序导出纯净书稿",
-            icon: Download,
+            icon: DownloadSimple,
             run: () => deps.setExportModalOpen(true)
           }
         ]
@@ -321,7 +321,7 @@ export function buildPaletteActions(deps: PaletteActionsDeps): PaletteItem[] {
       kind: "action",
       title: "新建 AI 创作助手对话",
       subtitle: "为当前作品开启一条新的助手对话线程",
-      icon: MessageSquarePlus,
+      icon: ChatCircleText,
       run: async () => {
         if (!deps.rightSidebarOpen) {
           deps.toggleRightSidebar();

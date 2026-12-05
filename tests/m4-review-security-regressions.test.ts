@@ -41,8 +41,11 @@ describe("M4 review security & editor regressions", () => {
     const brandSrc = readFileSync(resolve("src/shared/brand.ts"), "utf8");
     expect(brandSrc).toContain('export const APP_USER_DATA_DIR_NAME = "Novel Studio"');
     const mainSrc = readFileSync(resolve("src/main/index.ts"), "utf8");
+    const windowMgrSrc = readFileSync(resolve("src/main/bootstrap/window-manager.ts"), "utf8");
+    const ipcWiringSrc = readFileSync(resolve("src/main/bootstrap/ipc-wiring.ts"), "utf8");
     expect(mainSrc).toContain('app.setPath("userData", join(app.getPath("appData"), APP_USER_DATA_DIR_NAME))');
-    expect(mainSrc).toContain("broadcastToWorkspaceWindows");
+    expect(windowMgrSrc).toContain("broadcastToBookWindows");
+    expect(ipcWiringSrc).toContain("broadcastToBookWindows");
 
     const releaseYml = readFileSync(resolve(".github/workflows/release.yml"), "utf8");
     expect(releaseYml).toContain("Verify release tag matches package version");

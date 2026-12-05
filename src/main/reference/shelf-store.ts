@@ -180,7 +180,11 @@ export class ReferenceShelfStore implements ReferenceProvider {
       this.db.exec("COMMIT");
       return changed > 0;
     } catch (err) {
-      this.db.exec("ROLLBACK");
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback error if transaction already closed
+      }
       throw err;
     }
   }

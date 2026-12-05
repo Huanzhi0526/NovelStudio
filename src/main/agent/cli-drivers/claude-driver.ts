@@ -3,7 +3,6 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CLI_DEFAULT_MODEL_ID,
-  type AssistantToolStep,
   type CliInstanceInfo,
   type CliModelOption,
   type CliProbeResult
@@ -12,6 +11,12 @@ import { resolveEffectiveCliModelAndEffort } from "../../../shared/model-normali
 import { buildModelsEndpointUrl } from "../../llm/api-connection-http";
 import { isValidEndpointBaseUrl } from "../../llm/provider-presets";
 import { mergeModelOptions } from "./acp-generic-driver";
+import {
+  CLAUDE_AUTH_HINT,
+  executeClaudeStream,
+  parseClaudeStreamJsonLine,
+  type ClaudeParsedEvent
+} from "./claude-stream-parser";
 import { streamCliProcess } from "./subprocess-runner";
 import {
   assertSafeCliModelId,
@@ -22,7 +27,8 @@ import {
   type CliDriverTurnInput
 } from "./types";
 
-const CLAUDE_AUTH_HINT = "请在终端运行 claude 完成登录后重试";
+export { parseClaudeStreamJsonLine, type ClaudeParsedEvent };
+
 const CLAUDE_MODELS_TIMEOUT_MS = 6_000;
 
 function readClaudeSettingsModel(env: NodeJS.ProcessEnv): string | undefined {
@@ -102,114 +108,6 @@ export async function probeClaudeModels(
     return [{ id: configuredModel, name: configuredModel, isDefault: true, source: "probed" }];
   }
   return [];
-}
-
-export interface ClaudeParsedEvent {
-  textDelta?: string;
-  thoughtDelta?: string;
-  snapshotText?: string;
-  isResultSnapshot?: boolean;
-  toolStep?: AssistantToolStep;
-  toolResult?: { id: string; isError: boolean };
-  error?: string;
-}
-
-export function parseClaudeStreamJsonLine(line: string): ClaudeParsedEvent {
-  if (!line.startsWith("{")) return {};
-  try {
-    const obj = JSON.parse(line) as Record<string, unknown>;
-    const type = typeof obj.type === "string" ? obj.type : "";
-
-    if (type === "error" || (type === "result" && obj.is_error === true)) {
-      const msg =
-        typeof obj.result === "string"
-          ? obj.result
-          : typeof obj.message === "string"
-            ? obj.message
-            : typeof obj.error === "string"
-              ? obj.error
-              : "Claude Code CLI 执行失败";
-      return { error: msg };
-    }
-
-    if (type === "content_block_delta" && obj.delta && typeof obj.delta === "object") {
-      const delta = obj.delta as Record<string, unknown>;
-      if (delta.type === "text_delta" && typeof delta.text === "string") {
-        return { textDelta: delta.text };
-      }
-      if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
-        return { thoughtDelta: delta.thinking };
-      }
-    }
-
-    if (type === "stream_event" && obj.event && typeof obj.event === "object") {
-      const ev = obj.event as Record<string, unknown>;
-      if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta === "object") {
-        const delta = ev.delta as Record<string, unknown>;
-        if (delta.type === "text_delta" && typeof delta.text === "string") {
-          return { textDelta: delta.text };
-        }
-        if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
-          return { thoughtDelta: delta.thinking };
-        }
-      }
-    }
-
-    if (type === "assistant" && obj.message && typeof obj.message === "object") {
-      const content = (obj.message as Record<string, unknown>).content;
-      if (Array.isArray(content)) {
-        let textBuf = "";
-        let thoughtBuf = "";
-        let toolStep: AssistantToolStep | undefined;
-        for (const block of content) {
-          if (!block || typeof block !== "object") continue;
-          const b = block as Record<string, unknown>;
-          if (b.type === "text" && typeof b.text === "string") {
-            textBuf += b.text;
-          } else if (b.type === "thinking" && typeof b.thinking === "string") {
-            thoughtBuf += b.thinking;
-          } else if (b.type === "tool_use" && typeof b.name === "string") {
-            toolStep = {
-              id: typeof b.id === "string" ? b.id : `claude-tool-${Date.now()}`,
-              tool: b.name,
-              label: `调用工具: ${b.name}`,
-              status: "running"
-            };
-          }
-        }
-        return {
-          ...(textBuf ? { snapshotText: textBuf } : {}),
-          ...(thoughtBuf ? { thoughtDelta: thoughtBuf } : {}),
-          ...(toolStep ? { toolStep } : {})
-        };
-      }
-    }
-
-    if (type === "user" && obj.message && typeof obj.message === "object") {
-      const content = (obj.message as Record<string, unknown>).content;
-      if (Array.isArray(content)) {
-        for (const block of content) {
-          if (!block || typeof block !== "object") continue;
-          const b = block as Record<string, unknown>;
-          if (b.type === "tool_result" && typeof b.tool_use_id === "string") {
-            return {
-              toolResult: {
-                id: b.tool_use_id,
-                isError: b.is_error === true
-              }
-            };
-          }
-        }
-      }
-    }
-
-    if (type === "result" && typeof obj.result === "string") {
-      return { snapshotText: obj.result, isResultSnapshot: true };
-    }
-  } catch {
-    // ignore malformed line
-  }
-  return {};
 }
 
 export function hasClaudeAuth(
@@ -402,7 +300,7 @@ export class ClaudeCliDriver implements CliDriver {
     });
 
     try {
-      return await this.executeClaudeStream({
+      return await executeClaudeStream({
         command: input.instance.commandPath,
         args,
         cwd: input.cwd,
@@ -466,7 +364,7 @@ export class ClaudeCliDriver implements CliDriver {
     }
 
     const prompt = `${input.systemPrompt}\n\n严禁调用任何工具或修改文件，只输出扩写正文。\n\n${input.userPayloadJson}`;
-    const res = await this.executeClaudeStream({
+    const res = await executeClaudeStream({
       command: input.instance.commandPath,
       args,
       cwd: input.scratchCwd,
@@ -482,93 +380,5 @@ export class ClaudeCliDriver implements CliDriver {
       model: explicitModel && explicitModel !== CLI_DEFAULT_MODEL_ID ? explicitModel : undefined,
       provider: input.instance.id
     };
-  }
-
-  private async executeClaudeStream(params: {
-    command: string;
-    args: string[];
-    cwd: string;
-    env: NodeJS.ProcessEnv;
-    prompt: string;
-    signal: AbortSignal;
-    timeoutMs: number;
-    onDelta: (delta: string) => void;
-    onThought?: (delta: string) => void;
-    onToolStep?: (step: AssistantToolStep) => void;
-  }): Promise<{ text: string; thought: string }> {
-    let deltaText = "";
-    const assistantSnapshots: string[] = [];
-    let resultSnapshot = "";
-    let thought = "";
-    let streamError: string | null = null;
-    const toolStepsById = new Map<string, AssistantToolStep>();
-
-    const res = await streamCliProcess(params.command, params.args, {
-      cwd: params.cwd,
-      env: params.env,
-      stdinText: params.prompt,
-      signal: params.signal,
-      timeoutMs: params.timeoutMs,
-      onStdoutLine: (line) => {
-        const parsed = parseClaudeStreamJsonLine(line);
-        if (parsed.error) {
-          streamError = parsed.error;
-          return;
-        }
-        if (parsed.thoughtDelta) {
-          thought += parsed.thoughtDelta;
-          params.onThought?.(parsed.thoughtDelta);
-        }
-        if (parsed.textDelta) {
-          deltaText += parsed.textDelta;
-          params.onDelta(parsed.textDelta);
-        }
-        if (parsed.snapshotText) {
-          if (parsed.isResultSnapshot) {
-            resultSnapshot = parsed.snapshotText;
-          } else {
-            assistantSnapshots.push(parsed.snapshotText);
-          }
-        }
-        if (parsed.toolStep) {
-          toolStepsById.set(parsed.toolStep.id, parsed.toolStep);
-          params.onToolStep?.(parsed.toolStep);
-        }
-        if (parsed.toolResult) {
-          const prev = toolStepsById.get(parsed.toolResult.id);
-          if (prev) {
-            const doneStep: AssistantToolStep = {
-              ...prev,
-              status: parsed.toolResult.isError ? "error" : "done"
-            };
-            toolStepsById.set(doneStep.id, doneStep);
-            params.onToolStep?.(doneStep);
-          }
-        }
-      }
-    });
-
-    if (streamError) {
-      if (/authentication|not logged in|401|login/i.test(streamError)) {
-        throw new Error(`${streamError}（${CLAUDE_AUTH_HINT}）`);
-      }
-      throw new Error(streamError);
-    }
-
-    if (res.exitCode !== 0) {
-      const detail = res.stderr.trim() || `claude 退出码 ${res.exitCode}`;
-      if (/authentication|not logged in|401|login/i.test(detail)) {
-        throw new Error(`${detail}（${CLAUDE_AUTH_HINT}）`);
-      }
-      throw new Error(detail);
-    }
-
-    const combinedSnapshots = assistantSnapshots.join("\n\n").trim() || resultSnapshot.trim();
-    const finalText = (deltaText || combinedSnapshots).trim();
-    if (finalText && !deltaText && combinedSnapshots) {
-      params.onDelta(finalText);
-    }
-
-    return { text: finalText, thought: thought.trim() };
   }
 }

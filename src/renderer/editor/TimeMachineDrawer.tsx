@@ -1,92 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import type { EditorView } from "@codemirror/view";
-import { Copy, History, RotateCcw, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Copy, ClockCounterClockwise, ArrowCounterClockwise, X } from "@phosphor-icons/react";
 import { charDiff, computeLineDiff, formatRelativeTime } from "../../shared/diff";
 import type {
   TimeMachineSnapshotDetail,
   TimeMachineSnapshotMeta,
   TimeMachineTrigger
 } from "../../shared/types";
-import { externalSyncAnnotation, Transaction } from "./cm6-setup";
-
-export interface UseChapterTimeMachineOptions {
-  enabled: boolean;
-  bookId?: string;
-  bookRoot?: string;
-  relPath: string;
-  getContent: () => string;
-  isDirty: boolean;
-  viewRef: MutableRefObject<EditorView | null>;
-  lastSyncedContentRef: MutableRefObject<string>;
-  onApplyRestored: (content: string, contentHash?: string) => void;
-}
-
-export function useChapterTimeMachine({
-  enabled,
-  bookId,
-  bookRoot,
-  relPath,
-  getContent,
-  isDirty,
-  viewRef,
-  lastSyncedContentRef,
-  onApplyRestored
-}: UseChapterTimeMachineOptions) {
-  const latestRef = useRef({ enabled, bookId, bookRoot, relPath, getContent, isDirty });
-  latestRef.current = { enabled, bookId, bookRoot, relPath, getContent, isDirty };
-
-  const recordSnapshot = useCallback(async (trigger: TimeMachineTrigger) => {
-    const cur = latestRef.current;
-    const api = window.novelApi;
-    if (!api || !cur.enabled || !cur.bookRoot) return;
-    try {
-      await api.timeMachine.record({
-        bookRoot: cur.bookRoot,
-        bookId: cur.bookId,
-        relPath: cur.relPath,
-        content: cur.getContent(),
-        trigger
-      });
-    } catch {
-      // ignore transient snapshot recording error
-    }
-  }, []);
-
-  const handleRestored = useCallback(
-    (restoredContent: string, contentHash?: string) => {
-      const view = viewRef.current;
-      lastSyncedContentRef.current = restoredContent;
-      if (view && view.state.doc.toString() !== restoredContent) {
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: restoredContent },
-          annotations: [externalSyncAnnotation.of(true), Transaction.addToHistory.of(false)]
-        });
-      }
-      onApplyRestored(restoredContent, contentHash);
-    },
-    [lastSyncedContentRef, onApplyRestored, viewRef]
-  );
-
-  useEffect(() => {
-    if (!enabled || !bookRoot) return;
-    const timer = setInterval(() => {
-      void recordSnapshot("auto_interval");
-    }, 5 * 60 * 1000);
-
-    const onWindowBlur = () => {
-      if (latestRef.current.isDirty) void recordSnapshot("blur");
-    };
-    window.addEventListener("blur", onWindowBlur);
-
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("blur", onWindowBlur);
-      if (latestRef.current.isDirty) void recordSnapshot("blur");
-    };
-  }, [enabled, bookRoot, relPath, recordSnapshot]);
-
-  return { recordSnapshot, handleRestored };
-}
+export {
+  useChapterTimeMachine,
+  type UseChapterTimeMachineOptions
+} from "./useChapterTimeMachine";
 
 export interface TimeMachineDrawerProps {
   open: boolean;
@@ -276,7 +199,7 @@ export function TimeMachineDrawer({
     <aside className={`ns-tm-drawer ${overlay ? "is-overlay" : ""}`} aria-label="本章历史快照">
       <div className="ns-tm-header">
         <div className="ns-modal-title-row" title="查看/回退过往版本，不等同于保存当前原稿">
-          <History size={14} style={{ color: "var(--accent-primary)" }} />
+          <ClockCounterClockwise size={14} style={{ color: "var(--accent-primary)" }} />
           <span>历史快照</span>
           <span className="ns-badge">{snapshots.length}</span>
         </div>
@@ -370,7 +293,7 @@ export function TimeMachineDrawer({
                 disabled={restoring}
                 onClick={() => void handleRestore()}
               >
-                <RotateCcw size={12} />
+                <ArrowCounterClockwise size={12} />
                 <span>{restoring ? "恢复中…" : "恢复此版本"}</span>
               </button>
             </div>

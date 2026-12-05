@@ -1,0 +1,423 @@
+/* Workbench Modals, Context Menus, Command Palette & Floating Overlays */
+
+.ns-tree-plus-popover {
+  position: fixed;
+  z-index: 1400;
+  min-width: 144px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ns-tree-plus-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 9px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ns-tree-plus-item:hover {
+  background-color: var(--bg-hover);
+  color: var(--accent-text);
+}
+
+/* Context Menu */
+.ns-context-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 210px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ns-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ns-ctx-item:hover {
+  background-color: var(--bg-hover);
+}
+
+.ns-ctx-item.is-danger {
+  color: var(--color-danger);
+}
+
+.ns-ctx-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background-color: var(--border-subtle);
+}
+
+/* Focus Mode Fixed Overlays */
+.ns-exit-focus-pill {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow-md);
+  opacity: 0.12;
+  cursor: pointer;
+  transition:
+    opacity var(--duration-normal) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.is-platform-win32 .ns-exit-focus-pill {
+  top: 48px;
+  right: 16px;
+}
+
+.ns-exit-focus-pill:hover,
+.ns-exit-focus-pill:focus-visible {
+  opacity: 0.92;
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+.ns-focus-enter-toast {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 910;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-md);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+}
+
+.ns-focus-wordcount {
+  position: fixed;
+  right: 18px;
+  bottom: 14px;
+  z-index: 880;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.68;
+  pointer-events: none;
+}
+
+/* Native <dialog> ModalShell & Command Palette */
+dialog.ns-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  max-width: 92vw;
+  max-height: 88vh;
+  overflow: visible;
+}
+
+dialog.ns-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.ns-dialog::backdrop {
+  background-color: var(--overlay-backdrop);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.ns-dialog-sm {
+  width: min(440px, 92vw);
+}
+
+dialog.ns-dialog-md {
+  width: min(620px, 92vw);
+}
+
+dialog.ns-dialog-lg {
+  width: min(860px, 92vw);
+  height: min(680px, 88vh);
+}
+
+.ns-dialog-surface {
+  width: 100%;
+  height: 100%;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.ns-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.ns-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.ns-modal-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ns-modal-subtitle {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.ns-modal-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+dialog.ns-palette-dialog {
+  margin: 12vh auto auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  width: min(560px, 92vw);
+  max-width: 92vw;
+  overflow: visible;
+  color: var(--text-primary);
+}
+
+dialog.ns-palette-dialog::backdrop {
+  background-color: var(--overlay-backdrop);
+  backdrop-filter: blur(3px);
+}
+
+.ns-quit-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background-color: var(--overlay-backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ns-palette-card {
+  width: 100%;
+  max-width: 560px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.ns-palette-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-palette-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.ns-palette-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.ns-palette-empty {
+  padding: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.ns-palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ns-palette-item.is-selected {
+  background-color: var(--bg-active);
+}
+
+.ns-palette-item-icon {
+  color: var(--text-secondary);
+  display: inline-flex;
+}
+
+.ns-palette-item-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-palette-item-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ns-palette-item-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-palette-item-tag {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ns-modal-card {
+  width: 100%;
+  max-width: 420px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.ns-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ns-modal-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ns-modal-body {
+  padding: 16px;
+}
+
+.ns-modal-message {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.ns-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+}
+
+.ns-entity-modal-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ns-first-edit-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 14px;
+  font-size: var(--fs-xs);
+  background-color: var(--color-warning-soft);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ns-first-edit-hint kbd {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+}

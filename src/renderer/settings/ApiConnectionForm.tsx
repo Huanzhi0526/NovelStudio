@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import {
-  CheckCircle2,
+  CheckCircle,
   Eye,
-  EyeOff,
-  Loader2,
-  RefreshCw,
-  Search,
-  Trash2,
+  EyeSlash,
+  CircleNotch,
+  ArrowsClockwise,
+  MagnifyingGlass,
+  Trash,
   XCircle
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import type {
   ApiConnectionSavePayload,
   ApiConnectionState,
@@ -271,7 +271,7 @@ export function ApiConnectionForm({
             onClick={() => setShowKey((v) => !v)}
             title={showKey ? "隐藏密钥" : "显示密钥"}
           >
-            {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+            {showKey ? <EyeSlash size={14} /> : <Eye size={14} />}
           </button>
           {editingConn?.hasApiKey && (
             <button
@@ -280,7 +280,7 @@ export function ApiConnectionForm({
               onClick={() => void handleClearKey()}
               title="清除已保存密钥"
             >
-              <Trash2 size={14} />
+              <Trash size={14} />
             </button>
           )}
         </div>
@@ -296,9 +296,9 @@ export function ApiConnectionForm({
             onClick={() => void handleFetchModels()}
           >
             {fetchingApiModels ? (
-              <Loader2 size={12} className="ns-spin" />
+              <CircleNotch size={12} className="ns-spin" />
             ) : (
-              <RefreshCw size={12} />
+              <ArrowsClockwise size={12} />
             )}
             <span>{fetchingApiModels ? "正在获取…" : "获取模型列表"}</span>
           </button>
@@ -306,7 +306,7 @@ export function ApiConnectionForm({
 
         {(filteredModels.length > 4 || modelSearch.trim()) && (
           <div className="ns-search-input-wrap">
-            <Search size={13} className="ns-search-icon" />
+            <MagnifyingGlass size={13} className="ns-search-icon" />
             <input
               type="text"
               className="ns-search-input"
@@ -374,7 +374,7 @@ export function ApiConnectionForm({
 
       {feedbackText && (
         <div className={`ns-test-feedback ${feedbackIsError ? "is-error" : "is-ok"}`}>
-          {feedbackIsError ? <XCircle size={14} /> : <CheckCircle2 size={14} />}
+          {feedbackIsError ? <XCircle size={14} /> : <CheckCircle size={14} />}
           <span>{feedbackText}</span>
         </div>
       )}
@@ -407,7 +407,7 @@ export function ApiConnectionForm({
           disabled={savingApiConnection || testingApiConnection || !name.trim() || !baseUrl.trim()}
           onClick={() => void handleTestAndSave()}
         >
-          {testingApiConnection && <Loader2 size={13} className="ns-spin" />}
+          {testingApiConnection && <CircleNotch size={13} className="ns-spin" />}
           <span>{testingApiConnection ? "正在测试…" : "测试连接并保存"}</span>
         </button>
       </div>

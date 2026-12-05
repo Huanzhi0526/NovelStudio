@@ -87,17 +87,24 @@ export class ExternalReferenceReader {
       )
       .all() as Array<{ work_id: string; title: string; vol_count: number; para_count: number }>;
 
-    const structCountStmt = this.tableSet.has("structures")
-      ? db.prepare(
-          `SELECT count(*) AS c FROM structures s JOIN volumes v USING(volume_id)
-           WHERE v.work_id = ? AND s.type NOT IN ('volume', 'frontmatter')`
+    const structCountByWork = new Map<string, number>();
+    if (this.tableSet.has("structures")) {
+      const countRows = db
+        .prepare(
+          `SELECT v.work_id, count(*) AS c
+           FROM structures s
+           JOIN volumes v USING(volume_id)
+           WHERE s.type NOT IN ('volume', 'frontmatter')
+           GROUP BY v.work_id`
         )
-      : null;
+        .all() as Array<{ work_id: string; c: number }>;
+      for (const cr of countRows) {
+        structCountByWork.set(cr.work_id, cr.c);
+      }
+    }
 
     return rows.map((r) => {
-      const chapCount = structCountStmt
-        ? ((structCountStmt.get(r.work_id) as { c: number } | undefined)?.c ?? 0)
-        : 0;
+      const chapCount = structCountByWork.get(r.work_id) ?? 0;
       return {
         workId: r.work_id,
         title: r.title,
@@ -404,10 +411,12 @@ export class ExternalReferenceReader {
       ? (db
           .prepare(
             `SELECT title, start, end FROM structures
-             WHERE volume_id = ? AND revision_id = ? AND type NOT IN ('volume', 'frontmatter')
+             WHERE volume_id = ? AND revision_id = ?
+               AND type NOT IN ('volume', 'frontmatter')
+               AND start <= ? AND end >= ?
              ORDER BY end - start`
           )
-          .all(revRow.volume_id, revRow.revision_id) as Array<{
+          .all(revRow.volume_id, revRow.revision_id, winEnd, winStart) as Array<{
           title: string | null;
           start: number;
           end: number;

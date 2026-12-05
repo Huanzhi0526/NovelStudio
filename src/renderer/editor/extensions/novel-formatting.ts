@@ -112,24 +112,35 @@ export function firstLineIndentExtension(enabled: boolean): Extension {
 
 export function typewriterExtension(enabled: boolean): Extension {
   if (!enabled) return [];
-  let rafId = 0;
+  return ViewPlugin.fromClass(
+    class {
+      private rafId = 0;
 
-  return EditorView.updateListener.of((update) => {
-    if (!update.selectionSet && !update.docChanged) return;
-    if (!update.view.hasFocus) return;
-    const head = update.state.selection.main.head;
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = requestAnimationFrame(() => {
-      rafId = 0;
-      const scroller = update.view.scrollDOM;
-      const coords = update.view.coordsAtPos(head);
-      if (!coords || !scroller) return;
-      const scrollerRect = scroller.getBoundingClientRect();
-      const targetCenter = scrollerRect.top + scrollerRect.height * 0.48;
-      const delta = coords.top - targetCenter;
-      if (Math.abs(delta) > 6) {
-        scroller.scrollTop += delta;
+      update(update: ViewUpdate): void {
+        if (!update.selectionSet && !update.docChanged) return;
+        if (!update.view.hasFocus) return;
+        const head = update.state.selection.main.head;
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.rafId = requestAnimationFrame(() => {
+          this.rafId = 0;
+          const scroller = update.view.scrollDOM;
+          const coords = update.view.coordsAtPos(head);
+          if (!coords || !scroller) return;
+          const scrollerRect = scroller.getBoundingClientRect();
+          const targetCenter = scrollerRect.top + scrollerRect.height * 0.48;
+          const delta = coords.top - targetCenter;
+          if (Math.abs(delta) > 6) {
+            scroller.scrollTop += delta;
+          }
+        });
       }
-    });
-  });
+
+      destroy(): void {
+        if (this.rafId) {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = 0;
+        }
+      }
+    }
+  );
 }

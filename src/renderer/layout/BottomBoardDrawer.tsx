@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowSquareOut,
   ArrowsInSimple,
@@ -7,18 +7,38 @@ import {
   ChartBar,
   PushPin
 } from "@phosphor-icons/react";
+import { countNovelNetWords } from "../../shared/markdown-clean";
 import { formatShortcut } from "../../shared/shortcut-label";
-import { BoardDrawerPanel } from "../board/BoardDrawerPanel";
 import { BoardPageTabs } from "../board/BoardPageTabs";
 import { useBoardStore } from "../stores/board-store";
 import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
-import { getActiveFileNetWords, useWorkspaceStore } from "../stores/workspace-store";
+import { useWorkspaceStore } from "../stores/workspace-store";
+
+const BoardDrawerPanel = lazy(() =>
+  import("../board/BoardDrawerPanel").then((m) => ({ default: m.BoardDrawerPanel }))
+);
+
+function ActiveFileWordCount({ activeRelPath }: { activeRelPath: string }) {
+  const content = useWorkspaceStore((s) => s.openFiles[activeRelPath]?.content);
+  const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
+  const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
+
+  const activeWords = useMemo(() => {
+    if (content === undefined) return 0;
+    return countNovelNetWords(content, { syntax: expansionSyntax, prefix: expansionPrefix });
+  }, [content, expansionPrefix, expansionSyntax]);
+
+  return (
+    <span className="ns-status-item">
+      本章净字数: <strong>{activeWords.toLocaleString("zh-CN")}</strong>
+    </span>
+  );
+}
 
 export function BottomBoardDrawer() {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const bookLocked = useWorkspaceStore((s) => s.bookLocked);
-  const openFiles = useWorkspaceStore((s) => s.openFiles);
   const activeRelPath = useWorkspaceStore((s) => s.activeRelPath);
   const bottomDrawerOpen = useWorkspaceStore((s) => s.bottomDrawerOpen);
   const bottomDrawerHeight = useWorkspaceStore((s) => s.bottomDrawerHeight);
@@ -30,22 +50,26 @@ export function BottomBoardDrawer() {
   const setBottomDrawerHeight = useWorkspaceStore((s) => s.setBottomDrawerHeight);
   const toggleBottomDrawerMaximized = useWorkspaceStore((s) => s.toggleBottomDrawerMaximized);
 
-  const board = useBoardStore((s) => s.board);
+  const activePageId = useBoardStore((s) => s.board?.activePageId);
   const saveStatus = useBoardStore((s) => s.saveStatus);
 
   const dragStartRef = useRef<{ y: number; height: number } | null>(null);
-  const writingStatsById = useEditorPrefsStore((s) => s.writingStatsById);
-  const expansionSyntax = useEditorPrefsStore((s) => s.expansionSyntax);
-  const expansionPrefix = useEditorPrefsStore((s) => s.expansionPrefix);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   const activeBook = snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
-  const activeWords = getActiveFileNetWords(
-    { openFiles, activeRelPath },
-    { syntax: expansionSyntax, prefix: expansionPrefix }
+  const activeBookKey = activeBook
+    ? normalizeBookCacheKey(activeBook.id, activeBook.bookRoot)
+    : null;
+  const activeBookStats = useEditorPrefsStore((s) =>
+    activeBookKey ? s.writingStatsById[activeBookKey] : undefined
   );
-  const activeBookStats = activeBook
-    ? writingStatsById[normalizeBookCacheKey(activeBook.id, activeBook.bookRoot)]
-    : undefined;
 
   const formatBookTotal = (words: number): string => {
     if (words >= 10000) {
@@ -57,6 +81,7 @@ export function BottomBoardDrawer() {
   const handleResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (bottomDrawerMaximized) return;
     e.preventDefault();
+    dragCleanupRef.current?.();
     dragStartRef.current = { y: e.clientY, height: bottomDrawerHeight };
     let rafId = 0;
     let latestY = e.clientY;
@@ -80,6 +105,9 @@ export function BottomBoardDrawer() {
     };
     const cleanup = () => {
       dragStartRef.current = null;
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -91,6 +119,7 @@ export function BottomBoardDrawer() {
       window.removeEventListener("pointercancel", cleanup);
     };
 
+    dragCleanupRef.current = cleanup;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", cleanup);
     window.addEventListener("pointercancel", cleanup);
@@ -102,7 +131,7 @@ export function BottomBoardDrawer() {
     const res = await api.window.openBoardPopout({
       bookId: activeBook?.id,
       bookRoot: activeBook?.bookRoot,
-      tab: board?.activePageId,
+      tab: activePageId,
       title: activeBook?.title
     });
     if (!res.ok) {
@@ -168,12 +197,14 @@ export function BottomBoardDrawer() {
           </div>
 
           <div className="ns-drawer-body ns-drawer-body-flush">
-            <BoardDrawerPanel
-              snapshot={snapshot}
-              activeBook={activeBook}
-              activeRelPath={activeRelPath}
-              isMaximized={bottomDrawerMaximized}
-            />
+            <Suspense fallback={<div className="ns-editor-empty">正在加载白板画布…</div>}>
+              <BoardDrawerPanel
+                snapshot={snapshot}
+                activeBook={activeBook}
+                activeRelPath={activeRelPath}
+                isMaximized={bottomDrawerMaximized}
+              />
+            </Suspense>
           </div>
         </section>
       )}
@@ -190,11 +221,7 @@ export function BottomBoardDrawer() {
             <span>白板</span>
           </button>
 
-          {activeRelPath && (
-            <span className="ns-status-item">
-              本章净字数: <strong>{activeWords.toLocaleString("zh-CN")}</strong>
-            </span>
-          )}
+          {activeRelPath && <ActiveFileWordCount activeRelPath={activeRelPath} />}
 
           {activeBookStats && (
             <span className="ns-status-item ns-status-muted">

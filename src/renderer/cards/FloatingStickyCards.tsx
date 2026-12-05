@@ -25,6 +25,7 @@ function FloatingStickyCardItem({
 
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
   const latestRef = useRef({ title: card.title, content: card.content, color: card.color });
   latestRef.current = { title, content, color: card.color };
 
@@ -55,6 +56,8 @@ function FloatingStickyCardItem({
 
   useEffect(() => {
     return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
       flushSaveRef.current();
       if (timerRef.current) clearTimeout(timerRef.current);
     };
@@ -90,8 +93,18 @@ function FloatingStickyCardItem({
     const onPointerUp = () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
     };
 
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = cleanup;
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
   };

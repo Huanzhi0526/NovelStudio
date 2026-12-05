@@ -17,6 +17,7 @@ import {
   SandboxError,
   writeBookConfigJson
 } from "./book-sandbox-fs";
+import { normalizeRenamePairs, rewriteBookRelPath } from "./path-remapper";
 
 const FORESHADOWS_REL_PATH = `${BOOK_CONFIG_DIR}/${FORESHADOWS_CONFIG_FILENAME}`;
 const MAX_FORESHADOW_ITEMS = 2_000;
@@ -43,22 +44,6 @@ function resolveRealBookDir(bookRoot: string): string {
     throw new SandboxError("BOOK_NOT_FOUND", `作品目录不存在: ${bookRoot}`);
   }
   return realpathSync(resolved);
-}
-
-function normalizeBookRel(raw: string): string {
-  return raw
-    .replace(/\\/g, "/")
-    .split("/")
-    .filter(Boolean)
-    .join("/");
-}
-
-function matchAndRewrite(current: string, fromNorm: string, toNorm: string): string | null {
-  if (current === fromNorm) return toNorm;
-  if (current.startsWith(`${fromNorm}/`)) {
-    return `${toNorm}${current.slice(fromNorm.length)}`;
-  }
-  return null;
 }
 
 export function createEmptyForeshadowStore(nowIso = new Date().toISOString()): BookForeshadowStore {
@@ -286,61 +271,24 @@ export function remapForeshadowPaths(
   store: BookForeshadowStore,
   pairs: readonly WorkspaceRenamedPair[]
 ): { store: BookForeshadowStore; changed: boolean } {
-  const normalizedPairs = pairs
-    .map((p) => ({
-      from: normalizeBookRel(p.from),
-      to: normalizeBookRel(p.to)
-    }))
-    .filter((p) => p.from && p.to && p.from !== p.to);
-
+  const normalizedPairs = normalizeRenamePairs(pairs);
   if (normalizedPairs.length === 0 || store.items.length === 0) {
     return { store, changed: false };
   }
-
-  const sortedPairs = [...normalizedPairs].sort((a, b) => b.from.length - a.from.length);
-  const sentinelPrefix = `__ns_foreshadow_sync_${randomUUID()}__`;
-  const phase2Map = new Map<string, string>();
-
-  const rewritePath = (rawPath: string | undefined): string | undefined => {
-    if (!rawPath) return rawPath;
-    const norm = normalizeBookRel(rawPath);
-
-    let staged = norm;
-    let matched = false;
-    for (let i = 0; i < sortedPairs.length; i++) {
-      const p = sortedPairs[i];
-      const hit = matchAndRewrite(norm, p.from, `${sentinelPrefix}${i}`);
-      if (hit !== null) {
-        staged = hit;
-        phase2Map.set(`${sentinelPrefix}${i}`, p.to);
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) return rawPath;
-
-    for (const [sentinel, finalTarget] of phase2Map.entries()) {
-      const resolved = matchAndRewrite(staged, sentinel, finalTarget);
-      if (resolved !== null) {
-        return resolved;
-      }
-    }
-    return rawPath;
-  };
 
   let changed = false;
   const next: BookForeshadowStore = structuredClone(store);
 
   for (const item of next.items) {
-    const updatedRel = rewritePath(item.relPath);
-    if (updatedRel && updatedRel !== item.relPath) {
-      item.relPath = updatedRel;
+    const relRes = rewriteBookRelPath(item.relPath, normalizedPairs, false);
+    if (relRes.changed) {
+      item.relPath = relRes.value;
       changed = true;
     }
     if (item.resolvedRelPath) {
-      const updatedResolved = rewritePath(item.resolvedRelPath);
-      if (updatedResolved && updatedResolved !== item.resolvedRelPath) {
-        item.resolvedRelPath = updatedResolved;
+      const resolvedRes = rewriteBookRelPath(item.resolvedRelPath, normalizedPairs, false);
+      if (resolvedRes.changed) {
+        item.resolvedRelPath = resolvedRes.value;
         changed = true;
       }
     }

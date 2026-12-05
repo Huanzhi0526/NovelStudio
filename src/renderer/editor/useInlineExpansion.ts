@@ -7,8 +7,6 @@ import type {
 } from "../../shared/types";
 import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import {
-  invokeExpansionGeneration,
-  makeExpansionRequestId,
   resolveMaterialsForQuickExpansion,
   useExpansionSessionHotkeys
 } from "./expansion-runner";
@@ -20,58 +18,26 @@ import {
   type EditorExpansionTarget
 } from "./extensions/expansion-targets";
 import {
-  extractPromptPreview,
   inlinePreviewField,
-  programmaticPreviewAnnotation,
-  registerInlinePreviewCallbacks,
-  setInlinePreviewEffect
+  registerInlinePreviewCallbacks
 } from "./extensions/inline-preview-field";
 import type { ExpansionKbCardRef, ExpansionModalSubmitPayload } from "./ExpansionModal";
-import type { ReviewBarStatus } from "./InlineReviewBar";
+import {
+  buildExpansionSessionSnapshot,
+  cancelSessionRequest,
+  clearSessionEscTimer,
+  createInternalExpansionSession,
+  dispatchInlinePreviewEffect,
+  formatExpansionCursorHint,
+  resolveCurrentExpansionTarget,
+  runExpansionSessionGeneration,
+  useExpansionChunkSubscription,
+  type ExpansionModalState,
+  type InlineExpansionSessionSnapshot,
+  type InternalExpansionSession
+} from "./inline-expansion-helpers";
 
-export interface InlineExpansionSessionSnapshot {
-  status: ReviewBarStatus;
-  promptPreview: string;
-  draftText: string;
-  versions: string[];
-  versionIdx: number;
-  escArmed: boolean;
-  errorMessage: string | null;
-  errorCode?: string;
-}
-
-export interface ExpansionModalState {
-  open: boolean;
-  target: EditorExpansionTarget | null;
-  chapterText: string;
-  initialUseMaterials?: boolean;
-  initialMaterials?: ResolvedMaterial[];
-  initialKbCards?: ExpansionKbCardRef[];
-  initialPromptOverride?: string;
-  initialExtraInstruction?: string;
-  initialTargetLength?: ExpansionTargetLength;
-  preserveDraft?: boolean;
-}
-
-interface InternalSession {
-  target: EditorExpansionTarget;
-  useMaterials: boolean;
-  materials: ResolvedMaterial[];
-  kbCards?: ExpansionKbCardRef[];
-  promptOverride?: string;
-  extraInstruction?: string;
-  targetLength: ExpansionTargetLength;
-  status: ReviewBarStatus;
-  draftText: string;
-  previousDraftText: string | null;
-  versions: string[];
-  versionIdx: number;
-  escArmedAt: number | null;
-  escTimer: ReturnType<typeof setTimeout> | null;
-  requestId: string | null;
-  errorMessage: string | null;
-  errorCode?: string;
-}
+export type { ExpansionModalState, InlineExpansionSessionSnapshot };
 
 export function useInlineExpansion(options: {
   viewRef: React.MutableRefObject<EditorView | null>;
@@ -90,48 +56,48 @@ export function useInlineExpansion(options: {
   const autoIncludeMaterials = useEditorPrefsStore((s) => s.autoIncludeMaterials);
   const setLastLostDraft = useEditorPrefsStore((s) => s.setLastLostDraft);
 
-  const sessionRef = useRef<InternalSession | null>(null);
+  const sessionRef = useRef<InternalExpansionSession | null>(null);
   const [snapshot, setSnapshot] = useState<InlineExpansionSessionSnapshot | null>(null);
-  const [modalState, setModalState] = useState<ExpansionModalState>({ open: false, target: null, chapterText: "" });
+  const [modalState, setModalState] = useState<ExpansionModalState>({
+    open: false,
+    target: null,
+    chapterText: ""
+  });
 
   const syncSnapshot = useCallback(() => {
-    const s = sessionRef.current;
-    if (!s) return setSnapshot(null);
-    setSnapshot({
-      status: s.status,
-      promptPreview: extractPromptPreview(s.target.originalSlice, s.promptOverride),
-      draftText: s.draftText,
-      versions: [...s.versions],
-      versionIdx: s.versionIdx,
-      escArmed: s.escArmedAt !== null,
-      errorMessage: s.errorMessage,
-      errorCode: s.errorCode
-    });
-  }, []);
-
-  const clearEscTimer = useCallback((s: InternalSession) => {
-    s.escArmedAt = null;
-    if (s.escTimer) {
-      clearTimeout(s.escTimer);
-      s.escTimer = null;
-    }
+    setSnapshot(buildExpansionSessionSnapshot(sessionRef.current));
   }, []);
 
   const dispatchPreview = useCallback(
-    (next: Parameters<typeof setInlinePreviewEffect.of>[0], opts?: { scrollIntoView?: boolean; programmaticClear?: boolean }) => {
-      const view = viewRef.current;
-      if (!view) return;
-      try {
-        const effects = [
-          setInlinePreviewEffect.of(next),
-          ...(opts?.scrollIntoView && next ? [EditorView.scrollIntoView(next.from, { y: "center" })] : [])
-        ];
-        view.dispatch({ effects, annotations: opts?.programmaticClear ? programmaticPreviewAnnotation.of(true) : undefined });
-      } catch {
-        // view already destroyed
-      }
-    },
+    (
+      next: Parameters<typeof dispatchInlinePreviewEffect>[1],
+      opts?: { scrollIntoView?: boolean; programmaticClear?: boolean }
+    ) => dispatchInlinePreviewEffect(viewRef.current, next, opts),
     [viewRef]
+  );
+
+  const getCurrentTarget = useCallback(
+    (s: InternalExpansionSession) => resolveCurrentExpansionTarget(viewRef.current, s),
+    [viewRef]
+  );
+
+  const applySessionStatusPreview = useCallback(
+    (s: InternalExpansionSession, status: "ready" | "editing", scrollIntoView = false) => {
+      const cur = getCurrentTarget(s);
+      s.status = status;
+      dispatchPreview(
+        {
+          from: cur.from,
+          to: cur.to,
+          originalSlice: cur.originalSlice,
+          status,
+          draftText: s.draftText
+        },
+        scrollIntoView ? { scrollIntoView: true } : undefined
+      );
+      syncSnapshot();
+    },
+    [dispatchPreview, getCurrentTarget, syncSnapshot]
   );
 
   const cleanupSession = useCallback(
@@ -139,12 +105,8 @@ export function useInlineExpansion(options: {
       const s = sessionRef.current;
       if (!s) return;
       sessionRef.current = null;
-      clearEscTimer(s);
-      if (s.requestId && window.novelApi) {
-        const rid = s.requestId;
-        s.requestId = null;
-        void window.novelApi.expansion.cancel(rid).catch(() => {});
-      }
+      clearSessionEscTimer(s);
+      cancelSessionRequest(s);
       const view = viewRef.current;
       const field = view?.state.field(inlinePreviewField, false);
       const from = field?.from ?? s.target.from;
@@ -156,11 +118,11 @@ export function useInlineExpansion(options: {
       }
       syncSnapshot();
     },
-    [clearEscTimer, dispatchPreview, syncSnapshot, viewRef]
+    [dispatchPreview, syncSnapshot, viewRef]
   );
 
   const saveLostDraft = useCallback(
-    (s: InternalSession): boolean => {
+    (s: InternalExpansionSession): boolean => {
       if ((s.status === "ready" || s.status === "editing") && s.draftText.trim()) {
         setLastLostDraft(s.draftText);
         return true;
@@ -170,94 +132,20 @@ export function useInlineExpansion(options: {
     [setLastLostDraft]
   );
 
-  const getCurrentTarget = useCallback(
-    (s: InternalSession): EditorExpansionTarget => {
-      const field = viewRef.current?.state.field(inlinePreviewField, false);
-      return field ? { ...s.target, from: field.from, to: field.to, originalSlice: field.originalSlice } : s.target;
-    },
-    [viewRef]
-  );
-
   const runGeneration = useCallback(
-    async (s: InternalSession) => {
-      const view = viewRef.current;
-      if (!view) return;
-      s.target = getCurrentTarget(s);
-      clearEscTimer(s);
-
-      const requestId = makeExpansionRequestId();
-      s.requestId = requestId;
-      s.status = "generating";
-      s.errorMessage = null;
-      s.errorCode = undefined;
-
-      dispatchPreview(
-        {
-          from: s.target.from,
-          to: s.target.to,
-          originalSlice: s.target.originalSlice,
-          status: "generating",
-          draftText: "",
-          promptPreview: extractPromptPreview(s.target.originalSlice, s.promptOverride)
-        },
-        { scrollIntoView: true }
-      );
-      syncSnapshot();
-
-      const res = await invokeExpansionGeneration({
-        requestId,
+    async (session: InternalExpansionSession) => {
+      await runExpansionSessionGeneration({
+        session,
+        getCurrentSession: () => sessionRef.current,
+        getView: () => viewRef.current,
         activeBook,
-        chapterTitle: chapterName,
-        chapterRelPath: relPath,
-        chapterText: view.state.doc.toString(),
-        target: s.target,
-        useMaterials: s.useMaterials,
-        materials: s.materials,
-        kbCardDocIds: s.kbCards?.map((c) => c.docId),
-        promptOverride: s.promptOverride,
-        extraInstruction: s.extraInstruction,
-        targetLength: s.targetLength
+        chapterName,
+        relPath,
+        syncSnapshot,
+        cleanupSession
       });
-
-      if (sessionRef.current !== s || s.requestId !== requestId) return;
-      s.requestId = null;
-
-      if (!res.ok) {
-        if (res.code === "CANCELLED") return;
-        s.errorCode = res.code;
-        s.errorMessage = res.error;
-        if (s.previousDraftText !== null) {
-          const cur = getCurrentTarget(s);
-          s.draftText = s.previousDraftText;
-          s.status = "ready";
-          dispatchPreview({ from: cur.from, to: cur.to, originalSlice: cur.originalSlice, status: "ready", draftText: s.draftText });
-        } else {
-          s.status = "error";
-          dispatchPreview(null, { programmaticClear: true });
-        }
-        syncSnapshot();
-        return;
-      }
-
-      const activeField = viewRef.current?.state.field(inlinePreviewField, false);
-      if (!activeField) return cleanupSession({ clearDecoration: false, restoreSelection: false });
-
-      s.target = { ...s.target, from: activeField.from, to: activeField.to, originalSlice: activeField.originalSlice };
-      s.versions.push(res.text);
-      s.versionIdx = s.versions.length - 1;
-      s.draftText = res.text;
-      s.previousDraftText = res.text;
-      s.status = "ready";
-      s.errorMessage = null;
-      s.errorCode = undefined;
-
-      dispatchPreview(
-        { from: activeField.from, to: activeField.to, originalSlice: activeField.originalSlice, status: "ready", draftText: s.draftText },
-        { scrollIntoView: true }
-      );
-      syncSnapshot();
     },
-    [activeBook, chapterName, cleanupSession, clearEscTimer, dispatchPreview, getCurrentTarget, relPath, syncSnapshot, viewRef]
+    [activeBook, chapterName, cleanupSession, relPath, syncSnapshot, viewRef]
   );
 
   const startSession = useCallback(
@@ -273,36 +161,16 @@ export function useInlineExpansion(options: {
     }) => {
       const view = viewRef.current;
       if (!view) return;
-      if (params.target.to > view.state.doc.length || view.state.sliceDoc(params.target.from, params.target.to) !== params.target.originalSlice) {
+      if (
+        params.target.to > view.state.doc.length ||
+        view.state.sliceDoc(params.target.from, params.target.to) !== params.target.originalSlice
+      ) {
         notify("正文或括号选区已发生变化，请重新触发扩写。");
         return;
       }
-
       const prev = params.preserveDraft ? sessionRef.current : null;
-      const previousDraftText = prev ? (prev.status === "ready" || prev.status === "editing" ? prev.draftText : prev.previousDraftText) : null;
-      const preservedVersions = prev ? [...prev.versions] : [];
-      const preservedIdx = prev ? prev.versionIdx : -1;
-
       cleanupSession({ clearDecoration: true, restoreSelection: false });
-      const session: InternalSession = {
-        target: { ...params.target },
-        useMaterials: params.useMaterials,
-        materials: params.materials.map((m) => ({ ...m })),
-        kbCards: params.kbCards ? params.kbCards.map((c) => ({ ...c })) : undefined,
-        promptOverride: params.promptOverride,
-        extraInstruction: params.extraInstruction,
-        targetLength: params.targetLength,
-        status: "generating",
-        draftText: previousDraftText ?? "",
-        previousDraftText,
-        versions: preservedVersions,
-        versionIdx: preservedIdx,
-        escArmedAt: null,
-        escTimer: null,
-        requestId: null,
-        errorMessage: null
-      };
-
+      const session = createInternalExpansionSession(params, prev);
       sessionRef.current = session;
       syncSnapshot();
       void runGeneration(session);
@@ -314,14 +182,19 @@ export function useInlineExpansion(options: {
     const s = sessionRef.current;
     const view = viewRef.current;
     if (!s || !view) return;
-    clearEscTimer(s);
+    clearSessionEscTimer(s);
     const finalText = s.draftText.trim();
     if (!finalText) {
       s.errorMessage = "扩写正文不能为空，请微调或重新生成。";
       return syncSnapshot();
     }
     const cur = getCurrentTarget(s);
-    const res = applyAtomicExpansion(view, { from: cur.from, to: cur.to, originalSlice: cur.originalSlice, insertText: finalText });
+    const res = applyAtomicExpansion(view, {
+      from: cur.from,
+      to: cur.to,
+      originalSlice: cur.originalSlice,
+      insertText: finalText
+    });
     if (!res.ok) {
       s.errorMessage = res.error ?? "替换失败，请检查正文是否已变化。";
       return syncSnapshot();
@@ -330,7 +203,7 @@ export function useInlineExpansion(options: {
     cleanupSession({ clearDecoration: false, restoreSelection: false });
     view.focus();
     notify("已采纳扩写（Ctrl+Z 可单步撤回）");
-  }, [cleanupSession, clearEscTimer, getCurrentTarget, notify, onContentCommitted, syncSnapshot, viewRef]);
+  }, [cleanupSession, getCurrentTarget, notify, onContentCommitted, syncSnapshot, viewRef]);
 
   const discard = useCallback(() => {
     if (sessionRef.current) saveLostDraft(sessionRef.current);
@@ -340,53 +213,39 @@ export function useInlineExpansion(options: {
   const stopGenerating = useCallback(() => {
     const s = sessionRef.current;
     if (!s) return;
-    const rid = s.requestId;
-    s.requestId = null;
-    if (rid && window.novelApi) void window.novelApi.expansion.cancel(rid).catch(() => {});
+    cancelSessionRequest(s);
     if (s.previousDraftText !== null) {
-      const cur = getCurrentTarget(s);
       s.draftText = s.previousDraftText;
-      s.status = "ready";
       s.errorMessage = null;
-      dispatchPreview({ from: cur.from, to: cur.to, originalSlice: cur.originalSlice, status: "ready", draftText: s.draftText });
-      syncSnapshot();
+      applySessionStatusPreview(s, "ready");
     } else {
       cleanupSession({ clearDecoration: true, restoreSelection: true });
     }
-  }, [cleanupSession, dispatchPreview, getCurrentTarget, syncSnapshot]);
+  }, [applySessionStatusPreview, cleanupSession]);
 
   const exitEditing = useCallback(() => {
     const s = sessionRef.current;
     if (!s || s.status !== "editing") return;
-    clearEscTimer(s);
-    const cur = getCurrentTarget(s);
-    s.status = "ready";
-    dispatchPreview({ from: cur.from, to: cur.to, originalSlice: cur.originalSlice, status: "ready", draftText: s.draftText });
-    syncSnapshot();
-  }, [clearEscTimer, dispatchPreview, getCurrentTarget, syncSnapshot]);
+    clearSessionEscTimer(s);
+    applySessionStatusPreview(s, "ready");
+  }, [applySessionStatusPreview]);
 
   const toggleEditing = useCallback(() => {
     const s = sessionRef.current;
     if (!s) return;
     if (s.status === "editing") return exitEditing();
-    clearEscTimer(s);
-    const cur = getCurrentTarget(s);
-    s.status = "editing";
-    dispatchPreview({ from: cur.from, to: cur.to, originalSlice: cur.originalSlice, status: "editing", draftText: s.draftText });
-    syncSnapshot();
-  }, [clearEscTimer, dispatchPreview, exitEditing, getCurrentTarget, syncSnapshot]);
+    clearSessionEscTimer(s);
+    applySessionStatusPreview(s, "editing");
+  }, [applySessionStatusPreview, exitEditing]);
 
   const regenerate = useCallback(() => {
     const s = sessionRef.current;
     if (!s) return;
-    clearEscTimer(s);
-    if (s.requestId && window.novelApi) {
-      void window.novelApi.expansion.cancel(s.requestId).catch(() => {});
-      s.requestId = null;
-    }
+    clearSessionEscTimer(s);
+    cancelSessionRequest(s);
     if (s.status === "ready" || s.status === "editing") s.previousDraftText = s.draftText;
     void runGeneration(s);
-  }, [clearEscTimer, runGeneration]);
+  }, [runGeneration]);
 
   const switchVersion = useCallback(
     (delta: -1 | 1) => {
@@ -394,29 +253,28 @@ export function useInlineExpansion(options: {
       if (!s || s.versions.length <= 1) return;
       const nextIdx = s.versionIdx + delta;
       if (nextIdx < 0 || nextIdx >= s.versions.length) return;
-      clearEscTimer(s);
+      clearSessionEscTimer(s);
       s.versionIdx = nextIdx;
       s.draftText = s.versions[nextIdx];
       s.previousDraftText = s.draftText;
-      s.status = "ready";
-      const cur = getCurrentTarget(s);
-      dispatchPreview({ from: cur.from, to: cur.to, originalSlice: cur.originalSlice, status: "ready", draftText: s.draftText }, { scrollIntoView: true });
-      syncSnapshot();
+      applySessionStatusPreview(s, "ready", true);
     },
-    [clearEscTimer, dispatchPreview, getCurrentTarget, syncSnapshot]
+    [applySessionStatusPreview]
   );
 
   const scrollToPreview = useCallback(() => {
     const s = sessionRef.current;
     const view = viewRef.current;
-    if (s && view) view.dispatch({ effects: EditorView.scrollIntoView(getCurrentTarget(s).from, { y: "center" }) });
+    if (s && view) {
+      view.dispatch({ effects: EditorView.scrollIntoView(getCurrentTarget(s).from, { y: "center" }) });
+    }
   }, [getCurrentTarget, viewRef]);
 
   const reopenSettingsModal = useCallback(() => {
     const s = sessionRef.current;
     const view = viewRef.current;
     if (!s || !view) return;
-    clearEscTimer(s);
+    clearSessionEscTimer(s);
     setModalState({
       open: true,
       target: getCurrentTarget(s),
@@ -429,51 +287,13 @@ export function useInlineExpansion(options: {
       initialTargetLength: s.targetLength,
       preserveDraft: true
     });
-  }, [clearEscTimer, getCurrentTarget, viewRef]);
+  }, [getCurrentTarget, viewRef]);
 
-  const triggerAtCursor = useCallback(
-    async (forceModal: boolean) => {
-      const view = viewRef.current;
-      if (!view) return;
-      const target = findExpansionTargetInView(view, { syntax: expansionSyntax, prefix: expansionPrefix });
-      if (!target) {
-        notify(
-          expansionSyntax === "prefixed"
-            ? `请将光标置于 (${expansionPrefix}: 提示) 括号内再触发扩写`
-            : expansionSyntax === "double"
-              ? "请将光标置于 ((提示)) 双括号内再触发扩写"
-              : "请将光标置于 (提示) 括号内或选中整对括号"
-        );
-        return;
-      }
+  const startOrPromptTarget = useCallback(
+    async (view: EditorView, target: EditorExpansionTarget, forceModal: boolean) => {
       if (forceModal || !expansionQuickMode) {
-        return setModalState({ open: true, target, chapterText: view.state.doc.toString(), preserveDraft: false });
-      }
-      const materials = await resolveMaterialsForQuickExpansion(activeBook, autoIncludeMaterials, target, view.state.doc.toString());
-      startSession({ target, useMaterials: Boolean(autoIncludeMaterials && activeBook), materials, targetLength: expansionDefaultLength, preserveDraft: false });
-    },
-    [activeBook, autoIncludeMaterials, expansionDefaultLength, expansionPrefix, expansionQuickMode, expansionSyntax, notify, startSession, viewRef]
-  );
-
-  const triggerForRange = useCallback(
-    async (from: number, to: number, forceModal = false) => {
-      const view = viewRef.current;
-      if (!view) return;
-      const target = findExplicitBracketTargetInView(view, from, to, {
-        syntax: expansionSyntax,
-        prefix: expansionPrefix
-      });
-      if (!target) {
-        notify("请选中完整括号指令后再触发 AI 扩写");
+        setModalState({ open: true, target, chapterText: view.state.doc.toString(), preserveDraft: false });
         return;
-      }
-      if (forceModal || !expansionQuickMode) {
-        return setModalState({
-          open: true,
-          target,
-          chapterText: view.state.doc.toString(),
-          preserveDraft: false
-        });
       }
       const materials = await resolveMaterialsForQuickExpansion(
         activeBook,
@@ -489,7 +309,38 @@ export function useInlineExpansion(options: {
         preserveDraft: false
       });
     },
-    [activeBook, autoIncludeMaterials, expansionDefaultLength, expansionPrefix, expansionQuickMode, expansionSyntax, notify, startSession, viewRef]
+    [activeBook, autoIncludeMaterials, expansionDefaultLength, expansionQuickMode, startSession]
+  );
+
+  const triggerAtCursor = useCallback(
+    async (forceModal: boolean) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const target = findExpansionTargetInView(view, { syntax: expansionSyntax, prefix: expansionPrefix });
+      if (!target) {
+        notify(formatExpansionCursorHint(expansionSyntax, expansionPrefix));
+        return;
+      }
+      await startOrPromptTarget(view, target, forceModal);
+    },
+    [expansionPrefix, expansionSyntax, notify, startOrPromptTarget, viewRef]
+  );
+
+  const triggerForRange = useCallback(
+    async (from: number, to: number, forceModal = false) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const target = findExplicitBracketTargetInView(view, from, to, {
+        syntax: expansionSyntax,
+        prefix: expansionPrefix
+      });
+      if (!target) {
+        notify("请选中完整括号指令后再触发 AI 扩写");
+        return;
+      }
+      await startOrPromptTarget(view, target, forceModal);
+    },
+    [expansionPrefix, expansionSyntax, notify, startOrPromptTarget, viewRef]
   );
 
   const handleModalSubmit = useCallback(
@@ -528,7 +379,9 @@ export function useInlineExpansion(options: {
           if (!s) return;
           const hadDraft = saveLostDraft(s);
           cleanupSession({ clearDecoration: false, restoreSelection: false });
-          if (hadDraft) notify("扩写预览已取消（正文被修改）。可在命令面板「复制上次未采纳的扩写」找回。");
+          if (hadDraft) {
+            notify("扩写预览已取消（正文被修改）。可在命令面板「复制上次未采纳的扩写」找回。");
+          }
         }
       });
     },
@@ -540,7 +393,7 @@ export function useInlineExpansion(options: {
     if (!s) return;
     const now = Date.now();
     if (s.escArmedAt !== null && now - s.escArmedAt < 1500) return discard();
-    clearEscTimer(s);
+    clearSessionEscTimer(s);
     s.escArmedAt = now;
     s.escTimer = setTimeout(() => {
       if (sessionRef.current === s) {
@@ -550,7 +403,7 @@ export function useInlineExpansion(options: {
       }
     }, 1500);
     syncSnapshot();
-  }, [clearEscTimer, discard, syncSnapshot]);
+  }, [discard, syncSnapshot]);
 
   useExpansionSessionHotkeys({
     modalOpen: modalState.open,
@@ -562,27 +415,12 @@ export function useInlineExpansion(options: {
     onReadyEsc: handleReadyEsc
   });
 
-  useEffect(() => {
-    const api = typeof window !== "undefined" ? window.novelApi : undefined;
-    if (!api?.onExpansionChunk) return;
-    return api.onExpansionChunk((ev) => {
-      const s = sessionRef.current;
-      if (!s || s.status !== "generating" || s.requestId !== ev.requestId) return;
-      s.draftText = ev.accumulated;
-      const cur = getCurrentTarget(s);
-      dispatchPreview({
-        from: cur.from,
-        to: cur.to,
-        originalSlice: cur.originalSlice,
-        status: "generating",
-        draftText: ev.accumulated,
-        promptPreview: extractPromptPreview(cur.originalSlice, s.promptOverride)
-      });
-      syncSnapshot();
-    });
-  }, [dispatchPreview, getCurrentTarget, syncSnapshot]);
+  useExpansionChunkSubscription({ sessionRef, viewRef, syncSnapshot });
 
-  useEffect(() => () => cleanupSession({ clearDecoration: true, restoreSelection: false }), [cleanupSession]);
+  useEffect(
+    () => () => cleanupSession({ clearDecoration: true, restoreSelection: false }),
+    [cleanupSession]
+  );
 
   return {
     snapshot,

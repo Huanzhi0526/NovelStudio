@@ -5,9 +5,11 @@ import { stripDocExtension } from "../../shared/doc-templates";
 import type { DraftRecoveryEntry, ThemeMode } from "../../shared/types";
 import { NovelEditorPane, type StandaloneEditorBuffer } from "../editor/NovelEditorPane";
 import { useCardStore } from "../stores/card-store";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { resolveBookIdForRelPath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { UnsavedChangesDialog } from "./UnsavedChangesModal";
+import { usePopoutFileSync, type PopoutCloseModalState } from "./usePopoutFileSync";
 
 export interface PopoutWindowProps {
   relPath: string;
@@ -26,11 +28,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const [recoverableDraft, setRecoverableDraft] = useState<DraftRecoveryEntry | null>(null);
   const [recoveredFromDraft, setRecoveredFromDraft] = useState(false);
   const [quittingLocked, setQuittingLocked] = useState(false);
-  const [closeModal, setCloseModal] = useState<{
-    requestId: string;
-    reason: "close" | "quit";
-    error?: string | null;
-  } | null>(null);
+  const [closeModal, setCloseModal] = useState<PopoutCloseModalState>(null);
 
   const initWorkspace = useWorkspaceStore((s) => s.init);
   const snapshot = useWorkspaceStore((s) => s.snapshot);
@@ -40,15 +38,38 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
   const dirty = content !== savedContent;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
   const latestContentRef = useRef(content);
   latestContentRef.current = content;
   const closeModalOpenRef = useRef(false);
   closeModalOpenRef.current = closeModal !== null;
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftMaxWaitStartRef = useRef<number | null>(null);
   const contentHashRef = useRef<string | undefined>(undefined);
   const boundWorkspaceRootRef = useRef<string | undefined>(undefined);
   const currentRelPathRef = useRef(currentRelPath);
   currentRelPathRef.current = currentRelPath;
+
+  const showFlash = useCallback((msg: string, ms = 2400) => {
+    setFlash(msg);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => {
+      flashTimerRef.current = null;
+      setFlash(null);
+    }, ms);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) {
+        clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setCurrentRelPath(relPath);
@@ -63,9 +84,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     if (!api) return;
     if (!silent) setLoading(true);
     const res = await api.file.read(targetRelPath, boundWorkspaceRootRef.current);
-    if (currentRelPathRef.current !== targetRelPath) {
-      return;
-    }
+    if (currentRelPathRef.current !== targetRelPath) return;
     if (!res.ok) {
       if (!silent) {
         setError(res.error);
@@ -76,9 +95,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     if (res.data.workspaceRoot && !boundWorkspaceRootRef.current) {
       boundWorkspaceRootRef.current = res.data.workspaceRoot;
     }
-    if (silent && dirtyRef.current) {
-      return;
-    }
+    if (silent && dirtyRef.current) return;
     contentHashRef.current = res.data.contentHash;
     setContent(res.data.content);
     setSavedContent(res.data.content);
@@ -98,99 +115,29 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     }
   }, []);
 
-  useEffect(() => {
-    const api = window.novelApi;
-    if (!api) return;
-
-    void initWorkspace({ restoreSession: false, attachCurrentWorkspace: true });
-    const unsubCards = initCardsSubscription();
-    void api.workspace.getSettings().then((res) => {
-      if (res.ok) setTheme(res.data.theme);
-    });
-    void loadFile(relPath);
-
-    const unsubTheme = api.onThemeChanged((nextTheme) => setTheme(nextTheme));
-    const unsubWs = api.onWorkspaceChanged((events) => {
-      for (const ev of events) {
-        if (
-          ev.workspaceRoot &&
-          boundWorkspaceRootRef.current &&
-          ev.workspaceRoot !== boundWorkspaceRootRef.current
-        ) {
-          continue;
-        }
-        if (ev.relPath === currentRelPathRef.current && ev.type === "change" && !dirtyRef.current) {
-          void loadFile(currentRelPathRef.current, true);
-          break;
-        }
-        if (ev.relPath.replace(/\\/g, "/").endsWith(".novel-studio/cards.json")) {
-          const curBookRoot = useCardStore.getState().bookRoot;
-          const curBookId = useCardStore.getState().bookId;
-          if (curBookId && curBookRoot) {
-            void useCardStore.getState().loadCards(curBookId, curBookRoot);
-          }
-        }
-      }
-    });
-    const unsubRenamed = api.onEntriesRenamed((ev) => {
-      if (
-        boundWorkspaceRootRef.current &&
-        ev.workspaceRoot !== boundWorkspaceRootRef.current
-      ) {
-        return;
-      }
-      const cur = currentRelPathRef.current;
-      for (const pair of ev.pairs) {
-        let nextRel: string | null = null;
-        if (cur === pair.from) {
-          nextRel = pair.to;
-        } else if (cur.startsWith(`${pair.from}/`)) {
-          nextRel = `${pair.to}${cur.slice(pair.from.length)}`;
-        }
-        if (nextRel && nextRel !== cur) {
-          currentRelPathRef.current = nextRel;
-          setCurrentRelPath(nextRel);
-          const nextName = stripDocExtension(nextRel.split("/").pop() ?? nextRel);
-          document.title = `${nextName} - ${APP_NAME}`;
-          break;
-        }
-      }
-    });
-
-    const unsubClose = api.onWindowCloseCheck((payload) => {
-      void api.window.ackCloseCheck({ requestId: payload.requestId });
-      if (closeModalOpenRef.current) {
-        void api.window.confirmClose({
-          requestId: payload.requestId,
-          allow: false
-        });
-        return;
-      }
-      if (!dirtyRef.current) {
-        if (payload.reason === "quit") {
-          setQuittingLocked(true);
-        }
-        void api.window.confirmClose({
-          requestId: payload.requestId,
-          allow: true
-        });
-        return;
-      }
-      setCloseModal({ requestId: payload.requestId, reason: payload.reason, error: null });
-    });
-    const unsubQuitCancelled = api.onQuitCancelled(() => {
-      setQuittingLocked(false);
-    });
-
-    return () => {
-      unsubCards();
-      unsubTheme();
-      unsubWs();
-      unsubRenamed();
-      unsubClose();
-      unsubQuitCancelled();
-    };
-  }, [relPath, loadFile, initWorkspace, initCardsSubscription]);
+  usePopoutFileSync({
+    relPath,
+    currentRelPath,
+    content,
+    dirty,
+    loading,
+    error,
+    dirtyRef,
+    closeModalOpenRef,
+    draftMaxWaitStartRef,
+    contentHashRef,
+    boundWorkspaceRootRef,
+    currentRelPathRef,
+    initWorkspace,
+    initCardsSubscription,
+    loadFile,
+    showFlash,
+    setTheme,
+    setError,
+    setCurrentRelPath,
+    setQuittingLocked,
+    setCloseModal
+  });
 
   useEffect(() => {
     if (!snapshot) return;
@@ -199,50 +146,16 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     if (book) {
       useWorkspaceStore.getState().setActiveBook(book.id);
       void loadCards(book.id, book.bookRoot);
+      void useEditorPrefsStore.getState().loadBookContextData(book.id, book.bookRoot);
     }
   }, [snapshot, currentRelPath, loadCards]);
 
-  // Report live dirty state to main process so export modal in main window can warn about popout edits
-  useEffect(() => {
-    const api = window.novelApi;
-    if (!api?.window?.reportDirtyState) return;
-    void api.window.reportDirtyState({ dirty, relPath: currentRelPath });
-  }, [dirty, currentRelPath]);
-
-  // Background crash-recovery draft write (1.2s debounce with 5s maxWait)
-  useEffect(() => {
-    const api = window.novelApi;
-    const wsRoot = boundWorkspaceRootRef.current;
-    if (!api?.drafts || !wsRoot || loading || error || !dirty) {
-      draftMaxWaitStartRef.current = null;
-      return;
-    }
-
-    const now = Date.now();
-    if (draftMaxWaitStartRef.current === null) {
-      draftMaxWaitStartRef.current = now;
-    }
-    const elapsed = now - draftMaxWaitStartRef.current;
-    const delay = elapsed >= 5000 ? 0 : Math.min(1200, 5000 - elapsed);
-
-    const timer = setTimeout(() => {
-      draftMaxWaitStartRef.current = null;
-      void api.drafts.save({
-        workspaceRoot: wsRoot,
-        relPath: currentRelPathRef.current,
-        baseContentHash: contentHashRef.current,
-        content
-      });
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [content, dirty, error, loading]);
-
   const handleSave = useCallback(async (): Promise<boolean> => {
     const api = window.novelApi;
-    if (!api || loading || saving) return false;
+    if (!api || loadingRef.current || savingRef.current) return false;
     setSaving(true);
     const reqRelPath = currentRelPathRef.current;
-    const targetContent = content;
+    const targetContent = latestContentRef.current;
     const res = await api.file.write({
       relPath: reqRelPath,
       content: targetContent,
@@ -251,14 +164,11 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     });
     setSaving(false);
     if (!res.ok) {
-      setFlash(res.error);
-      setTimeout(() => setFlash(null), 4000);
+      showFlash(res.error, 4000);
       setCloseModal((prev) => (prev ? { ...prev, error: res.error } : prev));
       return false;
     }
-    if (currentRelPathRef.current !== reqRelPath) {
-      return false;
-    }
+    if (currentRelPathRef.current !== reqRelPath) return false;
     contentHashRef.current = res.data.contentHash;
     setSavedContent(targetContent);
     setLastSavedAt(new Date().toISOString());
@@ -267,15 +177,11 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
     setRecoveredFromDraft(false);
     const stillDirty = latestContentRef.current !== targetContent;
     if (boundWorkspaceRootRef.current && api.drafts && !stillDirty) {
-      void api.drafts.clear({
-        workspaceRoot: boundWorkspaceRootRef.current,
-        relPath: reqRelPath
-      });
+      void api.drafts.clear({ workspaceRoot: boundWorkspaceRootRef.current, relPath: reqRelPath });
     }
-    setFlash("已保存");
-    setTimeout(() => setFlash(null), 2000);
+    showFlash("已保存", 2000);
     return true;
-  }, [content, loading, saving]);
+  }, [showFlash]);
 
   const standaloneBuffer = useMemo<StandaloneEditorBuffer>(
     () => ({
@@ -290,7 +196,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       saving,
       error: error ?? undefined,
       onChange: setContent,
-      onSave: async () => handleSave(),
+      onSave: handleSave,
       onRestored: (restoredContent, contentHash) => {
         if (contentHash) contentHashRef.current = contentHash;
         setContent(restoredContent);
@@ -298,10 +204,7 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
         setRecoveredFromDraft(false);
         setError(null);
       },
-      onNotify: (msg) => {
-        setFlash(msg);
-        setTimeout(() => setFlash(null), 2400);
-      }
+      onNotify: (msg) => showFlash(msg, 2400)
     }),
     [
       content,
@@ -313,7 +216,8 @@ export function PopoutWindow({ relPath }: PopoutWindowProps) {
       loading,
       recoveredFromDraft,
       savedContent,
-      saving
+      saving,
+      showFlash
     ]
   );
 

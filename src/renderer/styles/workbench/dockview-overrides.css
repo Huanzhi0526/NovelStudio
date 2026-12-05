@@ -1,0 +1,440 @@
+/* Center Dockview Theme Mapping, Welcome View, Editor Subbar & Split Compare Dock */
+
+/* Center Dockview & Editor */
+.ns-center-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.ns-center-editor-area {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.ns-dockview-host {
+  width: 100%;
+  height: 100%;
+}
+
+/* Dockview Theme Mapping to tokens.css */
+.dockview-theme-novel-studio {
+  --dv-group-view-background-color: var(--bg-canvas);
+  --dv-tabs-and-actions-container-background-color: var(--bg-elevated);
+  --dv-tabs-and-actions-container-height: 34px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--bg-surface);
+  --dv-activegroup-visiblepanel-tab-color: var(--text-primary);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-secondary);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg-surface);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-secondary);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-tab-divider-color: var(--border-subtle);
+  --dv-separator-border: var(--border-subtle);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--accent-primary);
+  --dv-drag-over-background-color: var(--accent-soft);
+  --dv-drag-over-border: 1px dashed var(--accent-primary);
+  --dv-drag-over-border-color: var(--accent-primary);
+  --dv-icon-hover-background-color: var(--bg-hover);
+  --dv-scrollbar-background-color: var(--scrollbar-thumb);
+  --dv-floating-border: 1px solid var(--border-default);
+  --dv-floating-box-shadow: var(--shadow-lg);
+}
+
+.ns-watermark {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.ns-watermark h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.ns-watermark p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.ns-watermark-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+/* Welcome View */
+.ns-welcome-host {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  overflow-y: auto;
+  background-image: var(--welcome-glow);
+}
+
+.ns-welcome-card {
+  width: 100%;
+  max-width: 660px;
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-md);
+}
+
+.ns-welcome-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ns-welcome-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-soft);
+  color: var(--accent-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ns-welcome-hero h1 {
+  margin: 0;
+  font-family: var(--font-editor);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ns-welcome-hero p {
+  margin: 4px 0 0;
+  font-size: var(--fs-md);
+  color: var(--text-secondary);
+}
+
+.ns-welcome-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.ns-recent-section {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ns-recent-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.ns-recent-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ns-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-recent-row:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border-default);
+}
+
+.ns-recent-remove-btn {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.ns-recent-row:hover .ns-recent-remove-btn,
+.ns-recent-remove-btn:focus-visible {
+  opacity: 1;
+}
+
+.ns-welcome-footer {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ns-welcome-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
+.ns-welcome-shortcut-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ns-recent-open-btn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  color: var(--text-primary);
+}
+
+.ns-recent-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ns-recent-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.ns-recent-path {
+  display: block;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Editor Pane & Subbar */
+.ns-editor-pane {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+}
+
+.ns-editor-subbar {
+  container-type: inline-size;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.ns-editor-subbar.is-secondary {
+  height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+}
+
+.ns-editor-subbar-left,
+.ns-editor-subbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ns-editor-path {
+  font-size: var(--fs-sm);
+  font-family: var(--font-sans);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-save-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ns-save-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--color-success);
+}
+
+.ns-unsaved-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ns-zone-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ns-zone-badge.is-safe {
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+  border-color: transparent;
+}
+
+.ns-word-stat {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ns-editor-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.ns-editor-empty.is-error {
+  color: var(--color-danger);
+}
+
+/* Right Dock Shell & Split Compare Pane */
+.ns-right-dock-panel-body,
+.ns-right-dock-editor-host,
+.ns-split-compare-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ns-docked-doc-actions,
+.ns-split-compare-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ns-split-compare-picker-bar {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.ns-split-compare-search-drawer {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-split-compare-quick-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ns-split-compare-quick-empty {
+  padding: 10px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ns-split-compare-quick-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ns-split-compare-quick-item:hover {
+  background-color: var(--bg-hover);
+}
+
+.ns-split-compare-quick-item.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 500;
+}

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { shouldIndentMarkdownLine } from "../src/renderer/editor/extensions/novel-formatting";
 
@@ -47,7 +47,14 @@ describe("v0.7.0 M4: editor empty-line indent & zero-overflow inline highlights"
     expect(formattingSrc).toContain("ns-cm-indent-empty");
     expect(formattingSrc).toContain("line.length === 0");
 
-    const editorCss = readFileSync(resolve(ROOT, "src/renderer/styles/editor.css"), "utf8");
+    const readBundledCss = (entryPath: string): string => {
+      const raw = readFileSync(entryPath, "utf8");
+      const dir = dirname(entryPath);
+      return raw.replace(/@import\s+["']([^"']+)["'];/g, (_m, rel) =>
+        readBundledCss(resolve(dir, rel))
+      );
+    };
+    const editorCss = readBundledCss(resolve(ROOT, "src/renderer/styles/editor.css"));
     const emptyIndentBlock = /\.ns-cm-indent-empty\s*\{[^}]*\}/m.exec(editorCss)?.[0] ?? "";
     expect(emptyIndentBlock).toContain("padding-left: 2em");
     expect(emptyIndentBlock).toContain("text-indent: 0");

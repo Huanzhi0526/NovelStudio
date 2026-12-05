@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { BrowserWindow, ipcMain } from "electron";
 import type {
   BookForeshadowStore,
   ForeshadowChangedEvent,
@@ -13,12 +13,22 @@ import {
   toggleBookForeshadowStatus,
   upsertBookForeshadow
 } from "../book/foreshadow-store";
-import { resolveScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
+import { resolveAuthorizedScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface ForeshadowIpcDeps {
+  getMainWindow?: () => BrowserWindow | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
+  getBoundBookRootForSender?: (senderId: number) => string | null;
   broadcastForeshadowChanged: (workspaceRoot: string, event: ForeshadowChangedEvent) => void;
+}
+
+function resolveAuthorizedForeshadowBook(
+  deps: Pick<ForeshadowIpcDeps, "getMainWindow" | "getWorkspaceRootForSender" | "getBoundBookRootForSender">,
+  senderId: number,
+  payload?: BookScopePayload
+) {
+  return resolveAuthorizedScopedBook(deps, senderId, payload);
 }
 
 export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
@@ -27,7 +37,7 @@ export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
     (event, payload?: BookScopePayload): Promise<IpcResult<BookForeshadowStore>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedForeshadowBook(deps, event.sender.id, payload);
         return readBookForeshadows(scoped.bookRoot);
       })
   );
@@ -40,7 +50,7 @@ export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
     ): Promise<IpcResult<{ store: BookForeshadowStore; item: ForeshadowItem }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedForeshadowBook(deps, event.sender.id, payload);
         const res = upsertBookForeshadow(scoped.bookRoot, payload.input);
         deps.broadcastForeshadowChanged(scoped.workspaceRoot, {
           bookId: scoped.bookId,
@@ -59,7 +69,7 @@ export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
     ): Promise<IpcResult<{ store: BookForeshadowStore; item: ForeshadowItem }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedForeshadowBook(deps, event.sender.id, payload);
         const res = toggleBookForeshadowStatus(
           scoped.bookRoot,
           payload.id,
@@ -83,7 +93,7 @@ export function registerForeshadowIpcHandlers(deps: ForeshadowIpcDeps): void {
     ): Promise<IpcResult<{ store: BookForeshadowStore; deleted: boolean }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedForeshadowBook(deps, event.sender.id, payload);
         const res = deleteBookForeshadow(scoped.bookRoot, payload.id);
         if (res.deleted) {
           deps.broadcastForeshadowChanged(scoped.workspaceRoot, {

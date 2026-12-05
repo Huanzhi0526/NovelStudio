@@ -1,14 +1,14 @@
 import { useState } from "react";
 import {
-  AlertTriangle,
-  Loader2,
-  Pencil,
+  Warning,
+  CircleNotch,
+  PencilSimple,
   Plus,
-  RefreshCw,
+  ArrowsClockwise,
   ShieldCheck,
   Terminal,
-  Trash2
-} from "lucide-react";
+  Trash
+} from "@phosphor-icons/react";
 import {
   CLI_DEFAULT_MODEL_ID,
   getChannelSafetyBadge,
@@ -80,7 +80,7 @@ export function HarnessSettingsTab() {
           className={`ns-safety-banner ${safety.tier === "external-cli" ? "is-warning" : "is-strict"}`}
         >
           {safety.tier === "external-cli" ? (
-            <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+            <Warning size={14} style={{ flexShrink: 0 }} />
           ) : (
             <ShieldCheck size={14} style={{ flexShrink: 0 }} />
           )}
@@ -102,7 +102,7 @@ export function HarnessSettingsTab() {
             className="ns-btn ns-btn-compact"
             onClick={() => void refreshClis(true)}
           >
-            <RefreshCw size={12} />
+            <ArrowsClockwise size={12} />
             <span>重新检测</span>
           </button>
           <button
@@ -182,7 +182,7 @@ export function HarnessSettingsTab() {
 
               {status === "auth_required" && cli.probe.authHint && (
                 <div className="ns-channel-auth-hint">
-                  <AlertTriangle size={12} />
+                  <Warning size={12} />
                   <span>{cli.probe.authHint}</span>
                 </div>
               )}
@@ -201,9 +201,9 @@ export function HarnessSettingsTab() {
                   onClick={() => void probeCli(cli.id)}
                 >
                   {isProbing ? (
-                    <Loader2 size={11} className="ns-spin" />
+                    <CircleNotch size={11} className="ns-spin" />
                   ) : (
-                    <RefreshCw size={11} />
+                    <ArrowsClockwise size={11} />
                   )}
                   <span>刷新模型</span>
                 </button>
@@ -237,7 +237,7 @@ export function HarnessSettingsTab() {
                         setEditorOpen(true);
                       }}
                     >
-                      <Pencil size={12} />
+                      <PencilSimple size={12} />
                     </button>
                     <button
                       type="button"
@@ -245,7 +245,7 @@ export function HarnessSettingsTab() {
                       title="删除自定义工具"
                       onClick={() => void deleteCustomCli(cli.id)}
                     >
-                      <Trash2 size={12} />
+                      <Trash size={12} />
                     </button>
                   </>
                 )}

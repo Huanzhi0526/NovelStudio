@@ -1,270 +1,103 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import {
-  CLI_DEFAULT_MODEL_ID,
   getDefaultModelForProvider,
-  isThemeMode,
-  makeChannelKey,
   type AiChannelSlot,
   type AiChannelTarget,
   type AppSettings,
-  type BookExportTitleMode,
   type CustomCliConfig,
-  type HarnessId,
-  type ProviderPresetId,
   type RecentWorkspaceEntry,
   type ThemeMode,
   type WorkspaceMode
 } from "../../shared/types";
 import {
   assertValidHttpsUpdateUrl,
-  normalizeUpdateChannelMode,
-  sanitizeCustomUpdateUrl
+  normalizeUpdateChannelMode
 } from "../updater/update-source-resolver";
+import { atomicWriteJson } from "../utils/atomic-fs";
+import { sanitizeCustomClis } from "./settings-migration";
 import {
-  deriveLegacyChannelTarget,
-  isValidProviderId,
-  normalizeHarnessId,
-  sanitizeApiConnections,
-  sanitizeChannelTarget,
-  sanitizeCustomClis,
-  sanitizeExpansionPrefs,
-  sanitizeModelByChannel,
-  sanitizeProviderConfigs,
-  sanitizeRecentEntries,
-  sanitizeStandaloneBookPaths
-} from "./settings-migration";
+  buildUpdatedChannelTargetSettings,
+  createDefaultSettings,
+  CURRENT_SETTINGS_SCHEMA_VERSION,
+  normalizeAppSettingsObject
+} from "./settings-normalizer";
+
+export { CURRENT_SETTINGS_SCHEMA_VERSION };
 
 const MAX_RECENT_WORKSPACES = 10;
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 2;
 
 export interface AppSettingsStoreOptions {
   settingsPath: string;
 }
 
-function createDefaultSettings(): AppSettings {
-  const defaultTarget: AiChannelTarget = {
-    kind: "builtin-pi",
-    providerId: "deepseek",
-    modelId: getDefaultModelForProvider("deepseek")
-  };
-  return {
-    version: 1,
-    settingsSchemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
-    theme: "cornflower",
-    lastWorkspacePath: null,
-    recentWorkspaces: [],
-    activeProviderId: "deepseek",
-    providerConfigs: {},
-    activeHarnessId: "auto",
-    assistantTarget: { ...defaultTarget },
-    expansionTarget: { ...defaultTarget },
-    assistantModelByChannel: { [makeChannelKey(defaultTarget)]: defaultTarget.modelId },
-    expansionModelByChannel: { [makeChannelKey(defaultTarget)]: defaultTarget.modelId },
-    customClis: [],
-    webSearchEnabled: true,
-    autoCheckUpdates: true,
-    updateChannelMode: "auto",
-    autoSaveEnabled: true,
-    exportTitleMode: "smart_dedupe",
-    kbPriorityEnabled: true
-  };
-}
-
-function isValidExportTitleMode(mode: unknown): mode is BookExportTitleMode {
-  return mode === "smart_dedupe" || mode === "filename_strip_h1" || mode === "body_only";
-}
-
-function isValidTheme(theme: unknown): theme is ThemeMode {
-  return isThemeMode(theme);
-}
-
-function syncLegacyFieldsFromAssistantTarget(
-  target: AiChannelTarget,
-  fallbackProviderId: ProviderPresetId
-): { activeHarnessId: HarnessId; activeProviderId: ProviderPresetId } {
-  if (target.kind === "builtin-pi") {
-    return {
-      activeHarnessId: "builtin-pi",
-      activeProviderId: target.providerId ?? fallbackProviderId
-    };
-  }
-  const cliId = target.cliInstanceId;
-  const legacyHarness: HarnessId =
-    cliId === "agy" ||
-    cliId === "codex" ||
-    cliId === "claude" ||
-    cliId === "gemini" ||
-    cliId === "opencode-system" ||
-    cliId === "codebuddy" ||
-    cliId === "qoder"
-      ? cliId
-      : "auto";
-  return {
-    activeHarnessId: legacyHarness,
-    activeProviderId: fallbackProviderId
-  };
-}
-
 export class AppSettingsStore {
   readonly settingsPath: string;
+  private cachedSettings: { mtimeMs: number; size: number; ino: number; value: AppSettings } | null =
+    null;
 
   constructor(options: AppSettingsStoreOptions) {
     this.settingsPath = resolve(options.settingsPath);
   }
 
-  private normalizeObject(raw: Record<string, unknown>, seedProviders: boolean): AppSettings {
-    const activeProviderId: ProviderPresetId = isValidProviderId(raw.activeProviderId)
-      ? raw.activeProviderId
-      : "deepseek";
-    const providerConfigs = sanitizeProviderConfigs(raw.providerConfigs);
-    const hasApiConnectionsField = Array.isArray(raw.apiConnections);
-    const apiConnections = hasApiConnectionsField
-      ? sanitizeApiConnections(raw.apiConnections)
-      : undefined;
-    const activeHarnessId = normalizeHarnessId(raw.activeHarnessId);
-
-    const assistantTarget =
-      sanitizeChannelTarget(raw.assistantTarget, activeProviderId, providerConfigs, apiConnections) ??
-      deriveLegacyChannelTarget("assistant", activeHarnessId, activeProviderId, providerConfigs);
-    const expansionTarget =
-      sanitizeChannelTarget(raw.expansionTarget, activeProviderId, providerConfigs, apiConnections) ??
-      deriveLegacyChannelTarget("expansion", activeHarnessId, activeProviderId, providerConfigs);
-
-    const assistantModelByChannel = sanitizeModelByChannel(
-      raw.assistantModelByChannel,
-      assistantTarget,
-      providerConfigs,
-      seedProviders
-    );
-    const expansionModelByChannel = sanitizeModelByChannel(
-      raw.expansionModelByChannel,
-      expansionTarget,
-      providerConfigs,
-      seedProviders
-    );
-    const customClis = sanitizeCustomClis(raw.customClis);
-    const expansionPrefs = sanitizeExpansionPrefs(raw.expansionPrefs);
-    const standaloneBookPaths = sanitizeStandaloneBookPaths(raw.standaloneBookPaths);
-    const updateChannelMode = normalizeUpdateChannelMode(raw.updateChannelMode);
-    const customUpdateBaseUrl = sanitizeCustomUpdateUrl(raw.customUpdateBaseUrl, {
-      trailingSlash: false
-    });
-    const customMirrorPrefix = sanitizeCustomUpdateUrl(raw.customMirrorPrefix, {
-      trailingSlash: true
-    });
-
-    const rawSchemaVersion =
-      typeof raw.settingsSchemaVersion === "number" && Number.isFinite(raw.settingsSchemaVersion)
-        ? Math.floor(raw.settingsSchemaVersion)
-        : 1;
-    // v0.6.0 migration: legacy v0.1/v0.2 installs persisted autoSaveEnabled: false before
-    // default-on auto-save was introduced. One-time migrate legacy schema v1 -> v2 to true,
-    // while preserving explicit user opt-outs saved under schema >= 2.
-    const autoSaveEnabled =
-      rawSchemaVersion < CURRENT_SETTINGS_SCHEMA_VERSION
-        ? true
-        : typeof raw.autoSaveEnabled === "boolean"
-          ? raw.autoSaveEnabled
-          : true;
-
-    return {
-      version: 1,
-      settingsSchemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
-      theme: isValidTheme(raw.theme) ? raw.theme : "cornflower",
-      ...(typeof raw.primaryVaultPath === "string" && raw.primaryVaultPath.trim()
-        ? { primaryVaultPath: raw.primaryVaultPath.trim() }
-        : raw.primaryVaultPath === null
-          ? { primaryVaultPath: null }
-          : {}),
-      lastWorkspacePath:
-        typeof raw.lastWorkspacePath === "string" && raw.lastWorkspacePath.trim()
-          ? raw.lastWorkspacePath.trim()
-          : null,
-      recentWorkspaces: sanitizeRecentEntries(raw.recentWorkspaces),
-      activeProviderId,
-      providerConfigs,
-      ...(hasApiConnectionsField ? { apiConnections } : {}),
-      activeHarnessId,
-      assistantTarget,
-      expansionTarget,
-      assistantModelByChannel,
-      expansionModelByChannel,
-      customClis,
-      webSearchEnabled: typeof raw.webSearchEnabled === "boolean" ? raw.webSearchEnabled : true,
-      autoCheckUpdates: typeof raw.autoCheckUpdates === "boolean" ? raw.autoCheckUpdates : true,
-      updateChannelMode,
-      ...(customUpdateBaseUrl ? { customUpdateBaseUrl } : {}),
-      ...(customMirrorPrefix ? { customMirrorPrefix } : {}),
-      autoSaveEnabled,
-      exportTitleMode: isValidExportTitleMode(raw.exportTitleMode)
-        ? raw.exportTitleMode
-        : "smart_dedupe",
-      kbPriorityEnabled: typeof raw.kbPriorityEnabled === "boolean" ? raw.kbPriorityEnabled : true,
-      ...(typeof raw.kbBookScopeMigrated === "boolean"
-        ? { kbBookScopeMigrated: raw.kbBookScopeMigrated }
-        : {}),
-      ...(typeof raw.kbMountsScopeMigrated === "boolean"
-        ? { kbMountsScopeMigrated: raw.kbMountsScopeMigrated }
-        : {}),
-      ...(typeof raw.kbConnectorsScopeMigrated === "boolean"
-        ? { kbConnectorsScopeMigrated: raw.kbConnectorsScopeMigrated }
-        : {}),
-      ...(expansionPrefs ? { expansionPrefs } : {}),
-      ...(typeof raw.externalReferenceDbPath === "string" && raw.externalReferenceDbPath.trim()
-        ? { externalReferenceDbPath: raw.externalReferenceDbPath.trim() }
-        : raw.externalReferenceDbPath === null
-          ? { externalReferenceDbPath: null }
-          : {}),
-      ...(standaloneBookPaths.length > 0 ? { standaloneBookPaths } : {})
-    };
-  }
-
   load(): AppSettings {
     if (!existsSync(this.settingsPath)) {
+      this.cachedSettings = null;
       return createDefaultSettings();
     }
     try {
+      const st = statSync(this.settingsPath);
+      if (
+        this.cachedSettings &&
+        this.cachedSettings.mtimeMs === st.mtimeMs &&
+        this.cachedSettings.size === st.size &&
+        this.cachedSettings.ino === st.ino
+      ) {
+        return structuredClone(this.cachedSettings.value);
+      }
       const parsed = JSON.parse(readFileSync(this.settingsPath, "utf8")) as Record<string, unknown>;
       if (!parsed || typeof parsed !== "object") {
+        this.cachedSettings = null;
         return createDefaultSettings();
       }
       const rawSchemaVersion =
         typeof parsed.settingsSchemaVersion === "number" && Number.isFinite(parsed.settingsSchemaVersion)
           ? Math.floor(parsed.settingsSchemaVersion)
           : 1;
-      const normalized = this.normalizeObject(parsed, true);
+      const normalized = normalizeAppSettingsObject(parsed, true);
       if (rawSchemaVersion < CURRENT_SETTINGS_SCHEMA_VERSION) {
         try {
-          this.save(normalized);
+          return this.save(normalized);
         } catch {
           // Ignore disk persistence error on read-only storage; keep migrated values in memory.
         }
       }
+      this.cachedSettings = {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        ino: st.ino,
+        value: structuredClone(normalized)
+      };
       return normalized;
     } catch {
+      this.cachedSettings = null;
       return createDefaultSettings();
     }
   }
 
   save(next: AppSettings): AppSettings {
-    const normalized = this.normalizeObject(next as unknown as Record<string, unknown>, false);
-    const parent = dirname(this.settingsPath);
-    mkdirSync(parent, { recursive: true });
-    const tmpPath = `${this.settingsPath}.${randomUUID()}.tmp`;
+    const normalized = normalizeAppSettingsObject(next as unknown as Record<string, unknown>, false);
+    atomicWriteJson(this.settingsPath, normalized);
     try {
-      writeFileSync(tmpPath, `${JSON.stringify(normalized, null, 2)}\n`, {
-        encoding: "utf8",
-        flag: "wx"
-      });
-      renameSync(tmpPath, this.settingsPath);
-    } finally {
-      try {
-        rmSync(tmpPath, { force: true });
-      } catch {
-        // ignore cleanup failure
-      }
+      const st = statSync(this.settingsPath);
+      this.cachedSettings = {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        ino: st.ino,
+        value: structuredClone(normalized)
+      };
+    } catch {
+      this.cachedSettings = null;
     }
     return normalized;
   }
@@ -304,70 +137,8 @@ export class AppSettingsStore {
     });
   }
 
-  /**
-   * Updates ONLY the target for `slot` ("assistant" or "expansion") and its own per-channel model memory.
-   * Never mutates the other slot or leaks models across channels.
-   */
   setChannelTarget(slot: AiChannelSlot, rawTarget: AiChannelTarget): AppSettings {
-    const current = this.load();
-    const fallbackProvider = current.activeProviderId ?? "deepseek";
-    const sanitized = sanitizeChannelTarget(
-      rawTarget,
-      fallbackProvider,
-      current.providerConfigs,
-      current.apiConnections
-    );
-    if (!sanitized) {
-      throw new Error(`无效的通道目标配置（${slot}）`);
-    }
-
-    const channelKey = makeChannelKey(sanitized);
-    const mapField = slot === "assistant" ? "assistantModelByChannel" : "expansionModelByChannel";
-    const existingMap = { ...(current[mapField] ?? {}) };
-
-    // If caller didn't pass an explicit modelId (or passed empty), recall ONLY this slot's own remembered model
-    let effectiveModel = rawTarget.modelId?.trim();
-    if (!effectiveModel) {
-      const matchedConn = sanitized.kind === "builtin-pi"
-        ? current.apiConnections?.find(
-            (c) => c.id === (sanitized.connectionId ?? sanitized.providerId)
-          )
-        : undefined;
-      effectiveModel =
-        existingMap[channelKey] ||
-        (sanitized.kind === "builtin-pi"
-          ? matchedConn?.defaultModel ||
-            matchedConn?.enabledModels[0] ||
-            (sanitized.providerId
-              ? current.providerConfigs[sanitized.providerId]?.model?.trim() ||
-                getDefaultModelForProvider(sanitized.providerId)
-              : current.providerConfigs[fallbackProvider]?.model?.trim() ||
-                getDefaultModelForProvider(fallbackProvider))
-          : CLI_DEFAULT_MODEL_ID);
-    }
-
-    const nextTarget: AiChannelTarget = {
-      ...sanitized,
-      modelId: effectiveModel
-    };
-    existingMap[channelKey] = effectiveModel;
-
-    if (slot === "assistant") {
-      const legacy = syncLegacyFieldsFromAssistantTarget(nextTarget, fallbackProvider);
-      return this.save({
-        ...current,
-        assistantTarget: nextTarget,
-        assistantModelByChannel: existingMap,
-        activeHarnessId: legacy.activeHarnessId,
-        activeProviderId: legacy.activeProviderId
-      });
-    }
-
-    return this.save({
-      ...current,
-      expansionTarget: nextTarget,
-      expansionModelByChannel: existingMap
-    });
+    return this.save(buildUpdatedChannelTargetSettings(this.load(), slot, rawTarget));
   }
 
   saveCustomCli(config: CustomCliConfig): AppSettings {
@@ -420,7 +191,10 @@ export class AppSettingsStore {
   recordRecentWorkspace(entry: { path: string; name: string; mode: WorkspaceMode }): AppSettings {
     const current = this.load();
     const nowIso = new Date().toISOString();
-    const filtered = current.recentWorkspaces.filter((item) => item.path !== entry.path);
+    const key = process.platform === "win32" ? entry.path.toLowerCase() : entry.path;
+    const filtered = current.recentWorkspaces.filter(
+      (item) => (process.platform === "win32" ? item.path.toLowerCase() : item.path) !== key
+    );
     const updated: RecentWorkspaceEntry[] = [
       { path: entry.path, name: entry.name, mode: entry.mode, lastOpenedAt: nowIso },
       ...filtered
@@ -435,10 +209,18 @@ export class AppSettingsStore {
 
   removeRecentWorkspace(targetPath: string): AppSettings {
     const current = this.load();
+    const key = process.platform === "win32" ? targetPath.toLowerCase() : targetPath;
+    const lastKey = current.lastWorkspacePath
+      ? process.platform === "win32"
+        ? current.lastWorkspacePath.toLowerCase()
+        : current.lastWorkspacePath
+      : null;
     return this.save({
       ...current,
-      lastWorkspacePath: current.lastWorkspacePath === targetPath ? null : current.lastWorkspacePath,
-      recentWorkspaces: current.recentWorkspaces.filter((item) => item.path !== targetPath)
+      lastWorkspacePath: lastKey === key ? null : current.lastWorkspacePath,
+      recentWorkspaces: current.recentWorkspaces.filter(
+        (item) => (process.platform === "win32" ? item.path.toLowerCase() : item.path) !== key
+      )
     });
   }
 

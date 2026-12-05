@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, FileDiff, RotateCcw } from "lucide-react";
+import { CaretDown, CaretRight, GitDiff, ArrowCounterClockwise } from "@phosphor-icons/react";
 import { charDiff } from "../../shared/diff";
 import type { AssistantFileChange, DiffSegment, LineDiffOp } from "../../shared/types";
 import { openWorkspaceTab } from "../layout/dockview-bridge";
@@ -117,10 +117,10 @@ export function FileChangeDiffCard({ change, busy = false }: FileChangeDiffCardP
           onClick={() => setExpanded((v) => !v)}
           aria-label={expanded ? "折叠差异" : "展开差异"}
         >
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          {expanded ? <CaretDown size={12} /> : <CaretRight size={12} />}
         </button>
 
-        <FileDiff size={13} style={{ color: "var(--accent-primary)", flexShrink: 0 }} />
+        <GitDiff size={13} style={{ color: "var(--accent-primary)", flexShrink: 0 }} />
 
         <button
           type="button"
@@ -146,7 +146,7 @@ export function FileChangeDiffCard({ change, busy = false }: FileChangeDiffCardP
             onClick={() => void handleUndoClick()}
             title="撤回此次文件修改"
           >
-            <RotateCcw size={11} />
+            <ArrowCounterClockwise size={11} />
             <span>{undoing ? "撤回中…" : "撤回"}</span>
           </button>
         )}

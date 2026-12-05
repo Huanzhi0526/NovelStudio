@@ -1,166 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ArrowsOutSimple,
-  FileText,
-  GitBranch,
-  PencilSimple,
-  PushPin,
-  Warning,
-  X
-} from "@phosphor-icons/react";
+import { memo } from "react";
+import { ArrowsOutSimple, PencilSimple, PushPin, X } from "@phosphor-icons/react";
 import {
   Handle,
   NodeResizer,
   Position,
-  useViewport,
+  useViewportStore,
   type NodeProps,
   type ResizeDragEvent,
   type ResizeParams
 } from "@xyflow/react";
-import { PathToken } from "../components/ui";
 import { useCardStore } from "../stores/card-store";
 import type {
   StickyStoryCardFlowNode,
   StickyStoryCardNodeData
 } from "./board-flow-builder";
+import { selectShowBody } from "./sticky-card-helpers";
+import { StickyStoryCardFooter } from "./StickyStoryCardFooter";
+import { useStickyCardInlineEdit } from "./useStickyCardInlineEdit";
 
 export type { StickyStoryCardFlowNode, StickyStoryCardNodeData };
 
-function projectSparklinePoints(
-  points: ReadonlyArray<{ x: number; y: number }>
-): Array<{ x: number; y: number }> {
-  const isNormalized = points.every((pt) => pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1);
-  if (!isNormalized) {
-    return points.map((pt) => ({ x: pt.x, y: pt.y }));
-  }
-  return points.map((pt) => ({
-    x: Math.round((8 + pt.x * 172) * 10) / 10,
-    y: Math.round((30 - pt.y * 24) * 10) / 10
-  }));
+function CardHandles() {
+  return (
+    <>
+      <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
+      <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
+      <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
+      <Handle id="left" type="source" position={Position.Left} className="ns-flow-handle" />
+    </>
+  );
 }
 
-function formatSparklineSvgPoints(points: ReadonlyArray<{ x: number; y: number }>): string {
-  return points.map((pt) => `${pt.x},${pt.y}`).join(" ");
-}
-
-function getFileDisplayName(relPath: string): string {
-  const leaf = relPath.split("/").pop() ?? relPath;
-  return leaf.replace(/\.md$/i, "");
-}
-
-export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCardFlowNode>) {
-  const { zoom } = useViewport();
+export const StickyStoryCardNode = memo(function StickyStoryCardNode({
+  data,
+  selected
+}: NodeProps<StickyStoryCardFlowNode>) {
+  const showBody = useViewportStore(selectShowBody);
   const isFloatingPinned = useCardStore((s) =>
     data.card ? s.floatingCardIds.includes(data.card.id) : false
   );
-  const showBody = zoom >= 0.52;
   const card = data.card;
   const color = card?.color ?? "yellow";
 
-  const [localEditing, setLocalEditing] = useState(false);
-  const isInlineEditing =
-    data.isInlineEditing !== undefined ? data.isInlineEditing : localEditing;
-  const [draftTitle, setDraftTitle] = useState(card?.title ?? "");
-  const [draftContent, setDraftContent] = useState(card?.content ?? "");
-
-  const cardRootRef = useRef<HTMLDivElement | null>(null);
-  const titleInputRef = useRef<HTMLInputElement | null>(null);
-  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const composingRef = useRef(false);
-  const finishedEditRef = useRef(false);
-  const focusPreferenceRef = useRef<"title" | "body">("body");
-  const latestDraftRef = useRef({ title: draftTitle, content: draftContent });
-  latestDraftRef.current = { title: draftTitle, content: draftContent };
-
-  const exitInlineEditing = useCallback(() => {
-    setLocalEditing(false);
-    data.onStopInlineEdit?.(data.placementId);
-  }, [data]);
-
-  const startInlineEditing = useCallback(
-    (prefer: "title" | "body" = "body") => {
-      if (!card) return;
-      focusPreferenceRef.current = prefer;
-      finishedEditRef.current = false;
-      setDraftTitle(card.title);
-      setDraftContent(card.content);
-      setLocalEditing(true);
-      data.onStartInlineEdit?.(data.placementId);
-    },
-    [card, data]
-  );
-
-  const commitAndExit = useCallback(() => {
-    if (!card || finishedEditRef.current) return;
-    finishedEditRef.current = true;
-    const { title: rawTitle, content: nextContent } = latestDraftRef.current;
-    const nextTitle = rawTitle.trim() || card.title || "未命名卡片";
-    if (nextTitle !== card.title || nextContent !== card.content) {
-      data.onUpdateCard?.({
-        id: card.id,
-        title: nextTitle,
-        content: nextContent,
-        color: card.color
-      });
-    }
-    exitInlineEditing();
-  }, [card, data, exitInlineEditing]);
-
-  const cancelAndExit = useCallback(() => {
-    if (finishedEditRef.current) return;
-    finishedEditRef.current = true;
-    if (card) {
-      setDraftTitle(card.title);
-      setDraftContent(card.content);
-    }
-    exitInlineEditing();
-  }, [card, exitInlineEditing]);
-
-  const cardRef = useRef(card);
-  cardRef.current = card;
-  const commitAndExitRef = useRef(commitAndExit);
-  commitAndExitRef.current = commitAndExit;
-
-  useEffect(() => {
-    const activeCard = cardRef.current;
-    if (!isInlineEditing || !activeCard) return;
-    finishedEditRef.current = false;
-    setDraftTitle(activeCard.title);
-    setDraftContent(activeCard.content);
-
-    const rafId = requestAnimationFrame(() => {
-      const isFreshBlankCard =
-        activeCard.origin.kind === "manual" &&
-        !activeCard.content.trim() &&
-        activeCard.title.startsWith("新剧情卡 ");
-      if (isFreshBlankCard || focusPreferenceRef.current === "title") {
-        const input = titleInputRef.current;
-        if (input) {
-          input.focus();
-          input.select();
-        }
-      } else {
-        const textarea = bodyTextareaRef.current;
-        if (textarea) {
-          textarea.focus();
-          const len = textarea.value.length;
-          textarea.setSelectionRange(len, len);
-        }
-      }
-    });
-
-    const onOutsidePointerDown = (ev: MouseEvent) => {
-      const target = ev.target as Node | null;
-      if (target && cardRootRef.current?.contains(target)) return;
-      commitAndExitRef.current();
-    };
-    window.addEventListener("mousedown", onOutsidePointerDown, true);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener("mousedown", onOutsidePointerDown, true);
-    };
-  }, [isInlineEditing, card?.id]);
+  const {
+    isInlineEditing,
+    draftTitle,
+    setDraftTitle,
+    draftContent,
+    setDraftContent,
+    cardRootRef,
+    titleInputRef,
+    bodyTextareaRef,
+    composingRef,
+    latestDraftRef,
+    startInlineEditing,
+    commitAndExit,
+    cancelAndExit,
+    handleInlineContainerBlur
+  } = useStickyCardInlineEdit(data);
 
   const resizer = (
     <NodeResizer
@@ -200,11 +97,7 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
           className={`ns-sticky-card is-missing ${selected ? "is-selected" : ""}`}
           data-card-color="gray"
         >
-          <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
-          <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
-          <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
-          <Handle id="left" type="source" position={Position.Left} className="ns-flow-handle" />
-
+          <CardHandles />
           <div className="ns-sticky-card-strip" />
           <div className="ns-sticky-card-inner">
             <div className="ns-sticky-card-head">
@@ -236,8 +129,6 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
   const origin = card.origin;
   const effectiveBody = card.content.trim() || data.docPreview?.trim() || "";
   const isDocOrigin = origin.kind === "doc-excerpt" || origin.kind === "doc-whole";
-  const isStoryExport = origin.kind === "storyline-export";
-  const sparkPoints = isStoryExport ? projectSparklinePoints(origin.sparklinePoints ?? []) : [];
 
   const handleCardDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -268,14 +159,6 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
     }
   };
 
-  const handleInlineContainerBlur = () => {
-    requestAnimationFrame(() => {
-      if (!cardRootRef.current?.contains(document.activeElement)) {
-        commitAndExit();
-      }
-    });
-  };
-
   return (
     <>
       {resizer}
@@ -300,11 +183,7 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
               : `${card.title}（双击原位编辑）`
         }
       >
-        <Handle id="top" type="source" position={Position.Top} className="ns-flow-handle" />
-        <Handle id="right" type="source" position={Position.Right} className="ns-flow-handle" />
-        <Handle id="bottom" type="source" position={Position.Bottom} className="ns-flow-handle" />
-        <Handle id="left" type="source" position={Position.Left} className="ns-flow-handle" />
-
+        <CardHandles />
         <div className="ns-sticky-card-strip" />
 
         <div
@@ -435,84 +314,13 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
                   <p className="ns-sticky-card-body is-placeholder">双击直接输入内容…</p>
                 )}
 
-                <div className="ns-sticky-card-footer nodrag">
-                  {isDocOrigin && (
-                    <button
-                      type="button"
-                      className={`ns-sticky-origin-link ${data.isBrokenLink ? "is-broken" : ""}`}
-                      title={
-                        data.isBrokenLink
-                          ? `原文档不存在：${origin.relPath}`
-                          : `打开来源文档：${origin.relPath}`
-                      }
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (data.isBrokenLink) {
-                          handleOpenDetailModal(e);
-                        } else {
-                          data.onOpenFile(origin.relPath);
-                        }
-                      }}
-                    >
-                      {data.isBrokenLink ? (
-                        <Warning size={11} className="ns-sticky-origin-icon" />
-                      ) : (
-                        <FileText size={11} className="ns-sticky-origin-icon" />
-                      )}
-                      <PathToken className="ns-sticky-origin-token">
-                        {data.isBrokenLink ? "断链 · 点击重绑" : getFileDisplayName(origin.relPath)}
-                      </PathToken>
-                    </button>
-                  )}
-
-                  {isStoryExport && (
-                    <div className="ns-sticky-export-footer">
-                      {sparkPoints.length > 0 && (
-                        <svg
-                          className="ns-sticky-sparkline-svg"
-                          viewBox="0 0 188 36"
-                          preserveAspectRatio="none"
-                          aria-label="导出折线微缩走势"
-                        >
-                          <line x1="6" y1="18" x2="182" y2="18" className="ns-sparkline-baseline" />
-                          {sparkPoints.length > 1 && (
-                            <polyline
-                              fill="none"
-                              className="ns-sticky-sparkline-line"
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              points={formatSparklineSvgPoints(sparkPoints)}
-                            />
-                          )}
-                          {sparkPoints.map((pt, idx) => (
-                            <circle
-                              key={idx}
-                              cx={pt.x}
-                              cy={pt.y}
-                              r="2.4"
-                              className="ns-sticky-sparkline-dot"
-                            />
-                          ))}
-                        </svg>
-                      )}
-                      <button
-                        type="button"
-                        className="ns-sticky-export-badge"
-                        title={`跳转到画布「${origin.pageName}」并高亮 ${origin.nodeIds.length} 个源节点`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          data.onFocusBoardTarget(origin.pageId, origin.nodeIds);
-                        }}
-                      >
-                        <GitBranch size={11} />
-                        <span className="ns-ellipsis">
-                          源自 {origin.nodeIds.length} 个节点 ↗
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <StickyStoryCardFooter
+                  origin={origin}
+                  isBrokenLink={data.isBrokenLink}
+                  onOpenFile={data.onOpenFile}
+                  onBrokenLinkClick={handleOpenDetailModal}
+                  onFocusBoardTarget={data.onFocusBoardTarget}
+                />
               </>
             )
           )}
@@ -520,4 +328,4 @@ export function StickyStoryCardNode({ data, selected }: NodeProps<StickyStoryCar
       </div>
     </>
   );
-}
+});

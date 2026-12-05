@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { BrowserWindow, ipcMain } from "electron";
 import type {
   BookCard,
   BookCardChangedEvent,
@@ -9,12 +9,22 @@ import type {
 } from "../../shared/types";
 import { exportBookCardToMarkdown } from "../book/card-store";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
-import { resolveScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
+import { resolveAuthorizedScopedBook, wrapIpc, type BookScopePayload } from "./editor-ipc";
 import { assertTrustedIpcSender } from "./ipc-guard";
 
 export interface CardIpcDeps {
+  getMainWindow?: () => BrowserWindow | null;
   getWorkspaceRootForSender: (senderId: number) => string | null;
+  getBoundBookRootForSender?: (senderId: number) => string | null;
   broadcastCardsChanged: (workspaceRoot: string, event: BookCardChangedEvent) => void;
+}
+
+function resolveAuthorizedCardBook(
+  deps: Pick<CardIpcDeps, "getMainWindow" | "getWorkspaceRootForSender" | "getBoundBookRootForSender">,
+  senderId: number,
+  payload?: BookScopePayload
+) {
+  return resolveAuthorizedScopedBook(deps, senderId, payload);
 }
 
 export function registerCardIpcHandlers(deps: CardIpcDeps): void {
@@ -23,7 +33,7 @@ export function registerCardIpcHandlers(deps: CardIpcDeps): void {
     (event, payload?: BookScopePayload): Promise<IpcResult<BookCardCollection>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedCardBook(deps, event.sender.id, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -40,7 +50,7 @@ export function registerCardIpcHandlers(deps: CardIpcDeps): void {
     ): Promise<IpcResult<{ collection: BookCardCollection; card: BookCard }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedCardBook(deps, event.sender.id, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -63,7 +73,7 @@ export function registerCardIpcHandlers(deps: CardIpcDeps): void {
     ): Promise<IpcResult<{ collection: BookCardCollection; deleted: boolean }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedCardBook(deps, event.sender.id, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
@@ -94,7 +104,7 @@ export function registerCardIpcHandlers(deps: CardIpcDeps): void {
     ): Promise<IpcResult<ExportCardToMdResult>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event);
-        const scoped = resolveScopedBook(() => deps.getWorkspaceRootForSender(event.sender.id), payload);
+        const scoped = resolveAuthorizedCardBook(deps, event.sender.id, payload);
         const adapter = new VaultBookAdapter({
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir

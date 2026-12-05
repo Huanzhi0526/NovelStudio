@@ -104,6 +104,7 @@ export interface AutoOutlineItem {
 }
 
 export interface BoardChangedEvent {
+  bookId?: string;
   bookRoot: string;
   board: BookVisualBoard;
 }
