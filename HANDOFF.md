@@ -38,14 +38,15 @@
 
 ---
 
-## 已知观察项与下一阶段入口
+## 已知观察项与下一阶段入口（v0.8.0 已完成立项规划）
 
-- **待观察项**：
-  1. `v0.7.1` 发版阶段 Ubuntu CI 曾出现一次偶发编辑器测试断言波动（同提交重跑通过），后续若再次出现可排查异步渲染/时序等待条件。
-  2. `v0.7.1` 线上实际使用反馈尚未收集；启动 `v0.8.0`（或 `v0.7.2`）规划前，请按文档流转规范先沉淀 `docs/feedback/v0.7.1.md`。
-- **下一版本接手清单**：
-  1. 通读 [`AGENTS.md`](AGENTS.md)、[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)、[`docs/SECURITY.md`](docs/SECURITY.md) 与本文件。
-  2. 收集真实使用反馈至 `docs/feedback/v0.7.1.md`，再起草新版方案至 `docs/plans/vNext.md`。
+- **待修复首要问题与观察项**：
+  1. **[P0 已定位待修复]**：`v0.7.1` 打开白板时因 `StorylineCanvas` 内联选区回调与整包 `actions` 依赖抹除 `measured` 引发无限重渲染死循环；连同重构回归审查发现的懒加载 `DockviewWorkspace` 标签队列、共享弹窗 `<Suspense>` 等 6 项问题已全部纳入 `v0.8.0` M1 清单。
+  2. `v0.7.1` 发版阶段 Ubuntu CI 曾出现一次偶发编辑器测试断言波动，后续若重现可一并排查时序等待条件。
+- **v0.8.0 施工接手入口**：
+  1. 已归档真实使用反馈：[`docs/feedback/v0.7.1.md`](docs/feedback/v0.7.1.md)
+  2. 已完成 `/grill-me` 全量设计对齐并落盘蓝图：[`docs/plans/v0.8.0.md`](docs/plans/v0.8.0.md) · [`ADR 0009`](docs/adr/0009-assistant-creation-modes-preset-skills-and-opt-in-manuscript-edit.md)
+  3. 按 `v0.8.0` 五大里程碑（M1 白板假死与重构回归清零 → M2 创作助手 5 模式 + 4 套可替换内置技能 + `skill_read` → M3 可选编辑正文权限与时光机护栏 → M4 默认书库/边缘把手/扩写浮层/手风琴目录树 → M5 交叉审阅与文档同步）推进开发。
 
 ---
 
