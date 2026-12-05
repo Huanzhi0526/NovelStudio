@@ -2,9 +2,9 @@
 
 > **滚动维护规则**：本文件仅保留**当前状态快照、最近 2 个版本的精炼交接记录、已知问题/下阶段入口与版本索引表**（控制在 `<= 160` 行 / `<= 18 KB`）。每次发版时将更早版本迁入 [`docs/history/`](docs/history/) 归档（`v0.1.0 – v0.6.0` 见 [`handoff-v0.1-v0.6.md`](docs/history/handoff-v0.1-v0.6.md)，`v0.7.0` 见 [`handoff-v0.7.0.md`](docs/history/handoff-v0.7.0.md)，`v0.7.1` 见 [`handoff-v0.7.1.md`](docs/history/handoff-v0.7.1.md)）。
 
-## 当前状态快照（2026-12-05）
+## 当前状态快照（2026-12-06）
 
-- **当前阶段**：**`v0.9.0` 全部 M1–M5 研发与安全审阅收敛已完成**，正在推进 Stage 4 跨平台打包、GitHub Release 发布与 `huanzhi.me` 线上镜像同步验收。
+- **当前阶段**：**`v0.9.0` 已正式发布并通过跨平台验证**。三端 CI、四目标打包、严格发布和全部 11 项线上资产复核均通过。ECS 镜像同步与 HTTPS 验收待主管执行。 [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47539270467) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47539270352) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.9.0)
 - **核心工程基线**：
   - 许可证合规：`npm run check-licenses`（692 包，0 违规）
   - 测试与类型：`npm run typecheck` 0 错；Vitest **62 套 / 330 项用例**全绿
@@ -14,7 +14,7 @@
 
 ---
 
-## 最近交付：v0.9.0（2026-12-05，四大模式契约与 v2 技能、区分文体表格渲染、CodeBuddy 驱动、官网差分更新与护眼打磨）
+## 最近交付：v0.9.0（2026-12-06，四大模式契约与 v2 技能、区分文体表格渲染、CodeBuddy 驱动、官网差分更新与护眼打磨）
 
 - **关联文档**：[使用反馈](docs/feedback/v0.8.0.md) · [开发方案](docs/plans/v0.9.0.md) · [ADR 0010](docs/adr/0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md) · [发布记录](docs/releases/v0.9.0.md)
 - **核心变更**：
@@ -47,7 +47,7 @@
 
 | 版本 | 发布日期 | 核心主题 | 关键文档 |
 | :---: | :---: | :--- | :--- |
-| `v0.9.0` | 2026-12-05 | 四大模式首轮契约与 v2 技能、区分文体表格渲染、`book_rename_file`、CodeBuddy 驱动、官网 Pinned-DNS 差分更新与 APCA 6 主题 | [方案](docs/plans/v0.9.0.md) · [ADR 0010](docs/adr/0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md) · [发布](docs/releases/v0.9.0.md) |
+| `v0.9.0` | 2026-12-06 | 四大模式首轮契约与 v2 技能、区分文体表格渲染、`book_rename_file`、CodeBuddy 驱动、官网 Pinned-DNS 差分更新与 APCA 6 主题 | [方案](docs/plans/v0.9.0.md) · [ADR 0010](docs/adr/0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md) · [发布](docs/releases/v0.9.0.md) |
 | `v0.8.0` | 2026-12-05 | 白板假死根治、5 模式与 4 套内置技能、可控正文改写、默认书库与手风琴目录树 | [方案](docs/plans/v0.8.0.md) · [ADR 0009](docs/adr/0009-assistant-creation-modes-preset-skills-and-opt-in-manuscript-edit.md) · [发布](docs/releases/v0.8.0.md) |
 | `v0.7.1` | 2026-12-05 | 全仓防屎山拆分、ASAR 减重 75.7%、三角色副窗隔离 | [方案](docs/plans/v0.7.1.md) · [ADR 0008](docs/adr/0008-modular-architecture-slim-runtime-and-popout-isolation.md) · [发布](docs/releases/v0.7.1.md) · [归档](docs/history/handoff-v0.7.1.md) |
 | `v0.7.0` | 2026-12-04 | 三级安全更新、白板原位直编、回收站删书、按书 KB、国产 CLI | [方案](docs/plans/v0.7.0.md) · [ADR 0007](docs/adr/0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) · [发布](docs/releases/v0.7.0.md) · [归档](docs/history/handoff-v0.7.0.md) |
