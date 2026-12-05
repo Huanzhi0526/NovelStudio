@@ -8,7 +8,7 @@
 
 ## 2. 不可违背的工程红线
 
-1. **正文只读沙盒（`正文/`）**：AI Agent、MCP 写入、卡片导出 `.md` 与建书流程严禁写入、patch 或覆盖 `正文/**`（由 `VaultBookAdapter` 拦截并抛出 `FORBIDDEN_MANUSCRIPT_WRITE`）。正文仅可由作者编辑或审阅扩写后显式采纳。
+1. **正文默认只读与受控可选改写（`正文/`）**：`正文/` 默认保持严格只读（未授权时由 `VaultBookAdapter` 拦截并抛出 `FORBIDDEN_MANUSCRIPT_WRITE`）；卡片导出 `.md` 与建书流程仍严禁覆写 `正文/`。仅当作者在主窗显式开启会话级或单书级授权（持久化于 `<userData>/manuscript-permissions.json` 并经 `SecretVault` HMAC + 防重放纪元密封）且当前通道具备驱动层原生写/Shell 隔离（内置 Pi / Claude Code / Codex）时，方可在活跃回合内通过认证 HTTP MCP 工具受控写入，写前强制记录 `ai_before_write` 时光机快照与隔离 HMAC 撤回账本（详见 [`docs/SECURITY.md`](docs/SECURITY.md)）。
 2. **单书 `realpath` 边界**：文件读写必须通过 `realpathSync` 与逐段 `lstatSync` 锁死在 `bookRoot` 内，拦截 `..`、空字节、符号链接逃逸及隐藏目录；随书配置仅开放白名单 `.novel-studio/{board,board.legacy-backup,order,book,foreshadows,cards}.json`。
 3. **大众泛化与零私料**：严禁在源码、脚本或公开文档中夹带任何私人写作流派教材、私有拆书库或个人绝对路径（由 `tests/repo-hygiene.test.ts` 自动化拦截）。
 4. **MIT 协议纯净门禁**：严禁引入 `GPL`、`AGPL`、`LGPL`（静态/强传染）、`FCL`、`SSPL`、`BUSL` 或 `UNLICENSED`/`UNKNOWN` 依赖；变更依赖后必须通过 `npm run check-licenses`。
@@ -32,8 +32,8 @@ novel-studio-app/
 │   │   ├── bootstrap/   # 窗口管理、三角色安全隔离、IPC 装配与跨模块同步钩子
 │   │   ├── ipc/         # 15 组领域 IPC 处理器、信任源守卫与副窗权限校验
 │   │   ├── book/        # 单书沙盒 FS、索引/图谱、卡片/白板/伏笔、时光机与多格式导出
-│   │   ├── workspace/   # 书架聚合、回收站删书、设置迁移、草稿与会话存储、文件监听
-│   │   ├── agent/       # 内置 Pi Harness、外部 CLI 驱动、31 工具 MCP、Checkpoint 与 Skills
+│   │   ├── workspace/   # 书架聚合、默认书库惰性初始化、回收站删书、设置迁移、草稿/会话、文件监听
+│   │   ├── agent/       # 内置 Pi Harness、外部 CLI 驱动、32 工具回合级 HTTP MCP、5 创作模式/预设技能与 HMAC 撤回账本
 │   │   ├── llm/         # 通用 API 连接池、Pi 模型工厂与无状态原位扩写引擎
 │   │   ├── reference/   # 外部知识库连接器（只读 SQLite/MCP/HTTP）与本地参考书架（FTS5）
 │   │   ├── updater/     # 三级多源安全自动更新、防 SSRF 校验与权威 SHA-512 核验
@@ -41,7 +41,7 @@ novel-studio-app/
 │   │   └── utils/       # 主进程公共原子写与规范化路径工具
 │   ├── preload/         # sandbox: true 下 5 领域拆分的安全 IPC 桥（window.novelApi）
 │   └── renderer/        # 书架主页、按需懒加载工作台、CM6 编辑器与插件、白板/卡片/助手/设置与模块化样式
-└── tests/               # 53 套 Vitest 自动化测试（277 用例，含架构/依赖/行数/安全/文档卫生门禁）
+└── tests/               # 57 套 Vitest 自动化测试（296 用例，含架构/依赖/行数/安全/文档卫生门禁）
 ```
 
 ## 4. 文档分层、维护与定期瘦身规则

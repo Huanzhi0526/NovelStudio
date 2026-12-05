@@ -6,13 +6,13 @@
 
 | 编号 | 安全防线 | 关键约束与实现机制 | 关键代码与门禁 |
 | :--- | :--- | :--- | :--- |
-| **S1** | **正文硬只读沙盒（`正文/`）** | 一切 AI 工具、MCP 写入、卡片导出 `.md` 与建书流程均严禁写入、修改或覆盖 `正文/**`，触发即抛 `FORBIDDEN_MANUSCRIPT_WRITE`。正文仅允许作者本人编辑或审阅扩写后显式采纳。 | `src/main/book/vault-book-adapter.ts`<br>`src/main/book/card-markdown-export.ts` |
+| **S1** | **正文默认只读与受控可选改写（`正文/`）** | 默认严格拦截一切对 `正文/**` 的 AI/MCP 写入（抛 `FORBIDDEN_MANUSCRIPT_WRITE`）；卡片导出 `.md` 与建书流程永久禁写 `正文/`。仅当作者在主窗显式开启会话级或单书级授权，且通道具备驱动层原生写/Shell 隔离（仅限内置 Pi / Claude Code / Codex；泛型 ACP 通道维持只读），方可在活跃回合内通过按回合签发/撤销的 Bearer 鉴权 HTTP MCP 受控写入：单书持久授权独立存于 `<userData>/manuscript-permissions.json`（不写入 `book.json`，且经 `SecretVault` HMAC-SHA256 + 轮换防重放纪元密封，删书/切库/切线立即清权）；写前强制完成 `ai_before_write` 非空时光机快照与隔离 HMAC 密封的 `<userData>/assistant-checkpoints/` 两阶段暂存与启动对账；ACP 权限守卫彻底移除基于自报工具名的自动批准，并对载荷执行递归 fail-closed 扫描。 | `src/main/book/vault-book-adapter.ts`<br>`src/main/agent/manuscript-permission-store.ts`<br>`src/main/agent/integrity-seal.ts`<br>`src/main/agent/mcp-book-write-helpers.ts`<br>`src/main/agent/cli-drivers/acp-permission-guard.ts` |
 | **S2** | **单书规范化路径与防符号链接逃逸** | 所有书内读写经 `realpathSync` 与逐段 `lstatSync` 锁死在 `bookRoot` 内，拦截 `..`、空字节、符号链接逃逸及 `.git`/`.obsidian`/`.trash` 等隐藏目录；随书配置仅开放白名单 `.novel-studio/{board,board.legacy-backup,order,book,foreshadows,cards}.json`。 | `src/main/book/book-sandbox-fs.ts`<br>`src/main/book/workspace-file-io.ts` |
 | **S3** | **全量 IPC 信任源与三角色副窗隔离** | 每个 `ipcMain.handle` 必须直接调用 `assertTrustedIpcSender`（校验顶层主 Frame 与已注册窗口）。主进程严格区分**主窗口 / 文件副窗口 / 白板副窗口**，未登记窗口默认 fail-closed 拒绝。 | `src/main/ipc/ipc-guard.ts`<br>`src/main/bootstrap/window-manager.ts`<br>`tests/repo-hygiene.test.ts` |
 | **S4** | **副窗单书锚定、防漂移与防范围扩张** | 副窗口存储规范化 `workspaceRoot` / `bookRoot`，校验时使用直接字符串比对 `samePathString`（严禁对已存路径二次 `realpathSync`，防范祖先目录被替换为符号链接）；重命名与 `window:openPopout` 创建/复用严格继承授权 `bookRoot`（即使多书库出现顶层 `正文/` 也不得扩大范围或复用主窗宽作用域副窗）。 | `src/main/bootstrap/window-security-helpers.ts`<br>`src/main/ipc/workspace-request-helpers.ts`<br>`tests/v071-review-fixes.test.ts` |
 | **S5** | **加密凭据库与外连防 SSRF** | API Key 与外部连接器令牌统一由 `SecretVault` 加密持久化（桌面优先 `safeStorage`，Linux 无密钥环时降级为 `0o600` CSPRNG 密钥文件 + AES-256-GCM）；变更协议/主机/鉴权头自动清空旧令牌；外部 HTTP/更新下载执行逐跳防 SSRF 重定向与 DNS 私有 IP 拦截，错误与建档样本经 `redactKnownSecret` 脱敏。 | `src/main/secret-vault.ts`<br>`src/main/updater/update-url-security.ts`<br>`src/main/reference/kb-http-api-client.ts` |
 | **S6** | **三级自动更新权威哈希锚定** | 更新元数据与期望 `SHA-512` 优先锚定于权威源（自有 HTTPS 官网主源 → GitHub 官方源）；第三方国内加速镜像与 `customUpdateBaseUrl` 仅作传输加速，下载落盘后须经本地流式 SHA-512 与字节长度复核方可执行静默安装；未核验镜像严禁静默安装，仅允许跳转官方 Release 页。 | `src/main/updater/app-updater.ts`<br>`src/main/updater/verified-asset-downloader.ts`<br>`src/main/updater/verified-installer-launcher.ts` |
-| **S7** | **只读外部知识库、技能导入与资源预算** | 外部知识库连接器 100% 只读（SQLite 严格 AST/只读 SQL 门禁、MCP 写/执行黑名单前置、输出包裹 `data_only="true"` 防 Prompt 注入）；Skills/DOCX/EPUB/旧 `.canvas` 导入执行流式解压字节与条目预算、路径穿越与符号链接拦截；书架删书强制走系统回收站（零 `rmSync` 回退）并由主进程复核非空作品完整书名。 | `src/main/reference/kb-sql-query-guard.ts`<br>`src/main/book/zip-budget.ts`<br>`src/main/agent/skills-archive-importer.ts`<br>`src/main/workspace/bookshelf-delete-guard.ts` |
+| **S7** | **只读外部知识库、技能沙盒与资源预算** | 外部知识库连接器 100% 只读（SQLite 严格 AST/只读 SQL 门禁、MCP 写/执行黑名单前置、输出包裹 `data_only="true"` 防 Prompt 注入）；Skills 导入、同步、`skill_read` 与原生技能自动批准严格执行词法+实路径双根校验、逐段符号链接拦截、普通文件检验、`opendirSync` 增量节点/深度/字节预算与两阶段事务化重置回滚；线程文件读写从固定 `sessionDir` 锚点逐段校验 `threadId` 路径边界；DOCX/EPUB/旧 `.canvas` 导入执行流式解压预算；默认书库初始化执行保护区与排他创建校验；书架删书强制走系统回收站（零 `rmSync` 回退）并复核非空作品完整书名。 | `src/main/reference/kb-sql-query-guard.ts`<br>`src/main/book/zip-budget.ts`<br>`src/main/agent/skills-security.ts`<br>`src/main/agent/skills-manager.ts`<br>`src/main/workspace/bookshelf-delete-guard.ts` |
 
 ## 2. 窗口角色权限矩阵
 
@@ -39,4 +39,4 @@
 修改安全敏感路径后，至少运行以下自动化测试与门禁：
 - `npm run check-licenses`（MIT 宽松许可证纯净门禁，拦截 `UNLICENSED`/`UNKNOWN` 与强传染协议）
 - `npx vitest run tests/repo-hygiene.test.ts`（零私料/零 Windows 硬编码/全量 `ipcMain.handle` 守卫/依赖边界/行数上限）
-- `npx vitest run tests/v071-review-fixes.test.ts tests/v07-review-regressions.test.ts tests/m4-review-security-regressions.test.ts tests/updater-tiered-sources.test.ts`
+- `npx vitest run tests/v080-modes-skills-and-manuscript-guard.test.ts tests/v080-security-review-fixes.test.ts tests/v071-review-fixes.test.ts tests/v07-review-regressions.test.ts tests/m4-review-security-regressions.test.ts tests/updater-tiered-sources.test.ts`
