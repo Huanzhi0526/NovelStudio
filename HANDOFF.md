@@ -3,7 +3,7 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
-- **`v0.7.1`（全面防屎山模块化重构、体积瘦身、性能与安全隔离加固版）已完成本地全量开发、GPT Sol 跨模型最终验收（`PASS`）与本地门禁，即将进入 Stage 4 跨平台打包与发版**：
+- **`v0.7.1` 已于 2026-12-05 正式发布**，注解标签指向 `1bb93d8c4b20c93f1b4232fcabd392988ae3fd27`。三端 CI、四目标打包和发布任务通过，11 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.7.1) · [CI #47492696907](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492696907) · [Release #47492696922](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492696922)
   - 关联文档：[v0.7.0 工程体检清单](docs/feedback/v0.7.0.md) · [v0.7.1 优化与重构方案](docs/plans/v0.7.1.md) · [v0.7.1 发布记录](docs/releases/v0.7.1.md)
 - **`v0.7.0` 已于 2026-12-04 正式发布**，注解标签指向 `099822384ea868d26def0d8b50bc5747de7c06b6`。三端 CI、四目标打包和发布任务通过，11 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.7.0) · [CI #47175771880](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175771880) · [Release #47175779582](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175779582) · [发布记录](docs/releases/v0.7.0.md)
 - **`v0.6.0` 已于 2026-12-03 正式发布**，注解标签指向 `564cea0c4db9cb9503bda8e415c3e44d76591024`。三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.6.0) · [CI #47081047416](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081047416) · [Release #47081053953](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081053953) · [发布记录](docs/releases/v0.6.0.md)
@@ -25,7 +25,13 @@
 - **防范围扩张与高权限隔离**：`remapPopoutFileBindings`、`remapPopoutBoardBinding` 与 `window:openPopout` 创建/复用路径严格继承并复验授权 `bookRoot`（按 `makePopoutFileKey` 隔离且复核 `matchesFilePopoutBinding`），即使多书库出现顶层 `正文/` 也不会将子书副窗扩大至整个书库或复用主窗宽作用域副窗；`assistant:*`、`skills:list`、`workspace:listTemplates` 与 `kb:progress` 限定主窗口；扩写 `requestId` 归一化防跨窗碰撞且 `expansion:chunk` 仅发往发起窗口；`DraftRecoveryStore.listForWorkspace(..., { onlyRelPath })` 改为 O(1) 哈希直查杜绝读取兄弟草稿。
 - **全量回归与门禁验证**：新增 `tests/v071-refactor-and-fixes.test.ts` 与 `tests/v071-review-fixes.test.ts`，本地门禁与 GPT Sol 独立复核全绿（`check-licenses` 692 包 0 违规、`typecheck` 0 errors、`vitest` **53/53 套件 277/277 用例全绿**、`electron-vite build` 与 `npm run package:dir` 通过、`app.asar` 35 MB、运行时循环依赖 0）。
 
-- **Stage 4 首轮 CI/Release 修复**：macOS 测试夹具使用规范化临时目录，Windows 时光机测试直接打开服务创建的 SQLite 文件，知识库测试使用单事务写入 80 条测试数据，避免逐条提交耗尽超时预算。 [首轮 CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492363094) · [首轮 Release](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492365854)
+### v0.7.1 Stage 4 跨平台发版验收
+
+- 本地 Linux x64 AppImage 和 deb 打包通过，已核验 `latest-linux.yml` 的版本、文件大小和 SHA-512。发布元数据试运行识别两项安装包并嵌入发布说明。
+- 首轮 macOS 测试遇到临时目录别名，Windows 测试遇到 SQLite 文件名差异和测试数据写入超时。提交 `1bb93d8` 修正测试夹具后重新运行。 [首轮 CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492363094) · [首轮 Release](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492365854)
+- Ubuntu、Windows 和 macOS 的 CI 均通过。Ubuntu 首次出现一次编辑器断言失败，同提交重跑通过。 [CI #47492696907](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492696907)
+- Linux x64、Windows x64、macOS arm64、macOS x64 打包均通过，发布任务通过严格模式校验并生成 `release-meta.json`。 [Release #47492696922](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47492696922)
+- 11 项线上资产全部下载复核，文件大小和 SHA-256 均与 GitHub 一致。两份更新清单和发布元数据的版本均为 `0.7.1`。五项安装包的 SHA-512 与实际文件一致，Windows 和 Linux 的更新清单也通过校验。GitHub Release 正文及元数据内嵌的发布说明均与标签内文档一致。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.7.1) · [发布记录](docs/releases/v0.7.1.md)
 
 ## v0.7.0 里程碑交付记录（2026-12-04）
 
