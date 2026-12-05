@@ -45,3 +45,4 @@
 | [`0005`](./0005-bookshelf-home-first-class-cards-and-right-utility-rail.md) | 书架主页、一等公民「卡片盒」体系、故事线白板 v3 与右侧多功能侧栏架构 | Partially superseded by [`0006`](./0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md) | `v0.5.0` |
 | [`0006`](./0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md) | 顶栏多书标签单书隔离工作台、看板/白板合一、独立文档标题栏与无侵入首现自动双链 | Extended by [`0007`](./0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) | `v0.6.0` |
 | [`0007`](./0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) | 三级多源安全更新底座、白板原位双层直编、单书显式挂载知识库与全覆盖设置中心 | Accepted | `v0.7.0` |
+| [`0008`](./0008-modular-architecture-slim-runtime-and-popout-isolation.md) | 全仓防屎山模块化拆分、运行时依赖边界瘦身与三角色副窗口隔离模型 | Accepted | `v0.7.1` |

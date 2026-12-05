@@ -300,4 +300,56 @@ describe("repo-hygiene", () => {
     }
     expect(oversized).toEqual([]);
   });
+
+  it("enforces core documentation presence, zero private tokens in docs, and root doc budgets", () => {
+    const requiredDocs = [
+      "README.md",
+      "AGENTS.md",
+      "HANDOFF.md",
+      "docs/README.md",
+      "docs/ARCHITECTURE.md",
+      "docs/SECURITY.md"
+    ];
+    for (const rel of requiredDocs) {
+      expect(existsSync(join(ROOT, rel)), `Missing required doc: ${rel}`).toBe(true);
+    }
+
+    const budgets: Array<{ rel: string; maxLines: number; maxBytes?: number }> = [
+      { rel: "HANDOFF.md", maxLines: 220, maxBytes: 24 * 1024 },
+      { rel: "AGENTS.md", maxLines: 160 },
+      { rel: "README.md", maxLines: 180 }
+    ];
+    for (const { rel, maxLines, maxBytes } of budgets) {
+      const full = join(ROOT, rel);
+      const raw = readFileSync(full, "utf8");
+      const lines = raw.split("\n").length;
+      expect(lines, `${rel} exceeded line budget (${lines} > ${maxLines})`).toBeLessThanOrEqual(maxLines);
+      if (maxBytes !== undefined) {
+        const bytes = Buffer.byteLength(raw, "utf8");
+        expect(bytes, `${rel} exceeded byte budget (${bytes} > ${maxBytes})`).toBeLessThanOrEqual(maxBytes);
+      }
+    }
+
+    const mdFiles: string[] = requiredDocs.map((rel) => join(ROOT, rel));
+    const walkMd = (dirPath: string): void => {
+      if (!existsSync(dirPath)) return;
+      for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
+        const full = join(dirPath, entry.name);
+        if (entry.isDirectory()) walkMd(full);
+        else if (entry.isFile() && entry.name.endsWith(".md")) mdFiles.push(full);
+      }
+    };
+    walkMd(join(ROOT, "docs"));
+
+    const hits: string[] = [];
+    for (const filePath of new Set(mdFiles)) {
+      const content = readFileSync(filePath, "utf8");
+      for (const token of FORBIDDEN_PRIVATE_TOKENS) {
+        if (content.includes(token)) {
+          hits.push(`${filePath} -> ${token}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+  });
 });
