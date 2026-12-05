@@ -9,6 +9,7 @@ export interface SkillsIpcDeps {
   skillsManager: SkillsManager;
   getMainWindow: () => BrowserWindow | null;
   getWorkspaceRootForSender?: (senderId: number) => string | null;
+  onSkillsChanged?: () => Promise<void> | void;
 }
 
 export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
@@ -61,6 +62,7 @@ export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
           return { imported: null, overview: deps.skillsManager.listSkills(authorizedBookKey) };
         }
         const imported = deps.skillsManager.importFolder(picked.filePaths[0]);
+        await deps.onSkillsChanged?.();
         return { imported, overview: deps.skillsManager.listSkills(authorizedBookKey) };
       })
   );
@@ -93,6 +95,7 @@ export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
           return { imported: null, overview: deps.skillsManager.listSkills(authorizedBookKey) };
         }
         const imported = await deps.skillsManager.importZip(picked.filePaths[0]);
+        await deps.onSkillsChanged?.();
         return { imported, overview: deps.skillsManager.listSkills(authorizedBookKey) };
       })
   );
@@ -103,13 +106,15 @@ export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
       event,
       payload: { path: string; bookKey?: string }
     ): Promise<IpcResult<{ imported: SkillPackageInfo; overview: SkillsOverviewState }>> =>
-      wrapIpc(() => {
+      wrapIpc(async () => {
         assertTrustedIpcSender(event, {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
         const authorizedBookKey = authorizeSkillBookKey(event.sender.id, payload?.bookKey);
-        return deps.skillsManager.importFromPath(payload?.path ?? "", authorizedBookKey);
+        const result = await deps.skillsManager.importFromPath(payload?.path ?? "", authorizedBookKey);
+        await deps.onSkillsChanged?.();
+        return result;
       })
   );
 
@@ -119,13 +124,14 @@ export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
       event,
       payload: { skillId: string; bookKey?: string }
     ): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => {
+      wrapIpc(async () => {
         assertTrustedIpcSender(event, {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
         const authorizedBookKey = authorizeSkillBookKey(event.sender.id, payload?.bookKey);
         deps.skillsManager.deleteSkill(payload.skillId);
+        await deps.onSkillsChanged?.();
         return deps.skillsManager.listSkills(authorizedBookKey);
       })
   );
@@ -136,13 +142,14 @@ export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
       event,
       payload: { skillId: string; enabled: boolean; bookKey?: string }
     ): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => {
+      wrapIpc(async () => {
         assertTrustedIpcSender(event, {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
         });
         const authorizedBookKey = authorizeSkillBookKey(event.sender.id, payload?.bookKey);
         deps.skillsManager.setGlobalEnabled(payload.skillId, payload.enabled);
+        await deps.onSkillsChanged?.();
         return deps.skillsManager.listSkills(authorizedBookKey);
       })
   );
@@ -153,7 +160,7 @@ export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
       event,
       payload: { bookKey: string; skillId: string; enabled: boolean | null }
     ): Promise<IpcResult<SkillsOverviewState>> =>
-      wrapIpc(() => {
+      wrapIpc(async () => {
         assertTrustedIpcSender(event, {
           requireMainWindow: true,
           mainWindow: deps.getMainWindow()
@@ -163,6 +170,25 @@ export function registerSkillsIpcHandlers(deps: SkillsIpcDeps): void {
           throw new Error("无效的作品作用域 bookKey");
         }
         deps.skillsManager.setBookEnabled(authorizedBookKey, payload.skillId, payload.enabled);
+        await deps.onSkillsChanged?.();
+        return deps.skillsManager.listSkills(authorizedBookKey);
+      })
+  );
+
+  ipcMain.handle(
+    "skills:resetBuiltin",
+    (
+      event,
+      payload?: { skillId?: string; bookKey?: string }
+    ): Promise<IpcResult<SkillsOverviewState>> =>
+      wrapIpc(async () => {
+        assertTrustedIpcSender(event, {
+          requireMainWindow: true,
+          mainWindow: deps.getMainWindow()
+        });
+        const authorizedBookKey = authorizeSkillBookKey(event.sender.id, payload?.bookKey);
+        deps.skillsManager.resetBuiltinPresets(payload?.skillId);
+        await deps.onSkillsChanged?.();
         return deps.skillsManager.listSkills(authorizedBookKey);
       })
   );

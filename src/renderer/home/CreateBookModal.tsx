@@ -14,6 +14,8 @@ export interface CreateBookModalProps {
   open: boolean;
   primaryVaultPath: string | null;
   primaryVaultName: string | null;
+  defaultVaultPath?: string | null;
+  defaultVaultName?: string | null;
   onClose: () => void;
   onCreated: (result: {
     bookRoot: string;
@@ -33,6 +35,8 @@ export function CreateBookModal({
   open,
   primaryVaultPath,
   primaryVaultName,
+  defaultVaultPath = null,
+  defaultVaultName = null,
   onClose,
   onCreated
 }: CreateBookModalProps) {
@@ -102,10 +106,14 @@ export function CreateBookModal({
     });
   };
 
-  const effectiveParentDir = customParentDir ?? primaryVaultPath;
+  const effectiveParentDir = customParentDir ?? primaryVaultPath ?? defaultVaultPath ?? null;
+  const usingDefaultVault = !customParentDir && !primaryVaultPath && Boolean(defaultVaultPath);
   const effectiveParentLabel = customParentDir
     ? getPathBaseName(customParentDir)
-    : primaryVaultName ?? (primaryVaultPath ? getPathBaseName(primaryVaultPath) : null);
+    : primaryVaultName ??
+      (primaryVaultPath
+        ? getPathBaseName(primaryVaultPath)
+        : defaultVaultName ?? (defaultVaultPath ? getPathBaseName(defaultVaultPath) : null));
 
   const handlePickParent = async () => {
     const api = window.novelApi;
@@ -235,9 +243,15 @@ export function CreateBookModal({
               {effectiveParentLabel ? (
                 <>
                   <span className="ns-home-picker-tag">
-                    {customParentDir ? "指定目录" : "主书库"}
+                    {customParentDir ? "指定目录" : usingDefaultVault ? "默认书库" : "主书库"}
                   </span>
-                  <PathToken title={effectiveParentDir ?? undefined}>
+                  <PathToken
+                    title={
+                      usingDefaultVault && effectiveParentDir
+                        ? `创建时将自动初始化默认书库：${effectiveParentDir}`
+                        : (effectiveParentDir ?? undefined)
+                    }
+                  >
                     {effectiveParentLabel}
                   </PathToken>
                 </>
@@ -246,14 +260,14 @@ export function CreateBookModal({
               )}
             </div>
             <div className="ns-home-picker-actions">
-              {customParentDir && primaryVaultPath && (
+              {customParentDir && (primaryVaultPath || defaultVaultPath) && (
                 <button
                   type="button"
                   className="ns-btn ns-btn-compact ns-btn-ghost"
                   onClick={() => setCustomParentDir(null)}
                   disabled={submitting}
                 >
-                  用主书库
+                  {primaryVaultPath ? "用主书库" : "用默认书库"}
                 </button>
               )}
               <button

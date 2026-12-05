@@ -41,6 +41,10 @@ export class ProviderManager {
     private readonly settingsStore: AppSettingsStore
   ) {}
 
+  getSecretVault(): SecretVault {
+    return this.vault;
+  }
+
   listProfiles(): ProviderProfileState[] {
     const settings = this.settingsStore.load();
     return PROVIDER_PRESETS.map((preset) => {

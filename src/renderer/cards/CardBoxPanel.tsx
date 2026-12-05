@@ -10,6 +10,7 @@ import { collectBookMdChoices, isBrokenBoardLink } from "../board/board-utils";
 import { FlatSelect } from "../components/ui";
 import { toWorkspaceRelPath, useBoardStore } from "../stores/board-store";
 import { useCardStore } from "../stores/card-store";
+import { sameWorkspacePath } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { CardBoxComposer } from "./CardBoxComposer";
 import {
@@ -58,7 +59,8 @@ export function CardBoxPanel({ activeBook, snapshot }: CardBoxPanelProps) {
 
   useEffect(() => {
     if (!activeBookId || !activeBookRoot) return;
-    if (loadedBookRoot !== activeBookRoot) {
+    const platform = typeof window !== "undefined" ? window.novelApi?.platform : undefined;
+    if (!sameWorkspacePath(loadedBookRoot, activeBookRoot, platform)) {
       void loadCards(activeBookId, activeBookRoot);
     }
   }, [activeBookId, activeBookRoot, loadedBookRoot, loadCards]);

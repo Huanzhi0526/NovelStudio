@@ -5,6 +5,7 @@ import { stripInlineColorTags } from "../../../shared/editor-formatting";
 import type { BookContextInfo, ForeshadowItem } from "../../../shared/types";
 import type { EditorFeaturePlugin } from "../../editor/plugin-types";
 import { toBookRelPath } from "../../stores/board-store";
+import { sameWorkspacePath } from "../../stores/workspace-state-types";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import {
   findForeshadowAnchorOffset,
@@ -43,10 +44,10 @@ export function useForeshadowFeature(options: UseForeshadowFeatureOptions) {
   }, [activeBook, snapshotMode, relPath]);
 
   const fileItems = useMemo(() => {
-    if (!activeBook || !storeBookRoot) return [];
-    const normStore = storeBookRoot.replace(/\\/g, "/").replace(/\/+$/, "");
-    const normActive = activeBook.bookRoot.replace(/\\/g, "/").replace(/\/+$/, "");
-    if (normStore !== normActive) return [];
+    const platform = typeof window !== "undefined" ? window.novelApi?.platform : undefined;
+    if (!activeBook || !sameWorkspacePath(storeBookRoot, activeBook.bookRoot, platform)) {
+      return [];
+    }
     return allItems.filter((item) => item.relPath === bookRelPath);
   }, [activeBook, storeBookRoot, allItems, bookRelPath]);
 

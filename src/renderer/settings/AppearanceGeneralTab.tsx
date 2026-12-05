@@ -30,6 +30,8 @@ export function AppearanceGeneralTab() {
   const primaryVaultPath =
     bookshelfCatalog?.primaryVaultPath ?? appSettings?.primaryVaultPath ?? null;
   const primaryVaultName = bookshelfCatalog?.primaryVaultName ?? null;
+  const defaultVaultPath = bookshelfCatalog?.defaultVaultPath ?? null;
+  const defaultVaultName = bookshelfCatalog?.defaultVaultName ?? null;
   const autoSaveEnabled = (appSettings?.autoSaveEnabled ?? wsSettings?.autoSaveEnabled) !== false;
   const autoCheckUpdates = appSettings?.autoCheckUpdates !== false;
 
@@ -126,7 +128,20 @@ export function AppearanceGeneralTab() {
                 {primaryVaultPath}
               </PathToken>
             ) : (
-              <span className="ns-settings-vault-empty">尚未绑定主书库目录</span>
+              <span className="ns-settings-vault-empty">
+                {defaultVaultPath ? (
+                  <>
+                    尚未绑定主书库；新建作品时将自动初始化默认书库
+                    {defaultVaultName ? `「${defaultVaultName}」` : ""}（
+                    <PathToken mono title={defaultVaultPath}>
+                      {defaultVaultPath}
+                    </PathToken>
+                    ）
+                  </>
+                ) : (
+                  "尚未绑定主书库目录"
+                )}
+              </span>
             )}
           </div>
           <button

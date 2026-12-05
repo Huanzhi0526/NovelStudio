@@ -1,14 +1,16 @@
-import { existsSync, realpathSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   isBookCardColor,
   type BoardPatchOp,
   type BookCardColor,
-  type BookVisualBoard,
   type FileWriteSnapshot
 } from "../../shared/types";
-import { isStrictlyInside } from "../book/book-sandbox-fs";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
+import {
+  assertActiveTurnIfManuscript,
+  buildBeforeWriteGuard,
+  collectBoardLinkedWarnings,
+  finishBookWrite
+} from "./mcp-book-write-helpers";
 
 export interface ReferenceProvider {
   search(args: {
@@ -31,49 +33,29 @@ export interface ReferenceProvider {
 export interface BookToolExecutionContext {
   adapter: VaultBookAdapter | null;
   referenceProvider?: ReferenceProvider | null;
-  onWriteSnapshot?: (snapshot: FileWriteSnapshot, summary: string) => { changeId: string };
-}
-
-function collectBoardLinkedWarnings(adapter: VaultBookAdapter, board: BookVisualBoard): string[] {
-  const cards = adapter.readCards().cards;
-  const cardById = new Map(cards.map((c) => [c.id, c]));
-  const relPaths = new Set<string>();
-  const warnings: string[] = [];
-
-  for (const page of board.pages) {
-    for (const placement of page.placements) {
-      const card = cardById.get(placement.cardId);
-      if (!card) {
-        warnings.push(`画布节点 ${placement.id} 引用的卡片不存在: ${placement.cardId}`);
-        continue;
-      }
-      if (card.origin.kind === "doc-whole" || card.origin.kind === "doc-excerpt") {
-        relPaths.add(card.origin.relPath);
-      }
-    }
-  }
-
-  for (const rel of relPaths) {
-    const clean = rel.replace(/\\/g, "/").trim();
-    if (!clean || clean.includes("..")) {
-      warnings.push(`linkedRelPath 格式不合法: ${rel}`);
-      continue;
-    }
-    const candidate = resolve(adapter.bookRoot, ...clean.split("/").filter(Boolean));
-    if (!existsSync(candidate)) {
-      warnings.push(`linkedRelPath 指向的文件暂不存在: ${clean}`);
-      continue;
-    }
-    try {
-      const real = realpathSync(candidate);
-      if (!isStrictlyInside(adapter.bookRoot, real)) {
-        warnings.push(`linkedRelPath 越界: ${clean}`);
-      }
-    } catch {
-      warnings.push(`linkedRelPath 无法解析: ${clean}`);
-    }
-  }
-  return warnings;
+  allowManuscriptWrite?: boolean;
+  isTurnActive?: () => boolean;
+  recordManuscriptSnapshot?: (params: {
+    bookRoot: string;
+    relPath: string;
+    content: string;
+  }) => void;
+  stageWriteCheckpoint?: (
+    meta: { relPath: string; existedBefore: boolean; beforeContent: string; afterContent: string },
+    summary: string
+  ) => { changeId: string };
+  abortWriteCheckpoint?: (changeId: string) => void;
+  readSkillFile?: (
+    skillId: string,
+    filePath?: string
+  ) =>
+    | { skillId: string; filePath: string; files: string[]; content: string }
+    | Promise<{ skillId: string; filePath: string; files: string[]; content: string }>;
+  onWriteSnapshot?: (
+    snapshot: FileWriteSnapshot,
+    summary: string,
+    stagedChangeId?: string
+  ) => { changeId: string };
 }
 
 function emptyReferenceNotice(toolName: string): Record<string, unknown> {
@@ -83,29 +65,6 @@ function emptyReferenceNotice(toolName: string): Record<string, unknown> {
     hits: [],
     message:
       "当前尚未导入本地参考书架资料（Milestone 5 将接入参考书架 FTS5 全文检索；当前可正常使用本书设定、看板及联网搜索工具）。"
-  };
-}
-
-function finishBookWrite(
-  ctx: BookToolExecutionContext,
-  snapshot: FileWriteSnapshot,
-  summaryArg: unknown,
-  fallbackSummary: string,
-  extra: Record<string, unknown> = {}
-) {
-  const summary =
-    typeof summaryArg === "string" && summaryArg.trim() ? summaryArg.trim() : fallbackSummary;
-  const recorded = ctx.onWriteSnapshot?.(snapshot, summary);
-  return {
-    handled: true,
-    result: {
-      ok: true,
-      ...(recorded ? { changeId: recorded.changeId } : {}),
-      relPath: snapshot.relPath,
-      addedLines: snapshot.addedLines,
-      removedLines: snapshot.removedLines,
-      ...extra
-    }
   };
 }
 
@@ -129,25 +88,71 @@ export async function executeBookDomainTool(
       return { handled: true, result: requireAdapter().readBookFile(String(args.path ?? "")) };
 
     case "book_write_file": {
-      const diff = requireAdapter().writeMaterialFile(String(args.path ?? ""), String(args.content ?? ""));
-      return finishBookWrite(
-        ctx,
-        diff,
-        args.summary,
-        `${diff.existedBefore ? "更新" : "新建"} ${diff.relPath}`,
-        { existedBefore: diff.existedBefore }
-      );
+      const adapter = requireAdapter();
+      const targetPath = String(args.path ?? "");
+      const allowManuscriptWrite = assertActiveTurnIfManuscript(ctx, targetPath);
+      let stagedChangeId: string | undefined;
+      try {
+        const diff = adapter.writeMaterialFile(targetPath, String(args.content ?? ""), {
+          allowManuscriptWrite,
+          onBeforeWrite: buildBeforeWriteGuard(ctx, adapter, args.summary, (id) => {
+            stagedChangeId = id;
+          })
+        });
+        return finishBookWrite(
+          ctx,
+          diff,
+          args.summary,
+          `${diff.existedBefore ? "更新" : "新建"} ${diff.relPath}`,
+          { existedBefore: diff.existedBefore },
+          stagedChangeId
+        );
+      } catch (err) {
+        if (stagedChangeId) ctx.abortWriteCheckpoint?.(stagedChangeId);
+        throw err;
+      }
     }
 
     case "book_patch_file": {
-      const diff = requireAdapter().patchMaterialFile(
-        String(args.path ?? ""),
-        String(args.target ?? ""),
-        String(args.replacement ?? "")
-      );
-      return finishBookWrite(ctx, diff, args.summary, `修补 ${diff.relPath}`, {
-        existedBefore: diff.existedBefore
-      });
+      const adapter = requireAdapter();
+      const targetPath = String(args.path ?? "");
+      const allowManuscriptWrite = assertActiveTurnIfManuscript(ctx, targetPath);
+      let stagedChangeId: string | undefined;
+      try {
+        const diff = adapter.patchMaterialFile(
+          targetPath,
+          String(args.target ?? ""),
+          String(args.replacement ?? ""),
+          {
+            allowManuscriptWrite,
+            onBeforeWrite: buildBeforeWriteGuard(ctx, adapter, args.summary, (id) => {
+              stagedChangeId = id;
+            })
+          }
+        );
+        return finishBookWrite(
+          ctx,
+          diff,
+          args.summary,
+          `修补 ${diff.relPath}`,
+          { existedBefore: diff.existedBefore },
+          stagedChangeId
+        );
+      } catch (err) {
+        if (stagedChangeId) ctx.abortWriteCheckpoint?.(stagedChangeId);
+        throw err;
+      }
+    }
+
+    case "skill_read": {
+      const skillId = String(args.skillId ?? "").trim();
+      if (!skillId) throw new Error("缺少 skillId");
+      if (!ctx.readSkillFile) {
+        throw new Error("当前会话未挂载技能读取上下文");
+      }
+      const filePath =
+        typeof args.filePath === "string" && args.filePath.trim() ? args.filePath.trim() : undefined;
+      return { handled: true, result: await ctx.readSkillFile(skillId, filePath) };
     }
 
     case "memory_read":

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -8,13 +7,12 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
-  utimesSync,
   writeFileSync
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseSimpleFrontmatter } from "../../shared/markdown-clean";
 import type { SkillPackageInfo, SkillsOverviewState } from "../../shared/types";
+import { BUILTIN_PRESET_SKILLS, getBuiltinPresetSkill } from "./builtin-skills";
 import {
   assertValidSafeSkillId,
   importSkillFolderArchive,
@@ -26,8 +24,20 @@ import {
   resolveStrictSkillDestDir
 } from "./skills-archive-importer";
 import {
+  assertNoSymlinkPath,
+  copySkillTreeStrict,
+  stagePresetSkillDir,
+  swapStagedDirSafe,
+  writePresetSkillAtomic
+} from "./skills-fs-ops";
+import {
+  computeSkillDirectoryHash,
   isSkillReadAutoApproved,
-  isSkillToolCallAutoApproved
+  isSkillToolCallAutoApproved,
+  listSkillRelativeFiles,
+  MAX_SKILL_FILE_READ_BYTES,
+  readBoundedUtf8File,
+  readStrictSkillRelativeFile
 } from "./skills-security";
 
 export {
@@ -43,71 +53,11 @@ interface SkillsConfigFile {
   version: 1;
   disabledGlobal: string[];
   bookOverrides: Record<string, Record<string, boolean>>;
-}
-
-function syncDirectoryFast(srcDir: string, dstDir: string): boolean {
-  if (!existsSync(srcDir)) return false;
-  mkdirSync(dstDir, { recursive: true });
-  const srcEntries = readdirSync(srcDir, { withFileTypes: true });
-  const keepNames = new Set(srcEntries.map((entry) => entry.name));
-
-  for (const existing of readdirSync(dstDir, { withFileTypes: true })) {
-    if (!keepNames.has(existing.name)) {
-      rmSync(join(dstDir, existing.name), { recursive: true, force: true });
-    }
-  }
-
-  for (const entry of srcEntries) {
-    if (entry.name.startsWith(".")) continue;
-    const srcPath = join(srcDir, entry.name);
-    const dstPath = join(dstDir, entry.name);
-    if (entry.isDirectory()) {
-      syncDirectoryFast(srcPath, dstPath);
-    } else if (entry.isFile()) {
-      const srcStat = statSync(srcPath);
-      let upToDate = false;
-      if (existsSync(dstPath)) {
-        try {
-          const dstStat = statSync(dstPath);
-          upToDate =
-            dstStat.isFile() &&
-            dstStat.size === srcStat.size &&
-            Math.abs(dstStat.mtimeMs - srcStat.mtimeMs) < 10;
-        } catch {
-          upToDate = false;
-        }
-      }
-      if (!upToDate) {
-        copyFileSync(srcPath, dstPath);
-        try {
-          utimesSync(dstPath, srcStat.atime, srcStat.mtime);
-        } catch {
-          // ignore
-        }
-      }
-    }
-  }
-  return true;
-}
-
-function listRelativeFiles(dir: string, prefix = ""): string[] {
-  const out: string[] = [];
-  if (!existsSync(dir)) return out;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith(".")) continue;
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...listRelativeFiles(full, rel));
-    } else if (entry.isFile()) {
-      out.push(rel);
-    }
-  }
-  return out.sort();
+  seededBuiltins: string[];
 }
 
 /**
- * Open SKILL.md container manager: zero bundled private skills; supports user folder & .zip import.
+ * Open SKILL.md container manager: ships 4 sanitized built-in preset skills & supports user folder / .zip import.
  */
 export class SkillsManager {
   readonly skillsDir: string;
@@ -124,7 +74,7 @@ export class SkillsManager {
 
   private loadConfig(): SkillsConfigFile {
     if (!existsSync(this.configPath)) {
-      return { version: 1, disabledGlobal: [], bookOverrides: {} };
+      return { version: 1, disabledGlobal: [], bookOverrides: {}, seededBuiltins: [] };
     }
     try {
       const raw = JSON.parse(readFileSync(this.configPath, "utf8")) as Partial<SkillsConfigFile>;
@@ -134,10 +84,13 @@ export class SkillsManager {
           ? raw.disabledGlobal.filter((x): x is string => typeof x === "string")
           : [],
         bookOverrides:
-          raw.bookOverrides && typeof raw.bookOverrides === "object" ? raw.bookOverrides : {}
+          raw.bookOverrides && typeof raw.bookOverrides === "object" ? raw.bookOverrides : {},
+        seededBuiltins: Array.isArray(raw.seededBuiltins)
+          ? raw.seededBuiltins.filter((x): x is string => typeof x === "string")
+          : []
       };
     } catch {
-      return { version: 1, disabledGlobal: [], bookOverrides: {} };
+      return { version: 1, disabledGlobal: [], bookOverrides: {}, seededBuiltins: [] };
     }
   }
 
@@ -156,6 +109,124 @@ export class SkillsManager {
     }
   }
 
+  /**
+   * Seeds built-in preset skills ONLY if never seeded before; never overwrites user edits or deletions.
+   */
+  seedBuiltinPresets(): void {
+    this.ensureDir();
+    const cfg = this.loadConfig();
+    const seededSet = new Set(cfg.seededBuiltins);
+    let changed = false;
+
+    for (const preset of BUILTIN_PRESET_SKILLS) {
+      if (seededSet.has(preset.id)) continue;
+      const { realSkillsDir, destDir } = resolveStrictSkillDestDir(this.skillsDir, preset.id);
+      if (!existsSync(destDir)) {
+        writePresetSkillAtomic(realSkillsDir, destDir, preset.id, preset.files);
+      }
+      seededSet.add(preset.id);
+      changed = true;
+    }
+
+    if (changed) {
+      cfg.seededBuiltins = Array.from(seededSet);
+      this.saveConfig(cfg);
+    }
+  }
+
+  /**
+   * Restores one or all built-in preset skills to factory defaults and ensures global availability.
+   */
+  resetBuiltinPresets(skillId?: string): void {
+    this.ensureDir();
+    const targets = skillId
+      ? (() => {
+          const found = getBuiltinPresetSkill(assertValidSafeSkillId(skillId));
+          if (!found) {
+            throw new Error(`找不到指定的内置预设技能: ${skillId}`);
+          }
+          return [found];
+        })()
+      : [...BUILTIN_PRESET_SKILLS];
+
+    // Phase 1: validate every target path & stage all presets before mutating any destination
+    const planned = targets.map((preset) => {
+      const { realSkillsDir, destDir } = resolveStrictSkillDestDir(this.skillsDir, preset.id);
+      if (existsSync(destDir)) {
+        const lst = lstatSync(destDir);
+        if (lst.isSymbolicLink() || !lst.isDirectory()) {
+          throw new Error(`目标内置技能路径异常: ${preset.id}`);
+        }
+      }
+      return { preset, realSkillsDir, destDir, stagingDir: "" };
+    });
+
+    try {
+      for (const item of planned) {
+        item.stagingDir = stagePresetSkillDir(item.realSkillsDir, item.preset.id, item.preset.files);
+      }
+    } catch (err) {
+      for (const item of planned) {
+        if (item.stagingDir) rmSync(item.stagingDir, { recursive: true, force: true });
+      }
+      throw err;
+    }
+
+    // Phase 2: swap all staged targets with transactional rollback on partial failure
+    const swapped: Array<{ destDir: string; backupDir: string | null }> = [];
+    try {
+      for (const item of planned) {
+        const { backupDir } = swapStagedDirSafe(
+          item.realSkillsDir,
+          item.stagingDir,
+          item.destDir,
+          item.preset.id
+        );
+        swapped.push({ destDir: item.destDir, backupDir });
+      }
+
+      const cfg = this.loadConfig();
+      const seededSet = new Set(cfg.seededBuiltins);
+      const disabledSet = new Set(cfg.disabledGlobal);
+      for (const preset of targets) {
+        seededSet.add(preset.id);
+        disabledSet.delete(preset.id);
+      }
+      cfg.seededBuiltins = Array.from(seededSet);
+      cfg.disabledGlobal = Array.from(disabledSet);
+      this.saveConfig(cfg);
+    } catch (err) {
+      for (const item of swapped.reverse()) {
+        if (item.backupDir && existsSync(item.backupDir)) {
+          try {
+            rmSync(item.destDir, { recursive: true, force: true });
+            renameSync(item.backupDir, item.destDir);
+          } catch {
+            // Keep backupDir intact if rollback fails
+          }
+        } else if (!item.backupDir && existsSync(item.destDir)) {
+          try {
+            rmSync(item.destDir, { recursive: true, force: true });
+          } catch {
+            // ignore cleanup error for newly created target
+          }
+        }
+      }
+      for (const item of planned) {
+        if (item.stagingDir && existsSync(item.stagingDir)) {
+          rmSync(item.stagingDir, { recursive: true, force: true });
+        }
+      }
+      throw err;
+    }
+
+    for (const item of swapped) {
+      if (item.backupDir && existsSync(item.backupDir)) {
+        rmSync(item.backupDir, { recursive: true, force: true });
+      }
+    }
+  }
+
   listSkills(bookKey?: string): SkillsOverviewState {
     this.ensureDir();
     const cfg = this.loadConfig();
@@ -166,10 +237,13 @@ export class SkillsManager {
     for (const entry of readdirSync(this.skillsDir, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const skillRoot = join(this.skillsDir, entry.name);
+      if (lstatSync(skillRoot).isSymbolicLink()) continue;
       const skillMdPath = join(skillRoot, "SKILL.md");
       if (!existsSync(skillMdPath)) continue;
+      const mdStat = lstatSync(skillMdPath);
+      if (mdStat.isSymbolicLink() || !mdStat.isFile()) continue;
 
-      const rawMd = readFileSync(skillMdPath, "utf8");
+      const rawMd = readBoundedUtf8File(skillMdPath, MAX_SKILL_FILE_READ_BYTES);
       const { frontmatter, body } = parseSimpleFrontmatter(rawMd);
       const name =
         typeof frontmatter.name === "string" && frontmatter.name.trim()
@@ -185,21 +259,43 @@ export class SkillsManager {
       const hasOverride = Object.hasOwn(bookMap, entry.name);
       const enabledForBook = hasOverride ? Boolean(bookMap[entry.name]) : null;
       const effectiveEnabled = enabledForBook !== null ? enabledForBook : enabledGlobally;
+      const preset = getBuiltinPresetSkill(entry.name);
 
       skills.push({
         id: entry.name,
         name,
         description,
         path: skillRoot,
-        files: listRelativeFiles(skillRoot),
+        files: listSkillRelativeFiles(skillRoot),
         enabledGlobally,
         enabledForBook,
-        effectiveEnabled
+        effectiveEnabled,
+        ...(preset
+          ? {
+              builtInPreset: true,
+              presetModeId: preset.presetModeId,
+              customizedFromPreset: computeSkillDirectoryHash(skillRoot) !== preset.contentHash
+            }
+          : {})
       });
     }
 
     skills.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
     return { skillsDir: this.skillsDir, skills };
+  }
+
+  readEnabledSkillFile(
+    enabledSkillIds: readonly string[],
+    skillId: string,
+    relFilePath = "SKILL.md"
+  ): { skillId: string; filePath: string; files: string[]; content: string } {
+    this.ensureDir();
+    const cleanId = assertValidSafeSkillId(skillId);
+    if (!enabledSkillIds.includes(cleanId)) {
+      throw new Error(`技能「${cleanId}」未在当前模式或会话中启用，禁止读取`);
+    }
+    const { destDir } = resolveStrictSkillDestDir(this.skillsDir, cleanId);
+    return readStrictSkillRelativeFile(destDir, cleanId, relFilePath);
   }
 
   getEnabledSkillIds(bookKey?: string): string[] {
@@ -297,24 +393,40 @@ export class SkillsManager {
   }
 
   syncWorkspaceSkills(sessionCwd: string, enabledSkillIds: readonly string[]): string[] {
-    const targetRoot = join(resolve(sessionCwd), ".agents", "skills");
-    mkdirSync(targetRoot, { recursive: true });
-    const keep = new Set(enabledSkillIds);
+    const resolvedCwd = resolve(sessionCwd);
+    assertNoSymlinkPath(resolvedCwd, [".agents", "skills"]);
+    const agentsDir = join(resolvedCwd, ".agents");
+    mkdirSync(agentsDir, { recursive: true });
+    assertNoSymlinkPath(resolvedCwd, [".agents"]);
 
-    for (const existing of readdirSync(targetRoot, { withFileTypes: true })) {
-      if (!keep.has(existing.name)) {
-        rmSync(join(targetRoot, existing.name), { recursive: true, force: true });
+    const targetRoot = join(agentsDir, "skills");
+    const stagingRoot = join(agentsDir, `.skills-staging-${randomUUID()}`);
+    mkdirSync(stagingRoot, { recursive: true });
+    const syncedIds: string[] = [];
+
+    try {
+      for (const rawId of new Set(enabledSkillIds)) {
+        let safeId: string;
+        try {
+          safeId = assertValidSafeSkillId(rawId);
+        } catch {
+          continue;
+        }
+        const { destDir: srcDir } = resolveStrictSkillDestDir(this.skillsDir, safeId);
+        const skillMd = join(srcDir, "SKILL.md");
+        if (!existsSync(skillMd) || lstatSync(skillMd).isSymbolicLink()) continue;
+        copySkillTreeStrict(srcDir, join(stagingRoot, safeId));
+        syncedIds.push(safeId);
       }
-    }
 
-    const syncedPaths: string[] = [];
-    for (const skillId of keep) {
-      const srcDir = join(this.skillsDir, skillId);
-      if (!existsSync(join(srcDir, "SKILL.md"))) continue;
-      const dstDir = join(targetRoot, skillId);
-      syncDirectoryFast(srcDir, dstDir);
-      syncedPaths.push(dstDir);
+      const { backupDir } = swapStagedDirSafe(agentsDir, stagingRoot, targetRoot, "skills");
+      if (backupDir && existsSync(backupDir)) {
+        rmSync(backupDir, { recursive: true, force: true });
+      }
+      return syncedIds.map((id) => join(targetRoot, id));
+    } catch (err) {
+      rmSync(stagingRoot, { recursive: true, force: true });
+      throw err;
     }
-    return syncedPaths;
   }
 }

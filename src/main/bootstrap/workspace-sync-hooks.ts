@@ -30,6 +30,7 @@ type WorkspaceSyncCallbacks = Pick<
   | "onEntryRenamed"
   | "onEntriesBatchRenamed"
   | "onChaptersNormalized"
+  | "onWorkspaceClosed"
   | "beforeDeleteBook"
   | "afterDeleteBook"
   | "onBookCreatedBindKbs"
@@ -181,13 +182,22 @@ export function createWorkspaceSyncHooks(deps: WorkspaceSyncHooksDeps): Workspac
       }
     },
 
+    onWorkspaceClosed: async () => {
+      try {
+        await deps.getAssistantService()?.resetSessionPermissions();
+      } catch {
+        // ignore assistant cleanup error on workspace close
+      }
+    },
+
     beforeDeleteBook: async (bookRoot) => {
       const canonicalBook = canonicalizePath(bookRoot);
       windowManager.destroyPopoutsForBook(canonicalBook);
-      try {
-        await deps.getAssistantService()?.stop({ bookRoot: canonicalBook });
-      } catch {
-        // ignore assistant stop error during deletion
+      const asst = deps.getAssistantService();
+      if (asst) {
+        try { asst.stop({ bookRoot: canonicalBook }); } catch { /* ignore */ }
+        // Revoke both session & persistent manuscript edit permission BEFORE deletion proceeds
+        await asst.clearBookManuscriptPermission(canonicalBook);
       }
       try {
         deps.getTimeMachineService()?.closeBook(canonicalBook);
@@ -217,6 +227,11 @@ export function createWorkspaceSyncHooks(deps: WorkspaceSyncHooksDeps): Workspac
         deps.getKbConnectorStore()?.cleanupBookScope(canonicalBook);
       } catch {
         // ignore kb connector cleanup error
+      }
+      try {
+        await deps.getAssistantService()?.clearBookManuscriptPermission(canonicalBook);
+      } catch (err) {
+        console.warn("[workspace-sync] 清理已删作品正文编辑权限失败:", err);
       }
       void deps.getAssistantService()?.notifyConfigChanged();
     },

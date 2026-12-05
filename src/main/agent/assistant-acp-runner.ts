@@ -17,8 +17,10 @@ import {
 } from "./acp-client";
 import type { BookEntry } from "./assistant-types";
 import type { HarnessRegistry } from "./harness-registry";
-import { BOOK_MCP_TOOL_NAMES } from "./mcp-tools";
-import { checkAcpManuscriptGuard } from "./cli-drivers/acp-permission-guard";
+import {
+  checkAcpManuscriptGuard,
+  hasMutatingOrShellRawInput
+} from "./cli-drivers/acp-permission-guard";
 import { isSkillToolCallAutoApproved } from "./skills-manager";
 
 export interface AcpTurnCallbacks {
@@ -29,6 +31,14 @@ export interface AcpTurnCallbacks {
   providerManager: ProviderManager;
 }
 
+/**
+ * Evaluates an ACP `session/request_permission` prompt.
+ * - Unconditionally blocks any operation touching `正文/`.
+ * - NEVER auto-approves based on self-reported MCP tool names (controlled Novel Studio
+ *   tools authenticate directly against the local HTTP MCP server).
+ * - Only auto-approves verified read-only `.agents/skills/` reads with zero mutating/shell payload.
+ * - Routes all other requests to explicit user approval.
+ */
 export function evaluateAcpPermission(
   entry: BookEntry,
   params: AcpPermissionParams,
@@ -39,18 +49,14 @@ export function evaluateAcpPermission(
     return Promise.resolve(manuscriptGuard.outcome ?? { outcome: "cancelled" });
   }
 
-  const toolName = params.toolCall?.name ?? "";
+  const toolName = (params.toolCall?.name ?? "").trim();
   const allowOpt = params.options?.find((o) => o.kind === "allow_once");
 
-  const normalizedToolName = toolName.replace(/^(?:mcp[_:-]+)?novel[_-]studio[_:-]+/i, "");
   if (
     allowOpt &&
-    (BOOK_MCP_TOOL_NAMES.has(toolName) || BOOK_MCP_TOOL_NAMES.has(normalizedToolName))
+    !hasMutatingOrShellRawInput(params.toolCall?.rawInput) &&
+    isSkillToolCallAutoApproved(entry.store.sessionDir, params.toolCall)
   ) {
-    return Promise.resolve({ outcome: "selected", optionId: allowOpt.optionId });
-  }
-
-  if (allowOpt && isSkillToolCallAutoApproved(entry.store.sessionDir, params.toolCall)) {
     return Promise.resolve({ outcome: "selected", optionId: allowOpt.optionId });
   }
 

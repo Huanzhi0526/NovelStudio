@@ -1,6 +1,9 @@
 import { type BrowserWindow, ipcMain } from "electron";
 import type {
   AssistantBookScopePayload,
+  AssistantManuscriptPermissionScope,
+  AssistantModeSavePayload,
+  AssistantModesOverview,
   AssistantRuntimeState,
   AssistantSendPayload,
   IpcResult
@@ -162,6 +165,84 @@ export function registerAssistantIpcHandlers(
       wrapIpc(() => {
         assertTrustedIpcSender(event, mainOnly());
         return assistantService.respondPermission(payload, payload.id, payload.optionId);
+      })
+  );
+
+  ipcMain.handle(
+    "assistant:setMode",
+    (
+      event,
+      payload: AssistantBookScopePayload & { modeId: string }
+    ): Promise<IpcResult<AssistantRuntimeState>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event, mainOnly());
+        return assistantService.setMode(payload, payload.modeId);
+      })
+  );
+
+  ipcMain.handle(
+    "assistant:listModes",
+    (event): Promise<IpcResult<AssistantModesOverview>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event, mainOnly());
+        return { modes: assistantService.listModes() };
+      })
+  );
+
+  ipcMain.handle(
+    "assistant:saveMode",
+    (event, payload: AssistantModeSavePayload): Promise<IpcResult<AssistantModesOverview>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event, mainOnly());
+        assistantService.saveMode(payload);
+        return { modes: assistantService.listModes() };
+      })
+  );
+
+  ipcMain.handle(
+    "assistant:deleteMode",
+    (event, payload: { modeId: string }): Promise<IpcResult<AssistantModesOverview>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event, mainOnly());
+        assistantService.deleteMode(payload?.modeId ?? "");
+        return { modes: assistantService.listModes() };
+      })
+  );
+
+  ipcMain.handle(
+    "assistant:resetMode",
+    (event, payload?: { modeId?: string }): Promise<IpcResult<AssistantModesOverview>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event, mainOnly());
+        return { modes: assistantService.resetBuiltinMode(payload?.modeId) };
+      })
+  );
+
+  ipcMain.handle(
+    "assistant:setManuscriptPermission",
+    (
+      event,
+      payload: AssistantBookScopePayload & {
+        enabled: boolean;
+        permissionScope?: AssistantManuscriptPermissionScope;
+      }
+    ): Promise<IpcResult<AssistantRuntimeState>> =>
+      wrapIpc(() => {
+        assertTrustedIpcSender(event, mainOnly());
+        if (!payload || typeof payload !== "object" || typeof payload.enabled !== "boolean") {
+          throw new Error("正文编辑权限开关参数无效");
+        }
+        if (
+          payload.permissionScope !== undefined &&
+          payload.permissionScope !== "session" &&
+          payload.permissionScope !== "book"
+        ) {
+          throw new Error("正文编辑权限作用域参数无效");
+        }
+        return assistantService.setManuscriptEditPermission(payload, {
+          enabled: payload.enabled,
+          scope: payload.permissionScope ?? "session"
+        });
       })
   );
 }

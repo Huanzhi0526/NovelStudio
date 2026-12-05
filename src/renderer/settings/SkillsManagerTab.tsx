@@ -1,4 +1,5 @@
 import {
+  ArrowCounterClockwise,
   FileArchive,
   FolderOpen,
   FolderPlus,
@@ -11,6 +12,8 @@ import type { IpcResult, SkillPackageInfo, SkillsOverviewState } from "../../sha
 import { DropZoneBox, FlatSelect, PathToken, SwitchToggle } from "../components/ui";
 import { useAssistantStore } from "../stores/assistant-store";
 import { useSettingsStore } from "../stores/settings-store";
+import { ModesConfigSection } from "./ModesConfigSection";
+import "../styles/settings/modes-skills.css";
 
 interface SkillsApiWithImportPath {
   importPath?: (
@@ -26,6 +29,7 @@ export function SkillsManagerTab() {
   const deleteSkill = useSettingsStore((s) => s.deleteSkill);
   const setSkillGlobalEnabled = useSettingsStore((s) => s.setSkillGlobalEnabled);
   const setSkillBookEnabled = useSettingsStore((s) => s.setSkillBookEnabled);
+  const resetBuiltinSkill = useSettingsStore((s) => s.resetBuiltinSkill);
   const openSkillsFolder = useSettingsStore((s) => s.openSkillsFolder);
   const loadSkills = useSettingsStore((s) => s.loadSkills);
 
@@ -38,6 +42,17 @@ export function SkillsManagerTab() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const skills = skillsOverview?.skills ?? [];
+
+  const handleResetBuiltin = async (skillId?: string, label?: string) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const ok = await resetBuiltinSkill(skillId, bookKey);
+    if (ok) {
+      setStatusMsg(
+        skillId ? `已将「${label ?? skillId}」恢复为官方默认预设。` : "已恢复全部官方默认预设技能。"
+      );
+    }
+  };
 
   const handleDropSkillPaths = async (paths: string[]) => {
     const skillsApi = window.novelApi?.skills as SkillsApiWithImportPath | undefined;
@@ -77,13 +92,27 @@ export function SkillsManagerTab() {
   };
 
   return (
-    <div className="ns-settings-pane">
+    <div className="ns-settings-pane ns-modes-skills-pane">
+      <ModesConfigSection />
+
+      <div className="ns-settings-divider" />
+
       <div className="ns-settings-toolbar">
         <div>
           <h4>创作技能包</h4>
-          <p>导入自定义写作技巧与风格指令包，支持直接拖入文件夹或 .zip 压缩包。</p>
+          <p>管理官方方法论预设与自定义技能包，支持直接拖入文件夹或 .zip 压缩包。</p>
         </div>
         <div className="ns-kb-toolbar-btns">
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            disabled={importingDrop}
+            onClick={() => void handleResetBuiltin()}
+            title="恢复全部 4 套官方默认预设技能（若曾删除或修改将重置）"
+          >
+            <ArrowCounterClockwise size={13} aria-hidden="true" />
+            <span>恢复全部官方预设</span>
+          </button>
           <button
             type="button"
             className="ns-btn ns-btn-compact ns-btn-primary"
@@ -131,7 +160,7 @@ export function SkillsManagerTab() {
             {importingDrop ? "正在导入技能包…" : "拖入技能文件夹或 .zip 包"}
           </div>
           <p className="ns-ui-empty-plain-desc">
-            将包含 SKILL.md 的目录或 .zip 压缩包拖入此处即可自动导入，启用后供创作助手使用。
+            将包含 SKILL.md 的目录或 .zip 压缩包拖入此处即可自动导入，或点击「恢复全部官方预设」找回默认技能。
           </p>
         </DropZoneBox>
       ) : (
@@ -167,6 +196,18 @@ export function SkillsManagerTab() {
                     <div>
                       <div className="ns-skill-title">
                         <span>{skill.name}</span>
+                        {skill.builtInPreset && <span className="ns-badge is-accent">官方预设</span>}
+                        {skill.builtInPreset && (
+                          <span
+                            className="ns-badge"
+                            title="官方预设仅在绑定它的创作模式下按需激活，不会在自由协作模式中额外占用上下文"
+                          >
+                            模式绑定触发
+                          </span>
+                        )}
+                        {skill.customizedFromPreset && (
+                          <span className="ns-badge is-warning">已自定义修改</span>
+                        )}
                         <span className="ns-badge">{skill.id}</span>
                         <span className={`ns-badge ${skill.effectiveEnabled ? "is-success" : "is-muted"}`}>
                           {skill.effectiveEnabled ? "当前作品已启用" : "已停用"}
@@ -175,14 +216,27 @@ export function SkillsManagerTab() {
                       <div className="ns-skill-desc">{skill.description}</div>
                     </div>
 
-                    <button
-                      type="button"
-                      className="ns-icon-btn"
-                      onClick={() => void deleteSkill(skill.id, bookKey)}
-                      title="移除此技能包"
-                    >
-                      <Trash size={14} />
-                    </button>
+                    <div className="ns-skill-head-actions">
+                      {skill.builtInPreset && (
+                        <button
+                          type="button"
+                          className="ns-btn ns-btn-compact"
+                          onClick={() => void handleResetBuiltin(skill.id, skill.name)}
+                          title="将此内置预设技能恢复为官方默认内容"
+                        >
+                          <ArrowCounterClockwise size={12} aria-hidden="true" />
+                          <span>恢复默认</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ns-icon-btn"
+                        onClick={() => void deleteSkill(skill.id, bookKey)}
+                        title="移除此技能包"
+                      >
+                        <Trash size={14} />
+                      </button>
+                    </div>
                   </div>
 
                   {skill.files.length > 0 && (

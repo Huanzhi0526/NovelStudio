@@ -221,6 +221,10 @@ export type {
   ParseJsonCanvasResult
 } from "./canvas-graph-types";
 
+export {
+  BUILTIN_PRESET_SKILL_IDS,
+  DEFAULT_ASSISTANT_MODE_ID
+} from "./agent-types";
 export type {
   ActiveHarnessConfig,
   AiChannelSlot,
@@ -237,7 +241,13 @@ export type {
   AssistantCheckpoint,
   AssistantFileChange,
   AssistantHandoffMeta,
+  AssistantManuscriptPermissionScope,
+  AssistantManuscriptPermissionState,
   AssistantMessage,
+  AssistantModeIcon,
+  AssistantModeSavePayload,
+  AssistantModesOverview,
+  AssistantModeSpec,
   AssistantPermissionOption,
   AssistantPermissionPrompt,
   AssistantRuntimeState,
@@ -246,6 +256,8 @@ export type {
   AssistantThreadDetail,
   AssistantThreadSummary,
   AssistantToolStep,
+  BuiltinAssistantModeId,
+  BuiltinPresetSkillId,
   CliInstanceInfo,
   CliModelOption,
   CliProbeResult,

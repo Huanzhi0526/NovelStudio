@@ -14,7 +14,7 @@ import {
   useReactFlow,
   type Edge,
   type NodeTypes,
-  type OnSelectionChangeParams
+  type OnNodeDrag
 } from "@xyflow/react";
 import type {
   BookCard,
@@ -32,6 +32,10 @@ import { StickyStoryCardNode } from "./StickyStoryCardNode";
 import { StoryCanvasToolbar } from "./StoryCanvasToolbar";
 import { StoryFrameNode } from "./StoryFrameNode";
 import { buildMarkdownFromStorylineSelection } from "./storyline-card-exporter";
+import {
+  mergeSyncedStoryFlowEdges,
+  mergeSyncedStoryFlowNodes
+} from "./storyline-canvas-node-ops";
 import { StorylineCanvasOverlays } from "./StorylineCanvasOverlays";
 import { useStorylineCanvasActions } from "./useStorylineCanvasActions";
 import { useStorylineCanvasState } from "./useStorylineCanvasState";
@@ -50,6 +54,10 @@ const NODE_TYPES: NodeTypes = {
   stickyCard: StickyStoryCardNode,
   storyFrame: StoryFrameNode
 };
+
+const PAN_ON_DRAG = [1];
+const FIT_VIEW_OPTIONS = { padding: 0.2 };
+const MINIMAP_STYLE = { width: 132, height: 88 };
 
 function StorylineCanvasInner({
   board,
@@ -87,6 +95,7 @@ function StorylineCanvasInner({
   const state = useStorylineCanvasState({
     page,
     cardsById,
+    rootRef,
     pendingFocusTarget,
     clearPendingFocusTarget,
     setNodes,
@@ -126,7 +135,16 @@ function StorylineCanvasInner({
     screenToFlowPosition
   });
 
-  const { selectedPlacementIds, setExportDocTarget } = state;
+  const { selectedPlacementIds, setExportDocTarget, setContextTarget } = state;
+  const { handleNodeDragStart } = actions;
+
+  const handleFlowNodeDragStart: OnNodeDrag<StoryFlowNode> = useCallback(
+    (event, node, draggedNodes) => {
+      setContextTarget(null);
+      handleNodeDragStart(event, node, draggedNodes);
+    },
+    [handleNodeDragStart, setContextTarget]
+  );
 
   const handleExportSelectionToMd = useCallback(
     (ids?: readonly string[]) => {
@@ -198,7 +216,15 @@ function StorylineCanvasInner({
       handleOpenFile,
       handleFocusBoardTarget,
       state.handleEditPlacement,
-      actions,
+      actions.handleUpdateCard,
+      actions.handlePinCard,
+      actions.handleRemovePlacement,
+      actions.handleUpdateFrame,
+      actions.handleDeleteFrame,
+      actions.handleResizeFrameLive,
+      actions.handleResizeFrameEnd,
+      actions.handleResizeCardLive,
+      actions.handleResizeCardEnd,
       state.handleOpenDetailModal,
       state.handleStartInlineEdit,
       state.handleStopInlineEdit
@@ -206,22 +232,11 @@ function StorylineCanvasInner({
   );
 
   useEffect(() => {
-    setNodes((prev) => {
-      if (prev.length === 0) return graphNodes;
-      const prevById = new Map(prev.map((n) => [n.id, n]));
-      return graphNodes.map((next) => {
-        const existing = prevById.get(next.id);
-        if (!existing) return next;
-        return {
-          ...next,
-          selected: existing.selected,
-          dragging: existing.dragging,
-          ...(existing.dragging ? { position: existing.position } : {})
-        };
-      });
-    });
+    setNodes((prev) => mergeSyncedStoryFlowNodes(prev, graphNodes));
   }, [graphNodes, setNodes]);
-  useEffect(() => setEdges(graphEdges), [graphEdges, setEdges]);
+  useEffect(() => {
+    setEdges((prev) => mergeSyncedStoryFlowEdges(prev, graphEdges));
+  }, [graphEdges, setEdges]);
 
   const editingFrame = state.editingFrameId
     ? page.frames.find((f) => f.id === state.editingFrameId) ?? null
@@ -272,7 +287,7 @@ function StorylineCanvasInner({
           nodeTypes={NODE_TYPES}
           elevateNodesOnSelect={false}
           connectionMode={ConnectionMode.Loose}
-          panOnDrag={[1]}
+          panOnDrag={PAN_ON_DRAG}
           selectionOnDrag={true}
           selectionMode={SelectionMode.Partial}
           panActivationKeyCode="Space"
@@ -281,50 +296,20 @@ function StorylineCanvasInner({
           zoomOnPinch={true}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
-          onNodeDragStart={(event, node, draggedNodes) => {
-            state.setContextTarget(null);
-            actions.handleNodeDragStart(event, node, draggedNodes);
-          }}
+          onNodeDragStart={handleFlowNodeDragStart}
           onNodeDrag={actions.handleNodeDrag}
           onNodeDragStop={actions.handleNodeDragStop}
-          onMoveStart={() => state.setContextTarget(null)}
+          onMoveStart={state.handleFlowMoveStart}
           onConnect={actions.handleConnect}
           onPaneContextMenu={state.handlePaneContextMenu}
           onNodeContextMenu={state.handleNodeContextMenu}
           onSelectionContextMenu={state.handleSelectionContextMenu}
-          onSelectionChange={(params: OnSelectionChangeParams) => {
-            state.setSelectedPlacementIds(
-              params.nodes.filter((n) => n.type === "stickyCard").map((n) => n.id)
-            );
-          }}
-          onNodeClick={(_e, node) => {
-            rootRef.current?.focus({ preventScroll: true });
-            state.setContextTarget(null);
-            state.setEditingEdgeId(null);
-            if (node.type === "storyFrame") {
-              state.setEditingPlacementId(null);
-              state.setEditingFrameId(node.id);
-            } else {
-              state.setEditingFrameId(null);
-              state.setEditingPlacementId(node.id);
-            }
-          }}
-          onEdgeClick={(_e, edge) => {
-            rootRef.current?.focus({ preventScroll: true });
-            state.setContextTarget(null);
-            state.setEditingPlacementId(null);
-            state.setEditingFrameId(null);
-            state.setEditingEdgeId(edge.id);
-          }}
-          onPaneClick={() => {
-            rootRef.current?.focus({ preventScroll: true });
-            state.setContextTarget(null);
-            state.setEditingPlacementId(null);
-            state.setEditingFrameId(null);
-            state.setEditingEdgeId(null);
-          }}
+          onSelectionChange={state.handleFlowSelectionChange}
+          onNodeClick={state.handleFlowNodeClick}
+          onEdgeClick={state.handleFlowEdgeClick}
+          onPaneClick={state.handleFlowPaneClick}
           fitView
-          fitViewOptions={{ padding: 0.2 }}
+          fitViewOptions={FIT_VIEW_OPTIONS}
           deleteKeyCode={null}
           minZoom={0.2}
           maxZoom={2.0}
@@ -332,7 +317,7 @@ function StorylineCanvasInner({
           <Background variant={BackgroundVariant.Dots} gap={18} size={1.1} />
           <Controls showInteractive={false} />
           {(isMaximized || isPopout) && (
-            <MiniMap zoomable pannable style={{ width: 132, height: 88 }} />
+            <MiniMap zoomable pannable style={MINIMAP_STYLE} />
           )}
         </ReactFlow>
 

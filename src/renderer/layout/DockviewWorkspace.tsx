@@ -303,13 +303,13 @@ export function DockviewWorkspace() {
 
   const handleReady = (event: DockviewReadyEvent) => {
     activePanelSubRef.current?.dispose();
-    setDockviewApi(event.api);
     activePanelSubRef.current = event.api.onDidActivePanelChange((change) => {
       const panel = change.panel;
       const relPath =
         (panel?.params as { relPath?: string } | undefined)?.relPath ?? panel?.id ?? null;
       setActiveRelPath(relPath === ENTITY_GRAPH_PANEL_ID ? null : relPath);
     });
+    setDockviewApi(event.api);
   };
 
   if (!snapshot) {

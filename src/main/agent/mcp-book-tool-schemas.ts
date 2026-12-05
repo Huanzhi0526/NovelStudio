@@ -34,7 +34,7 @@ export const BOOK_DOMAIN_MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "book_write_file",
     description:
-      "新建或覆写本书设定/人物/大纲、AGENTS.md 或 创作日志.md（严禁写入 正文/）。写设定时请保留 YAML aliases 并织入 [[双链]]。",
+      "新建或覆写本书设定/人物/大纲、AGENTS.md 或 创作日志.md（默认严禁写入 正文/；仅当作者显式开启「允许改正文」授权时方可通过此工具新建或局部修改 正文/**/*.md）。写设定时请保留 YAML aliases 并织入 [[双链]]。",
     readOnlyHint: false,
     inputSchema: {
       type: "object",
@@ -50,7 +50,7 @@ export const BOOK_DOMAIN_MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "book_patch_file",
     description:
-      "局部精准替换本书设定/人物/大纲、AGENTS.md 或 创作日志.md 中的唯一片段（严禁写入 正文/）。",
+      "局部精准替换本书设定/人物/大纲、AGENTS.md 或 创作日志.md 中的唯一片段（默认严禁写入 正文/；仅当作者显式开启「允许改正文」授权时方可局部修补 正文/**/*.md）。",
     readOnlyHint: false,
     inputSchema: {
       type: "object",
@@ -61,6 +61,24 @@ export const BOOK_DOMAIN_MCP_TOOLS: readonly McpToolSpec[] = [
         summary: { type: "string" }
       },
       required: ["path", "target", "replacement"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "skill_read",
+    description:
+      "按需只读查阅当前已启用创作技能包内的 SKILL.md 主手册或 references/*.md 参考文档（用于渐进式获取创作方法论细则）。",
+    readOnlyHint: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        skillId: { type: "string", description: "已启用的技能包 ID（如 preset-story-outline）" },
+        filePath: {
+          type: "string",
+          description: "可选：技能包内相对路径，默认 SKILL.md（如 references/hierarchy-and-three-act.md）"
+        }
+      },
+      required: ["skillId"],
       additionalProperties: false
     }
   },

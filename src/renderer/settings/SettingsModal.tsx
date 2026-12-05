@@ -26,7 +26,7 @@ const TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: Icon }> = [
   { id: "appearance", label: "外观与通用", icon: Palette },
   { id: "providers", label: "API 接口", icon: Key },
   { id: "harnesses", label: "AI 引擎", icon: Cpu },
-  { id: "skills", label: "技能包", icon: PuzzlePiece },
+  { id: "skills", label: "模式与技能", icon: PuzzlePiece },
   { id: "editor", label: "编辑器", icon: SlidersHorizontal },
   { id: "reference", label: "知识库", icon: Books },
   { id: "about", label: "关于与更新", icon: ArrowsClockwise }

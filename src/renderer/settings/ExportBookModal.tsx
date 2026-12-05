@@ -180,6 +180,7 @@ export function ExportBookModal() {
     setErrorMsg(null);
     setResult(null);
     const res = await api.export.run({
+      bookId: activeBook.id,
       bookRoot: activeBook.bookRoot,
       bookTitle: bookTitle.trim() || activeBook.title,
       author: author.trim() || undefined,

@@ -2,10 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { StickyStoryCardNodeData } from "./board-flow-builder";
 
 export function useStickyCardInlineEdit(data: StickyStoryCardNodeData) {
-  const card = data.card;
+  const {
+    placementId,
+    card,
+    isInlineEditing: controlledInlineEditing,
+    onStopInlineEdit,
+    onStartInlineEdit,
+    onUpdateCard
+  } = data;
   const [localEditing, setLocalEditing] = useState(false);
   const isInlineEditing =
-    data.isInlineEditing !== undefined ? data.isInlineEditing : localEditing;
+    controlledInlineEditing !== undefined ? controlledInlineEditing : localEditing;
   const [draftTitle, setDraftTitle] = useState(card?.title ?? "");
   const [draftContent, setDraftContent] = useState(card?.content ?? "");
 
@@ -20,8 +27,8 @@ export function useStickyCardInlineEdit(data: StickyStoryCardNodeData) {
 
   const exitInlineEditing = useCallback(() => {
     setLocalEditing(false);
-    data.onStopInlineEdit?.(data.placementId);
-  }, [data]);
+    onStopInlineEdit?.(placementId);
+  }, [onStopInlineEdit, placementId]);
 
   const startInlineEditing = useCallback(
     (prefer: "title" | "body" = "body") => {
@@ -31,9 +38,9 @@ export function useStickyCardInlineEdit(data: StickyStoryCardNodeData) {
       setDraftTitle(card.title);
       setDraftContent(card.content);
       setLocalEditing(true);
-      data.onStartInlineEdit?.(data.placementId);
+      onStartInlineEdit?.(placementId);
     },
-    [card, data]
+    [card, onStartInlineEdit, placementId]
   );
 
   const commitAndExit = useCallback(() => {
@@ -42,7 +49,7 @@ export function useStickyCardInlineEdit(data: StickyStoryCardNodeData) {
     const { title: rawTitle, content: nextContent } = latestDraftRef.current;
     const nextTitle = rawTitle.trim() || card.title || "未命名卡片";
     if (nextTitle !== card.title || nextContent !== card.content) {
-      data.onUpdateCard?.({
+      onUpdateCard?.({
         id: card.id,
         title: nextTitle,
         content: nextContent,
@@ -50,7 +57,7 @@ export function useStickyCardInlineEdit(data: StickyStoryCardNodeData) {
       });
     }
     exitInlineEditing();
-  }, [card, data, exitInlineEditing]);
+  }, [card, exitInlineEditing, onUpdateCard]);
 
   const cancelAndExit = useCallback(() => {
     if (finishedEditRef.current) return;

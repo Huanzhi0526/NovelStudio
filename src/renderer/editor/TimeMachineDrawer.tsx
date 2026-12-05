@@ -28,6 +28,7 @@ const TRIGGER_LABELS: Record<TimeMachineTrigger, string> = {
   blur: "切页/失焦",
   save: "手动保存",
   before_restore: "恢复前自动备份",
+  ai_before_write: "AI 改稿前备份",
   manual: "手动快照"
 };
 

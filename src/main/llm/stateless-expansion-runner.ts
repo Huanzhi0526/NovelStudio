@@ -83,8 +83,18 @@ export class StatelessExpansionRunner {
       throw new ExpansionContractError("CANCELLED", "扩写请求已取消");
     }
 
-    const { userJson, context, maxTokens } = buildExpansionPayload(request);
     const settings = this.settingsStore.load();
+    const fallbackStyle = settings.expansionPrefs?.stylePrompt;
+    const effectiveStylePrompt =
+      typeof request.stylePrompt === "string"
+        ? request.stylePrompt.trim().slice(0, 300)
+        : typeof fallbackStyle === "string"
+          ? fallbackStyle.trim().slice(0, 300)
+          : undefined;
+    const { userJson, context, maxTokens } = buildExpansionPayload({
+      ...request,
+      stylePrompt: effectiveStylePrompt
+    });
     const fallbackProvider = settings.activeProviderId ?? "deepseek";
     const target: AiChannelTarget = settings.expansionTarget ?? {
       kind: "builtin-pi",

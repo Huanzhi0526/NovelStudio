@@ -17,6 +17,14 @@ import { resolveExistingDir } from "./workspace-scope";
 
 const CHAPTER_PREFIX_RE = /^第\d+章[\s_-]*/;
 
+export const DEFAULT_BOOK_ROOT_FOLDER_PRIORITY: Record<string, number> = {
+  [MANUSCRIPT_DIR_NAME]: 0,
+  大纲: 1,
+  人物: 2,
+  设定: 3,
+  资料: 4
+};
+
 export interface DirEntrySortable {
   name: string;
   isDir: boolean;
@@ -89,14 +97,22 @@ export function writeBookOrder(realBook: string, config: BookOrderConfig): void 
 
 export function sortEntriesWithOrder<T extends DirEntrySortable>(
   entries: T[],
-  orderList: readonly string[] | undefined
+  orderList: readonly string[] | undefined,
+  options?: { dirKey?: string }
 ): T[] {
+  const hasExplicitOrder = Boolean(orderList && orderList.length > 0);
   const rankMap = new Map<string, number>();
-  if (orderList && orderList.length > 0) {
+  if (hasExplicitOrder && orderList) {
     orderList.forEach((name, idx) => {
       if (!rankMap.has(name)) rankMap.set(name, idx);
     });
   }
+
+  const useDefaultBookRootPriority =
+    !hasExplicitOrder &&
+    (options?.dirKey !== undefined
+      ? options.dirKey === "."
+      : false);
 
   return [...entries].sort((a, b) => {
     const rankA = rankMap.get(a.name);
@@ -107,6 +123,11 @@ export function sortEntriesWithOrder<T extends DirEntrySortable>(
     if (rankA !== undefined) return -1;
     if (rankB !== undefined) return 1;
     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    if (useDefaultBookRootPriority && a.isDir && b.isDir) {
+      const prioA = DEFAULT_BOOK_ROOT_FOLDER_PRIORITY[a.name] ?? 50;
+      const prioB = DEFAULT_BOOK_ROOT_FOLDER_PRIORITY[b.name] ?? 50;
+      if (prioA !== prioB) return prioA - prioB;
+    }
     return a.name.localeCompare(b.name, "zh-CN", { numeric: true });
   });
 }

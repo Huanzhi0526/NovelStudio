@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { type Connection } from "@xyflow/react";
 import type {
   BookCardColor,
@@ -38,6 +38,12 @@ export function useStorylineFrameEdgeOps({
   setEditingFrameId,
   setEditingEdgeId
 }: UseStorylineFrameEdgeOpsParams) {
+  const selectedPlacementIdsRef = useRef(selectedPlacementIds);
+  selectedPlacementIdsRef.current = selectedPlacementIds;
+  const editingFrameIdRef = useRef(editingFrameId);
+  editingFrameIdRef.current = editingFrameId;
+  const editingEdgeIdRef = useRef(editingEdgeId);
+  editingEdgeIdRef.current = editingEdgeId;
   const createFrameAt = useCallback(
     (
       worldPos: { x: number; y: number },
@@ -66,12 +72,12 @@ export function useStorylineFrameEdgeOps({
   );
 
   const handleWrapSelectedInFrame = useCallback(() => {
-    const selectedSet = new Set(selectedPlacementIds);
+    const selectedSet = new Set(selectedPlacementIdsRef.current);
     const targets = page.placements.filter((p) => selectedSet.has(p.id));
     if (targets.length === 0) return;
     const bounds = computeBoundingFrameForPlacements(targets);
     createFrameAt(bounds.position, { size: bounds.size });
-  }, [createFrameAt, page.placements, selectedPlacementIds]);
+  }, [createFrameAt, page.placements]);
 
   const handleUpdateFrame = useCallback(
     (frameId: string, patch: { title?: string; color?: BookCardColor }) => {
@@ -94,7 +100,7 @@ export function useStorylineFrameEdgeOps({
 
   const handleDeleteFrame = useCallback(
     (frameId: string) => {
-      if (editingFrameId === frameId) setEditingFrameId(null);
+      if (editingFrameIdRef.current === frameId) setEditingFrameId(null);
       void patchBoard([{ op: "deleteFrame", pageId: page.id, id: frameId }], (prev) =>
         mapBoardPage(prev, page.id, (p) => ({
           ...p,
@@ -102,7 +108,7 @@ export function useStorylineFrameEdgeOps({
         }))
       );
     },
-    [editingFrameId, page.id, patchBoard, setEditingFrameId]
+    [page.id, patchBoard, setEditingFrameId]
   );
 
   const handleResizeFrameEnd = useCallback(
@@ -152,7 +158,7 @@ export function useStorylineFrameEdgeOps({
 
   const handleDeleteEdge = useCallback(
     (edgeId: string) => {
-      if (editingEdgeId === edgeId) setEditingEdgeId(null);
+      if (editingEdgeIdRef.current === edgeId) setEditingEdgeId(null);
       void patchBoard([{ op: "deleteEdge", pageId: page.id, id: edgeId }], (prev) =>
         mapBoardPage(prev, page.id, (p) => ({
           ...p,
@@ -160,7 +166,7 @@ export function useStorylineFrameEdgeOps({
         }))
       );
     },
-    [editingEdgeId, page.id, patchBoard, setEditingEdgeId]
+    [page.id, patchBoard, setEditingEdgeId]
   );
 
   return useMemo(

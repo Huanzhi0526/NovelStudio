@@ -68,8 +68,9 @@ export function buildWorkspaceTree(
       }
     }
 
+    const dirKey = bookRoot ? bookDirPrefix || "." : "__vault_root__";
     const orderList = getOrderList(bookRoot, bookDirPrefix || ".");
-    const sorted = sortEntriesWithOrder(candidates, orderList);
+    const sorted = sortEntriesWithOrder(candidates, orderList, { dirKey });
 
     return sorted.map((item): FileTreeNode => {
       const relPath = relPrefix ? `${relPrefix}/${item.name}` : item.name;

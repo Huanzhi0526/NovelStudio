@@ -3,6 +3,7 @@ import {
   BookmarkSimple,
   BookOpenText,
   Books,
+  CaretRight,
   ClockCounterClockwise,
   FileText,
   GearSix,
@@ -121,7 +122,21 @@ export function RightDockShell({
         className="ns-sash-vertical is-left"
         onPointerDown={handleResizePointerDown}
         title="左右拖拽调节右侧栏宽度"
-      />
+      >
+        <button
+          type="button"
+          className="ns-sash-collapse-btn is-right-sash"
+          aria-label="收起右侧辅助栏"
+          title="收起右侧辅助栏"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setRightSidebarOpen(false);
+          }}
+        >
+          <CaretRight size={11} weight="bold" aria-hidden="true" />
+        </button>
+      </div>
 
       {effectiveTab === "assistant" && (
         <>

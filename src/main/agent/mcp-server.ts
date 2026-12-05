@@ -1,13 +1,21 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { BOOK_MCP_TOOLS, executeBookMcpTool, type ToolExecutionContext } from "./mcp-tools";
 
 const MAX_BODY_BYTES = 512 * 1024;
 
+export interface McpTokenGrant {
+  token: string;
+  revoked: boolean;
+  getContext: () => ToolExecutionContext;
+  getSignal?: () => AbortSignal | undefined;
+}
+
 export interface McpHttpServerOptions {
   getContext: () => ToolExecutionContext;
   getSignal?: () => AbortSignal | undefined;
+  requireExplicitGrants?: boolean;
   onToolActivity?: (phase: "start" | "done" | "error", name: string, args: Record<string, unknown>, detail?: string) => void;
   onToolsListed?: () => void;
 }
@@ -41,6 +49,7 @@ async function readRequestBody(req: IncomingMessage): Promise<string> {
 export class McpHttpServer {
   readonly token: string;
   private readonly options: McpHttpServerOptions;
+  private readonly grants = new Map<string, McpTokenGrant>();
   private server: Server | null = null;
   private startPromise: Promise<{ port: number; url: string; token: string }> | null = null;
   private boundPort: number | null = null;
@@ -49,6 +58,53 @@ export class McpHttpServer {
   constructor(options: McpHttpServerOptions, token = randomUUID()) {
     this.options = options;
     this.token = token;
+    if (!options.requireExplicitGrants) {
+      this.grants.set(token, {
+        token,
+        revoked: false,
+        getContext: options.getContext,
+        getSignal: options.getSignal
+      });
+    }
+  }
+
+  issueGrant(params: {
+    getContext: () => ToolExecutionContext;
+    getSignal?: () => AbortSignal | undefined;
+  }): { token: string; revoke: () => void } {
+    const token = randomBytes(32).toString("hex");
+    const grant: McpTokenGrant = {
+      token,
+      revoked: false,
+      getContext: params.getContext,
+      getSignal: params.getSignal
+    };
+    this.grants.set(token, grant);
+    return {
+      token,
+      revoke: () => {
+        grant.revoked = true;
+        this.grants.delete(token);
+      }
+    };
+  }
+
+  revokeAllGrants(): void {
+    for (const grant of this.grants.values()) {
+      grant.revoked = true;
+    }
+    this.grants.clear();
+  }
+
+  private authenticateGrant(authHeader: string | undefined): McpTokenGrant | null {
+    if (!authHeader || typeof authHeader !== "string") return null;
+    let matched: McpTokenGrant | null = null;
+    for (const grant of this.grants.values()) {
+      if (!grant.revoked && isAuthorized(authHeader, grant.token)) {
+        matched = grant;
+      }
+    }
+    return matched;
   }
 
   get port(): number | null {
@@ -121,6 +177,7 @@ export class McpHttpServer {
   }
 
   async close(): Promise<void> {
+    this.revokeAllGrants();
     const server = this.server;
     this.server = null;
     this.boundPort = null;
@@ -136,7 +193,8 @@ export class McpHttpServer {
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader("Content-Type", "application/json; charset=utf-8");
 
-    if (!isAuthorized(req.headers.authorization, this.token)) {
+    const grant = this.authenticateGrant(req.headers.authorization);
+    if (!grant) {
       res.writeHead(401).end(JSON.stringify({ error: "Unauthorized" }));
       return;
     }
@@ -148,6 +206,10 @@ export class McpHttpServer {
     let id: unknown = null;
     try {
       const raw = await readRequestBody(req);
+      if (grant.revoked) {
+        res.writeHead(401).end(JSON.stringify({ error: "Token Revoked" }));
+        return;
+      }
       const msg = JSON.parse(raw) as Record<string, unknown>;
       id = msg.id ?? null;
       const method = typeof msg.method === "string" ? msg.method : "";
@@ -171,6 +233,10 @@ export class McpHttpServer {
         this.options.onToolsListed?.();
         result = { tools: BOOK_MCP_TOOLS };
       } else if (method === "tools/call") {
+        if (grant.revoked) {
+          res.writeHead(401).end(JSON.stringify({ error: "Token Revoked" }));
+          return;
+        }
         const params = (msg.params ?? {}) as Record<string, unknown>;
         const toolName = typeof params.name === "string" ? params.name : "";
         const toolArgs =
@@ -179,11 +245,15 @@ export class McpHttpServer {
             : {};
         this.options.onToolActivity?.("start", toolName, toolArgs);
         try {
+          const ctx = grant.getContext();
+          if (grant.revoked) {
+            throw new Error("当前回合 MCP 凭据已失效");
+          }
           const value = await executeBookMcpTool(
-            this.options.getContext(),
+            ctx,
             toolName,
             toolArgs,
-            this.options.getSignal?.()
+            grant.getSignal?.()
           );
           this.options.onToolActivity?.("done", toolName, toolArgs);
           result = { content: [{ type: "text", text: JSON.stringify(value) }] };

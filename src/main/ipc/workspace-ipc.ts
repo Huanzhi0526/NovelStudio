@@ -1,14 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 import type {
-  AppSettings,
-  BookContextInfo,
-  IpcResult,
-  NormalizeChaptersResult,
-  ThemeMode,
-  WorkspaceChangeEvent,
-  WorkspaceRenamedPair,
-  WorkspaceSearchMatch,
-  WorkspaceSnapshot
+  AppSettings, BookContextInfo, IpcResult, NormalizeChaptersResult,
+  ThemeMode, WorkspaceChangeEvent, WorkspaceRenamedPair, WorkspaceSearchMatch, WorkspaceSnapshot
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import {
@@ -22,6 +15,8 @@ import {
 import { createNewBook, resolveExistingDir } from "../book/workspace-scope";
 import { sameCanonicalPath } from "../utils/path-utils";
 import type { AppSettingsStore } from "../workspace/app-settings-store";
+import { resolvePrimaryVaultPath } from "../workspace/bookshelf-roots";
+import { seedDemoBookInDefaultPrimaryVault } from "../workspace/default-vault-path";
 import { WorkspaceFileWatcher } from "../workspace/file-watcher";
 import { registerBookshelfIpcHandlers } from "./bookshelf-ipc";
 import { registerFileCrudIpcHandlers } from "./file-crud-ipc";
@@ -65,6 +60,7 @@ export interface WorkspaceIpcControllerDeps {
     renamed: ReadonlyArray<{ from: string; to: string }>;
   }) => void;
   onThemeChanged?: (theme: ThemeMode) => void;
+  onWorkspaceClosed?: () => Promise<void> | void;
   getProtectedPaths?: () => readonly string[];
   beforeDeleteBook?: (bookRoot: string) => Promise<void> | void;
   afterDeleteBook?: (bookRoot: string) => Promise<void> | void;
@@ -211,9 +207,11 @@ export class WorkspaceRuntimeController {
     const snapshot = buildWorkspaceSnapshot(realRoot);
 
     if (!this.activeRoot || !sameCanonicalPath(this.activeRoot, realRoot)) {
+      const hadActiveRoot = Boolean(this.activeRoot);
       await this.stopWatcher();
       this.activeRoot = realRoot;
       this.startWatcherForActiveRoot(realRoot);
+      if (hadActiveRoot) await this.deps.onWorkspaceClosed?.();
     }
 
     const currentSettings = this.deps.settingsStore.load();
@@ -311,7 +309,12 @@ export class WorkspaceRuntimeController {
       (event, parentDir?: string): Promise<IpcResult<WorkspaceSnapshot | null>> =>
         wrapIpc(async () => {
           assertTrustedIpcSender(event, this.mainOnly());
-          const targetParent = parentDir?.trim() || (await this.pickDirectory("选择示例书库存放目录"));
+          const explicitParent = parentDir?.trim();
+          if (!explicitParent && !resolvePrimaryVaultPath(this.deps.settingsStore.load())) {
+            const vaultPath = seedDemoBookInDefaultPrimaryVault(this.deps.settingsStore);
+            return this.enqueueTransition(() => this.openWorkspaceInternal(vaultPath));
+          }
+          const targetParent = explicitParent || (await this.pickDirectory("选择示例书库存放目录"));
           if (!targetParent) return null;
           const demoPath = createDemoVaultWorkspace(targetParent);
           return this.enqueueTransition(() => this.openWorkspaceInternal(demoPath));
@@ -343,6 +346,7 @@ export class WorkspaceRuntimeController {
           await this.stopWatcher();
           this.activeRoot = null;
           this.deps.settingsStore.setLastWorkspacePath(null);
+          await this.deps.onWorkspaceClosed?.();
           return null;
         });
       })

@@ -33,6 +33,7 @@ import {
   applyInitialEditorCssVars,
   extractPersistedGlobalPrefs,
   getActiveEditorHandlers,
+  hasPendingAppPrefsSync,
   loadPersistedGlobalPrefs,
   normalizeBookCacheKey,
   persistGlobalPrefsAndSyncApp,
@@ -97,6 +98,7 @@ export interface EditorPrefsState extends PersistedGlobalPrefs {
   setExpansionQuickMode(enabled: boolean): void;
   setExpansionDefaultLength(length: ExpansionTargetLength): void;
   setAutoIncludeMaterials(enabled: boolean): void;
+  setExpansionStylePrompt(stylePrompt: string): void;
   setDailyWordGoal(goal: number, bookId?: string | null, bookRoot?: string): Promise<void>;
   setLastLostDraft(draft: string | null): void;
   updateSelectionQuickAction(id: string, patch: Partial<SelectionQuickAction>): void;
@@ -173,7 +175,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     applyEditorFontCssVar(get().editorFontPreset, customEditorFont);
     set((s) => {
       const next = { ...s, customEditorFont };
-      persistGlobalPrefsAndSyncApp(next);
+      persistGlobalPrefsAndSyncApp(next, { immediate: false });
       return { customEditorFont };
     });
   },
@@ -276,21 +278,33 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
     });
   },
 
+  setExpansionStylePrompt: (rawStylePrompt) => {
+    const expansionStylePrompt = rawStylePrompt.slice(0, 300);
+    set((s) => {
+      const next = { ...s, expansionStylePrompt };
+      persistGlobalPrefsAndSyncApp(next, { immediate: false });
+      return { expansionStylePrompt };
+    });
+  },
+
   setLastLostDraft: (draft) => set({ lastLostDraft: draft }),
 
   updateSelectionQuickAction: (id, patch) => {
     set((s) => {
       const updated = s.selectionQuickActions.map((a) => (a.id === id ? { ...a, ...patch } : a));
       const next = { ...s, selectionQuickActions: updated };
-      persistGlobalPrefsAndSyncApp(next);
+      persistGlobalPrefsAndSyncApp(next, { immediate: false });
       return { selectionQuickActions: updated };
     });
   },
 
   syncFromAppSettings: (ep) => {
-    if (!ep) return;
+    if (!ep || hasPendingAppPrefsSync()) return;
     set((s) => {
       const sanitizedActions = sanitizeSelectionQuickActions(ep.selectionQuickActions);
+      const remoteStyle = (ep.stylePrompt ?? "").trim().slice(0, 300);
+      const nextStyle =
+        remoteStyle !== s.expansionStylePrompt.trim() ? remoteStyle : s.expansionStylePrompt;
       const next: EditorPrefsState = {
         ...s,
         expansionSyntax: ep.syntax,
@@ -298,6 +312,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
         expansionQuickMode: ep.quickMode,
         expansionDefaultLength: ep.defaultLength,
         autoIncludeMaterials: ep.autoIncludeMaterials,
+        expansionStylePrompt: nextStyle,
         selectionQuickActions: sanitizedActions ?? s.selectionQuickActions
       };
       savePersistedGlobalPrefs(extractPersistedGlobalPrefs(next));
@@ -307,6 +322,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set, get) => ({
         expansionQuickMode: next.expansionQuickMode,
         expansionDefaultLength: next.expansionDefaultLength,
         autoIncludeMaterials: next.autoIncludeMaterials,
+        expansionStylePrompt: next.expansionStylePrompt,
         selectionQuickActions: next.selectionQuickActions
       };
     });

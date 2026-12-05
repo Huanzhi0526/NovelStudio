@@ -1,7 +1,43 @@
-import { existsSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  opendirSync,
+  openSync,
+  readSync,
+  realpathSync,
+  statSync
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AcpPermissionParams } from "./acp-types";
+
+export const MAX_SKILL_READ_CHARS = 32_000;
+export const MAX_SKILL_LIST_FILES = 120;
+export const MAX_SKILL_WALK_NODES = 250;
+export const MAX_SKILL_WALK_DEPTH = 8;
+export const MAX_SKILL_FILE_READ_BYTES = 256 * 1024;
+export const MAX_SKILL_HASH_TOTAL_BYTES = 1024 * 1024;
+
+export function readBoundedUtf8File(realFilePath: string, maxBytes = MAX_SKILL_FILE_READ_BYTES): string {
+  const fd = openSync(realFilePath, "r");
+  try {
+    const st = statSync(realFilePath);
+    const toRead = Math.min(st.size, Math.max(0, maxBytes));
+    if (toRead === 0) return "";
+    const buf = Buffer.allocUnsafe(toRead);
+    let offset = 0;
+    while (offset < toRead) {
+      const n = readSync(fd, buf, offset, toRead - offset, offset);
+      if (n <= 0) break;
+      offset += n;
+    }
+    return buf.subarray(0, offset).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
 
 const DESTRUCTIVE_OR_EXEC_TOOL_RE =
   /(?:write|edit|patch|replace|create|delete|remove|rm|move|rename|run|exec|command|shell|bash|powershell|cmd|terminal|spawn|fetch|http|curl)/i;
@@ -48,8 +84,27 @@ export function isInsideCanonicalRoot(rootPath: string, candidatePath: string): 
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+function hasSymlinkInExistingChain(startDir: string, targetPath: string): boolean {
+  const absStart = resolve(startDir);
+  const absTarget = resolve(targetPath);
+  if (existsSync(absStart) && lstatSync(absStart).isSymbolicLink()) {
+    return true;
+  }
+  const rel = relative(absStart, absTarget);
+  if (rel.startsWith("..") || isAbsolute(rel)) return true;
+  if (!rel) return false;
+  let cur = absStart;
+  for (const seg of rel.split(/[\\/]+/).filter(Boolean)) {
+    cur = join(cur, seg);
+    if (!existsSync(cur)) break;
+    if (lstatSync(cur).isSymbolicLink()) return true;
+  }
+  return false;
+}
+
 /**
- * Verifies with realpathSync that a read-only filePath resolves strictly inside one of allowedSkillRoots.
+ * Verifies with realpathSync + segment-level lstatSync that a read-only filePath resolves
+ * strictly inside one of allowedSkillRoots without traversing any symlinked root or segment.
  */
 export function isSkillReadAutoApproved(
   filePath: string,
@@ -82,10 +137,19 @@ export function isSkillReadAutoApproved(
   const canonicalCandidate = resolveCanonicalPath(candidateAbs);
   for (const root of allowedSkillRoots) {
     if (!root || !root.trim()) continue;
-    const canonicalRoot = resolveCanonicalPath(resolve(root));
-    if (isInsideCanonicalRoot(canonicalRoot, canonicalCandidate)) {
-      return true;
-    }
+    const absRoot = resolve(root);
+    // Reject if the skill root itself (or its parent .agents dir) is a symlink
+    if (existsSync(absRoot) && lstatSync(absRoot).isSymbolicLink()) continue;
+    const parentDir = dirname(absRoot);
+    if (existsSync(parentDir) && lstatSync(parentDir).isSymbolicLink()) continue;
+    const canonicalRoot = resolveCanonicalPath(absRoot);
+    // Require BOTH lexical path AND realpath to lie inside the same trusted root (blocks outside-root symlink redirects)
+    const lexicalInRoot = isInsideCanonicalRoot(absRoot, candidateAbs) || isInsideCanonicalRoot(canonicalRoot, candidateAbs);
+    if (!lexicalInRoot || !isInsideCanonicalRoot(canonicalRoot, canonicalCandidate)) continue;
+    const lexicalBase = isInsideCanonicalRoot(absRoot, candidateAbs) ? absRoot : canonicalRoot;
+    if (hasSymlinkInExistingChain(lexicalBase, candidateAbs)) continue;
+    if (hasSymlinkInExistingChain(canonicalRoot, canonicalCandidate)) continue;
+    return true;
   }
   return false;
 }
@@ -159,4 +223,123 @@ export function isSkillToolCallAutoApproved(
   if (candidatePaths.length === 0) return false;
   const allowedRoots = [resolve(cwd, ".agents", "skills"), ...extraSkillRoots];
   return candidatePaths.every((p) => isSkillReadAutoApproved(p, allowedRoots, cwd));
+}
+
+export function listSkillRelativeFiles(
+  dir: string,
+  prefix = "",
+  budget = { files: MAX_SKILL_LIST_FILES, nodes: MAX_SKILL_WALK_NODES },
+  depth = 0
+): string[] {
+  const out: string[] = [];
+  if (!existsSync(dir) || budget.files <= 0 || budget.nodes <= 0 || depth > MAX_SKILL_WALK_DEPTH) {
+    return out;
+  }
+  const handle = opendirSync(dir);
+  try {
+    let entry = handle.readSync();
+    while (entry !== null && budget.files > 0 && budget.nodes > 0) {
+      if (!entry.name.startsWith(".")) {
+        budget.nodes -= 1;
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const full = join(dir, entry.name);
+        const lst = lstatSync(full);
+        if (!lst.isSymbolicLink()) {
+          if (lst.isDirectory()) {
+            out.push(...listSkillRelativeFiles(full, rel, budget, depth + 1));
+          } else if (lst.isFile()) {
+            budget.files -= 1;
+            out.push(rel);
+          }
+        }
+      }
+      entry = handle.readSync();
+    }
+  } finally {
+    handle.closeSync();
+  }
+  return out.sort((a, b) => a.localeCompare(b, "en"));
+}
+
+export function computeSkillDirectoryHash(skillRoot: string): string {
+  const realRoot = realpathSync(skillRoot);
+  const files = listSkillRelativeFiles(realRoot);
+  const hash = createHash("sha256");
+  let remainingBytes = MAX_SKILL_HASH_TOTAL_BYTES;
+  for (const relPath of files) {
+    const targetAbs = resolve(realRoot, ...relPath.split("/"));
+    const realFile = realpathSync(targetAbs);
+    if (!isInsideCanonicalRoot(realRoot, realFile) || realFile === realRoot) continue;
+    const st = statSync(realFile);
+    hash.update(relPath);
+    hash.update("\0");
+    if (remainingBytes > 0) {
+      const cap = Math.min(remainingBytes, MAX_SKILL_FILE_READ_BYTES);
+      const content = readBoundedUtf8File(realFile, cap).replace(/\r\n?/g, "\n");
+      remainingBytes = Math.max(0, remainingBytes - Math.min(st.size, cap));
+      hash.update(content);
+      if (st.size > cap) {
+        hash.update(`\0TRUNC:${st.size}`);
+      }
+    } else {
+      hash.update(`\0TRUNC:${st.size}`);
+    }
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * Strictly reads a relative file inside an already-verified skill directory,
+ * blocking `..`, absolute paths, hidden segments, and symlink escapes.
+ */
+export function readStrictSkillRelativeFile(
+  skillRootDir: string,
+  skillId: string,
+  relFilePath = "SKILL.md"
+): { skillId: string; filePath: string; files: string[]; content: string } {
+  const rawRel = typeof relFilePath === "string" && relFilePath.trim() ? relFilePath.trim() : "SKILL.md";
+  if (
+    rawRel.includes("\0") ||
+    isAbsolute(rawRel) ||
+    rawRel.startsWith("/") ||
+    rawRel.startsWith("\\") ||
+    /^[a-zA-Z]:/.test(rawRel)
+  ) {
+    throw new Error(`技能文件路径不合法: ${relFilePath}`);
+  }
+  const parts = rawRel.split(/[\\/]+/).filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => p === "." || p === ".." || p.startsWith("."))) {
+    throw new Error(`技能文件路径禁止包含跳转或隐藏目录: ${relFilePath}`);
+  }
+  if (!existsSync(skillRootDir) || lstatSync(skillRootDir).isSymbolicLink() || !statSync(skillRootDir).isDirectory()) {
+    throw new Error(`技能包目录不存在或结构异常: ${skillId}`);
+  }
+  const realSkillDir = realpathSync(skillRootDir);
+  let cur = realSkillDir;
+  for (const seg of parts) {
+    cur = join(cur, seg);
+    if (!existsSync(cur)) {
+      throw new Error(`技能包内找不到文件: ${parts.join("/")}`);
+    }
+    if (lstatSync(cur).isSymbolicLink()) {
+      throw new Error(`禁止通过符号链接读取技能文件: ${parts.join("/")}`);
+    }
+  }
+  const targetAbs = resolve(realSkillDir, ...parts);
+  if (!statSync(targetAbs).isFile()) {
+    throw new Error(`技能目标路径不是文件: ${parts.join("/")}`);
+  }
+  const realTarget = realpathSync(targetAbs);
+  if (!isInsideCanonicalRoot(realSkillDir, realTarget) || realTarget === realSkillDir) {
+    throw new Error(`技能文件读取越界: ${parts.join("/")}`);
+  }
+  const raw = readBoundedUtf8File(realTarget, Math.min(MAX_SKILL_FILE_READ_BYTES, MAX_SKILL_READ_CHARS * 4));
+  const content = raw.length > MAX_SKILL_READ_CHARS ? raw.slice(0, MAX_SKILL_READ_CHARS) : raw;
+  return {
+    skillId,
+    filePath: parts.join("/"),
+    files: listSkillRelativeFiles(realSkillDir),
+    content
+  };
 }

@@ -21,9 +21,23 @@ export function getToolDisplayMeta(
     case "book_read_file":
       return { label: "读取作品文件", targetPath: pathStr };
     case "book_write_file":
-      return { label: "写入设定文件", targetPath: pathStr };
+      return {
+        label: pathStr?.startsWith("正文/") ? "写入正文章节" : "写入设定文件",
+        targetPath: pathStr
+      };
     case "book_patch_file":
-      return { label: "修补设定文件", targetPath: pathStr };
+      return {
+        label: pathStr?.startsWith("正文/") ? "修补正文章节" : "修补设定文件",
+        targetPath: pathStr
+      };
+    case "skill_read":
+      return {
+        label: `查阅技能手册${typeof args.skillId === "string" && args.skillId ? `：${args.skillId}` : ""}`,
+        targetPath:
+          typeof args.skillId === "string" && args.skillId
+            ? `${args.skillId}/${typeof args.filePath === "string" && args.filePath.trim() ? args.filePath.trim() : "SKILL.md"}`
+            : undefined
+      };
     case "memory_read":
       return { label: "读取 AGENTS.md", targetPath: "AGENTS.md" };
     case "memory_write":

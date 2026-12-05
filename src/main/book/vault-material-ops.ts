@@ -31,7 +31,8 @@ import {
   type MaterialEntry,
   type ReadBookFileResult,
   type ReadMaterialResult,
-  resolveVaultWritableTarget
+  resolveVaultWritableTarget,
+  type VaultWriteOptions
 } from "./vault-path-ops";
 
 export const MAX_MATERIAL_CHARS = 60_000;
@@ -242,9 +243,15 @@ export function writeVaultMaterialFile(
   bookRoot: string,
   materialFolders: ReadonlySet<string>,
   relPath: string,
-  content: string
+  content: string,
+  options: VaultWriteOptions = {}
 ): FileWriteSnapshot {
-  const { normalizedRel, targetAbs } = resolveVaultWritableTarget(bookRoot, materialFolders, relPath);
+  const { normalizedRel, targetAbs } = resolveVaultWritableTarget(
+    bookRoot,
+    materialFolders,
+    relPath,
+    options
+  );
   if (typeof content !== "string" || content.includes("\0") || content.length > MAX_WRITE_CHARS) {
     throw new SandboxError("INVALID_CONTENT", `文件内容无效或超过 ${MAX_WRITE_CHARS} 字`);
   }
@@ -263,6 +270,13 @@ export function writeVaultMaterialFile(
     beforeContent = readFileSync(realTarget, "utf8");
   }
 
+  options.onBeforeWrite?.({
+    relPath: normalizedRel,
+    existedBefore,
+    beforeContent,
+    afterContent: content
+  });
+
   atomicWriteInsideRoot(bookRoot, targetAbs, content);
   return { relPath: normalizedRel, existedBefore, beforeContent, afterContent: content, ...computeLineDiff(beforeContent, content) };
 }
@@ -272,9 +286,15 @@ export function patchVaultMaterialFile(
   materialFolders: ReadonlySet<string>,
   relPath: string,
   target: string,
-  replacement: string
+  replacement: string,
+  options: VaultWriteOptions = {}
 ): FileWriteSnapshot {
-  const { normalizedRel, targetAbs } = resolveVaultWritableTarget(bookRoot, materialFolders, relPath);
+  const { normalizedRel, targetAbs } = resolveVaultWritableTarget(
+    bookRoot,
+    materialFolders,
+    relPath,
+    options
+  );
   if (typeof target !== "string" || !target.length) {
     throw new SandboxError("INVALID_PATCH_TARGET", "patch target 不能为空");
   }
@@ -316,6 +336,13 @@ export function patchVaultMaterialFile(
   if (afterContent.length > MAX_WRITE_CHARS) {
     throw new SandboxError("INVALID_CONTENT", `修改后文件内容超过 ${MAX_WRITE_CHARS} 字上限`);
   }
+
+  options.onBeforeWrite?.({
+    relPath: normalizedRel,
+    existedBefore: true,
+    beforeContent,
+    afterContent
+  });
 
   atomicWriteInsideRoot(bookRoot, targetAbs, afterContent);
   return { relPath: normalizedRel, existedBefore: true, beforeContent, afterContent, ...computeLineDiff(beforeContent, afterContent) };

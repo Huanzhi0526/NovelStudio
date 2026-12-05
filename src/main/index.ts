@@ -6,6 +6,7 @@ import {
   APP_USER_DATA_DIR_NAME,
   APP_VERSION_FALLBACK
 } from "../shared/brand";
+import { AssistantModeStore } from "./agent/assistant-mode-store";
 import { AssistantService } from "./agent/assistant-service";
 import { CliRegistry } from "./agent/cli-drivers/cli-registry";
 import { HarnessRegistry } from "./agent/harness-registry";
@@ -144,6 +145,12 @@ if (singleInstanceController.acquireOrExit()) {
       const harnessRegistry = new HarnessRegistry({ userDataDir });
       const cliRegistry = new CliRegistry({ settingsStore });
       const skillsManager = new SkillsManager(join(userDataDir, "skills"));
+      try {
+        skillsManager.seedBuiltinPresets();
+      } catch (err) {
+        console.error("[NovelStudio] skillsManager.seedBuiltinPresets failed:", err);
+      }
+      const modeStore = new AssistantModeStore(join(userDataDir, "assistant-modes.json"));
       const initialSettings = settingsStore.load();
 
       const logAuxInitFailure = (serviceName: string, err: unknown) => {
@@ -233,6 +240,8 @@ if (singleInstanceController.acquireOrExit()) {
         harnessRegistry,
         cliRegistry,
         skillsManager,
+        modeStore,
+        ...(timeMachineService ? { timeMachineService } : {}),
         ...(shelfStore ? { referenceProvider: shelfStore } : {}),
         ...(kbStore ? { kbStore } : {}),
         ...(kbConnectorStore ? { kbConnectorStore } : {}),

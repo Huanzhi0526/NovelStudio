@@ -10,14 +10,14 @@ import {
   Copy,
   FileText,
   Info,
-  Paperclip,
-  Sparkle
+  Paperclip
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../../shared/diff";
 import type { AssistantRuntimeState } from "../../shared/types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { AssistantMarkdown } from "./AssistantMarkdown";
+import { AssistantModeIconGlyph } from "./AssistantModeIcon";
 import { FileChangeDiffCard } from "./FileChangeDiffCard";
 import { PermissionPromptCard } from "./PermissionPromptCard";
 import { ThinkingBlock } from "./ThinkingBlock";
@@ -111,20 +111,40 @@ export function MessageTimeline({
   };
 
   if (messages.length === 0 && !runtime.busy) {
+    const activeMode =
+      runtime.modes?.find((m) => m.id === runtime.activeModeId) ?? runtime.modes?.[0] ?? null;
+    const starterPrompts =
+      activeMode?.starterPrompts && activeMode.starterPrompts.length > 0
+        ? activeMode.starterPrompts.slice(0, 3)
+        : STARTER_PROMPTS;
+    const manuscriptWritable = Boolean(runtime.manuscriptEditPermission?.enabled);
+
     return (
       <div className="ns-asst-timeline-wrap">
         <div ref={scrollRef} className="ns-asst-timeline">
           <div className="ns-asst-welcome">
             <div className="ns-asst-welcome-icon">
-              <Sparkle size={20} weight="duotone" />
+              <AssistantModeIconGlyph icon={activeMode?.icon} size={20} weight="duotone" />
             </div>
             <h4>《{runtime.bookTitle}》创作助手</h4>
+            {activeMode && (
+              <div className="ns-asst-welcome-mode">
+                <span className="ns-badge is-accent">{activeMode.name}</span>
+                {activeMode.description && <span>{activeMode.description}</span>}
+              </div>
+            )}
             <p>
-              可阅读全书并协助整理大纲、人物与设定，不会直接修改正文。输入 <code>/</code> 调用快捷指令，输入{" "}
-              <code>@</code> 引用本书文档。
+              {manuscriptWritable ? (
+                <span className="ns-asst-welcome-safety is-writable">
+                  当前已授权经受控工具编辑正文（改前自动备份时光机快照）。
+                </span>
+              ) : (
+                "默认不直接修改正文。"
+              )}
+              输入 <code>/</code> 调用快捷指令，输入 <code>@</code> 引用本书文档。
             </p>
             <div className="ns-asst-starter-list">
-              {STARTER_PROMPTS.map((p) => (
+              {starterPrompts.map((p) => (
                 <button
                   key={p}
                   type="button"

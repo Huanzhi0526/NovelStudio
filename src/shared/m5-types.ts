@@ -79,6 +79,7 @@ export type TimeMachineTrigger =
   | "blur"
   | "save"
   | "before_restore"
+  | "ai_before_write"
   | "manual";
 
 export interface TimeMachineSnapshotMeta {
@@ -113,6 +114,7 @@ export interface BookVolumeChoice {
 }
 
 export interface BookExportRequest {
+  bookId?: string;
   bookRoot: string;
   bookTitle: string;
   author?: string;

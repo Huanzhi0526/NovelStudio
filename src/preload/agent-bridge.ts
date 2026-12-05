@@ -10,6 +10,9 @@ import type {
   ApiProtocolKind,
   AppSettings,
   AssistantBookScopePayload,
+  AssistantManuscriptPermissionScope,
+  AssistantModeSavePayload,
+  AssistantModesOverview,
   AssistantRuntimeState,
   AssistantSendPayload,
   CliInstanceInfo,
@@ -95,6 +98,10 @@ export interface AgentBridgeSlice {
       skillId: string;
       enabled: boolean | null;
     }): Promise<IpcResult<SkillsOverviewState>>;
+    resetBuiltin(payload?: {
+      skillId?: string;
+      bookKey?: string;
+    }): Promise<IpcResult<SkillsOverviewState>>;
     openFolder(): Promise<IpcResult<{ path: string }>>;
   };
   assistant: {
@@ -123,6 +130,19 @@ export interface AgentBridgeSlice {
     respondPermission(
       payload: AssistantBookScopePayload & { id: string; optionId: string }
     ): Promise<IpcResult<{ ok: boolean }>>;
+    setMode(
+      payload: AssistantBookScopePayload & { modeId: string }
+    ): Promise<IpcResult<AssistantRuntimeState>>;
+    listModes(): Promise<IpcResult<AssistantModesOverview>>;
+    saveMode(payload: AssistantModeSavePayload): Promise<IpcResult<AssistantModesOverview>>;
+    deleteMode(payload: { modeId: string }): Promise<IpcResult<AssistantModesOverview>>;
+    resetMode(payload?: { modeId?: string }): Promise<IpcResult<AssistantModesOverview>>;
+    setManuscriptPermission(
+      payload: AssistantBookScopePayload & {
+        enabled: boolean;
+        permissionScope?: AssistantManuscriptPermissionScope;
+      }
+    ): Promise<IpcResult<AssistantRuntimeState>>;
   };
 }
 
@@ -156,6 +176,7 @@ export function createAgentBridge(): AgentBridgeSlice {
       delete: (payload) => ipcRenderer.invoke("skills:delete", payload),
       setGlobalEnabled: (payload) => ipcRenderer.invoke("skills:setGlobalEnabled", payload),
       setBookEnabled: (payload) => ipcRenderer.invoke("skills:setBookEnabled", payload),
+      resetBuiltin: (payload) => ipcRenderer.invoke("skills:resetBuiltin", payload),
       openFolder: () => ipcRenderer.invoke("skills:openFolder")
     },
     assistant: {
@@ -169,7 +190,14 @@ export function createAgentBridge(): AgentBridgeSlice {
       deleteThread: (payload) => ipcRenderer.invoke("assistant:deleteThread", payload),
       countLaterChanges: (payload) => ipcRenderer.invoke("assistant:countLaterChanges", payload),
       undoCheckpoint: (payload) => ipcRenderer.invoke("assistant:undoCheckpoint", payload),
-      respondPermission: (payload) => ipcRenderer.invoke("assistant:respondPermission", payload)
+      respondPermission: (payload) => ipcRenderer.invoke("assistant:respondPermission", payload),
+      setMode: (payload) => ipcRenderer.invoke("assistant:setMode", payload),
+      listModes: () => ipcRenderer.invoke("assistant:listModes"),
+      saveMode: (payload) => ipcRenderer.invoke("assistant:saveMode", payload),
+      deleteMode: (payload) => ipcRenderer.invoke("assistant:deleteMode", payload),
+      resetMode: (payload) => ipcRenderer.invoke("assistant:resetMode", payload),
+      setManuscriptPermission: (payload) =>
+        ipcRenderer.invoke("assistant:setManuscriptPermission", payload)
     }
   };
 }

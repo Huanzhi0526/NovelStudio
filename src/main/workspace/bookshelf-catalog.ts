@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
-import { BOOK_CONFIG_DIR, MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { basename, resolve } from "node:path";
 import type { BookshelfCatalogState } from "../../shared/types";
 import { seedStarterWhiteboardIfEmpty } from "../book/board-starter-template";
 import { assertSafePathInput, isStrictlyInside, SandboxError } from "../book/book-sandbox-fs";
@@ -12,6 +11,12 @@ import {
 } from "../book/workspace-scope";
 import { canonicalizePath, sameCanonicalPath } from "../utils/path-utils";
 import type { AppSettingsStore } from "./app-settings-store";
+import {
+  assertNotInsideProtectedBookTree,
+  commitDefaultPrimaryVaultBinding,
+  prepareDefaultPrimaryVaultDir,
+  type ResolveDefaultVaultPathOptions
+} from "./default-vault-path";
 import {
   clearBookCover,
   computeCoverColorIndex,
@@ -51,31 +56,6 @@ export {
   type LightweightBookshelfBookRef
 };
 
-function assertNotInsideProtectedBookTree(realTargetParent: string): void {
-  let cursor = realTargetParent;
-  for (let depth = 0; depth < 64; depth++) {
-    const seg = basename(cursor);
-    if (
-      seg.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase() ||
-      seg.toLowerCase() === BOOK_CONFIG_DIR.toLowerCase()
-    ) {
-      throw new SandboxError(
-        "FORBIDDEN_BOOK_PARENT",
-        "不能在正文目录或作品内部配置目录中新建作品"
-      );
-    }
-    if (detectWorkspaceMode(cursor) === "single-book") {
-      throw new SandboxError(
-        "SINGLE_BOOK_MODE",
-        "目标目录位于已有作品内部，无法在单部作品内部嵌套新建作品"
-      );
-    }
-    const parent = dirname(cursor);
-    if (!parent || parent === cursor) break;
-    cursor = parent;
-  }
-}
-
 export function setPrimaryVaultFolder(
   settingsStore: AppSettingsStore,
   vaultPath: string
@@ -103,7 +83,8 @@ export function createBookshelfBook(
     parentDir?: string;
     coverImagePath?: string;
     coverPresetId?: string;
-  }
+  },
+  options?: { defaultVaultOptions?: ResolveDefaultVaultPathOptions }
 ): {
   bookRoot: string;
   workspaceRoot: string;
@@ -111,17 +92,6 @@ export function createBookshelfBook(
   catalog: BookshelfCatalogState;
 } {
   const title = validateNewBookTitle(payload.title);
-  const settings = settingsStore.load();
-  const primaryVaultPath = resolvePrimaryVaultPath(settings);
-
-  const targetParent = payload.parentDir?.trim()
-    ? resolveExistingDir(payload.parentDir.trim(), "目标存放目录")
-    : primaryVaultPath;
-  if (!targetParent) {
-    throw new SandboxError("NO_PRIMARY_VAULT", "尚未设置主书库目录，请先选择存放目录或绑定主书库");
-  }
-  assertNotInsideProtectedBookTree(targetParent);
-
   const validatedCover = payload.coverImagePath?.trim()
     ? readAndValidateCoverImage(payload.coverImagePath.trim())
     : null;
@@ -129,6 +99,22 @@ export function createBookshelfBook(
     payload.coverPresetId !== undefined && payload.coverPresetId.trim() !== ""
       ? validateCoverPresetId(payload.coverPresetId)
       : undefined;
+
+  const settings = settingsStore.load();
+  let primaryVaultPath = resolvePrimaryVaultPath(settings);
+  let initializedDefaultVaultPath: string | null = null;
+
+  let targetParent: string;
+  if (payload.parentDir?.trim()) {
+    targetParent = resolveExistingDir(payload.parentDir.trim(), "目标存放目录");
+  } else {
+    if (!primaryVaultPath) {
+      initializedDefaultVaultPath = prepareDefaultPrimaryVaultDir(options?.defaultVaultOptions);
+      primaryVaultPath = initializedDefaultVaultPath;
+    }
+    targetParent = primaryVaultPath;
+  }
+  assertNotInsideProtectedBookTree(targetParent);
 
   const bookDir = resolve(targetParent, title);
   if (existsSync(bookDir)) {
@@ -159,6 +145,10 @@ export function createBookshelfBook(
       // ignore rollback cleanup failure
     }
     throw err;
+  }
+
+  if (initializedDefaultVaultPath) {
+    commitDefaultPrimaryVaultBinding(settingsStore, initializedDefaultVaultPath);
   }
 
   const inPrimaryVault = Boolean(primaryVaultPath && sameCanonicalPath(targetParent, primaryVaultPath));

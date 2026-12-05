@@ -28,12 +28,39 @@ export function createWorkspaceUiActions(
     void state.openFile(relPath, false, { activate: false });
   };
 
+  const flushSecondaryDirtyBuffer = (relPath: string | null) => {
+    if (!relPath) return;
+    const state = get();
+    const buf = state.openFiles[relPath];
+    if (!buf || (!buf.dirty && !buf.saving) || buf.loading || buf.error) return;
+    if (state.settings?.autoSaveEnabled === false) return;
+    const rootAtStart = state.snapshot?.workspaceRoot ?? null;
+    void (async () => {
+      for (let pass = 0; pass < 2; pass++) {
+        const cur = get();
+        if ((cur.snapshot?.workspaceRoot ?? null) !== rootAtStart) return;
+        const latest = cur.openFiles[relPath];
+        if (!latest || (!latest.dirty && !latest.saving) || latest.loading || latest.error) return;
+        const ok = await cur.saveFile(relPath);
+        if (!ok) return;
+      }
+    })();
+  };
+
   return {
-    setRightRailTab: (tab: RightRailTab) =>
+    setRightRailTab: (tab: RightRailTab) => {
+      const prev = get();
+      if (prev.rightRailTab === "compare" && tab !== "compare") {
+        flushSecondaryDirtyBuffer(prev.compareRelPath);
+      }
+      if (prev.rightRailTab === "docked-doc" && tab !== "docked-doc") {
+        flushSecondaryDirtyBuffer(prev.dockedDocRelPath);
+      }
       set((state) => ({
         rightRailTab: tab,
         ...(state.rightSidebarOpen ? {} : { rightSidebarOpen: true })
-      })),
+      }));
+    },
 
     openRightRailTab: (tab: RightRailTab) => {
       get().setRightRailTab(tab);
@@ -44,7 +71,10 @@ export function createWorkspaceUiActions(
       set({ entityModalRelPath: relPath });
     },
 
-    closeEntityDocModal: () => set({ entityModalRelPath: null }),
+    closeEntityDocModal: () => {
+      flushSecondaryDirtyBuffer(get().entityModalRelPath);
+      set({ entityModalRelPath: null });
+    },
 
     dockEntityDocToSidebar: (relPath: string) => {
       ensureBufferLoaded(relPath);
@@ -56,9 +86,16 @@ export function createWorkspaceUiActions(
       });
     },
 
-    closeDockedDoc: () => set({ dockedDocRelPath: null, rightRailTab: "assistant" }),
+    closeDockedDoc: () => {
+      flushSecondaryDirtyBuffer(get().dockedDocRelPath);
+      set({ dockedDocRelPath: null, rightRailTab: "assistant" });
+    },
 
     setCompareRelPath: (relPath: string | null) => {
+      const prev = get().compareRelPath;
+      if (prev && prev !== relPath) {
+        flushSecondaryDirtyBuffer(prev);
+      }
       if (relPath) ensureBufferLoaded(relPath);
       set({ compareRelPath: relPath });
     },

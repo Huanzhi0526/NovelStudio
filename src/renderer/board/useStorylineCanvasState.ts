@@ -3,16 +3,20 @@ import {
   useEffect,
   useRef,
   useState,
-  type MouseEvent as ReactMouseEvent
+  type MouseEvent as ReactMouseEvent,
+  type RefObject
 } from "react";
+import type { Edge, OnSelectionChangeParams } from "@xyflow/react";
 import type { BookCard, StoryCanvasPage } from "../../shared/types";
 import type { ExportCardToDocTarget } from "../cards/ExportCardToDocModal";
 import type { StoryFlowNode } from "./board-flow-builder";
+import { areSamePlacementSelection } from "./storyline-canvas-node-ops";
 import type { WhiteboardContextTarget } from "./WhiteboardContextMenu";
 
 export interface UseStorylineCanvasStateParams {
   page: StoryCanvasPage;
   cardsById: Record<string, BookCard>;
+  rootRef?: RefObject<HTMLDivElement | null>;
   pendingFocusTarget: { pageId: string; nodeIds: string[] } | null;
   clearPendingFocusTarget: () => void;
   setNodes: React.Dispatch<React.SetStateAction<StoryFlowNode[]>>;
@@ -23,6 +27,7 @@ export interface UseStorylineCanvasStateParams {
 export function useStorylineCanvasState({
   page,
   cardsById,
+  rootRef,
   pendingFocusTarget,
   clearPendingFocusTarget,
   setNodes,
@@ -39,7 +44,18 @@ export function useStorylineCanvasState({
   const [exportDocTarget, setExportDocTarget] = useState<ExportCardToDocTarget | null>(null);
   const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
-  const [selectedPlacementIds, setSelectedPlacementIds] = useState<string[]>([]);
+  const [selectedPlacementIds, setSelectedPlacementIdsRaw] = useState<string[]>([]);
+  const selectedPlacementIdsRef = useRef<string[]>(selectedPlacementIds);
+  selectedPlacementIdsRef.current = selectedPlacementIds;
+  const setSelectedPlacementIds = useCallback<React.Dispatch<React.SetStateAction<string[]>>>(
+    (action) => {
+      setSelectedPlacementIdsRaw((prev) => {
+        const next = typeof action === "function" ? action(prev) : action;
+        return areSamePlacementSelection(prev, next) ? prev : next;
+      });
+    },
+    []
+  );
   const [contextTarget, setContextTarget] = useState<WhiteboardContextTarget | null>(null);
   const [renameFrameSignalById, setRenameFrameSignalById] = useState<Record<string, number>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -160,8 +176,9 @@ export function useStorylineCanvasState({
       }
       const placement = page.placements.find((pl) => pl.id === node.id);
       const card = placement ? (cardsById[placement.cardId] ?? null) : null;
-      const effectiveSelected = selectedPlacementIds.includes(node.id)
-        ? selectedPlacementIds
+      const currentSelected = selectedPlacementIdsRef.current;
+      const effectiveSelected = currentSelected.includes(node.id)
+        ? currentSelected
         : [node.id];
       setContextTarget({
         kind: "card",
@@ -171,7 +188,7 @@ export function useStorylineCanvasState({
         selectedPlacementIds: effectiveSelected
       });
     },
-    [cardsById, page.frames, page.placements, selectedPlacementIds]
+    [cardsById, page.frames, page.placements]
   );
 
   const handleSelectionContextMenu = useCallback(
@@ -201,7 +218,55 @@ export function useStorylineCanvasState({
     setSelectedPlacementIds([]);
     setContextTarget(null);
     setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
-  }, [setNodes]);
+  }, [setNodes, setSelectedPlacementIds]);
+
+  const handleFlowMoveStart = useCallback(() => {
+    setContextTarget(null);
+  }, []);
+
+  const handleFlowSelectionChange = useCallback(
+    (params: OnSelectionChangeParams) => {
+      setSelectedPlacementIds(
+        params.nodes.filter((n) => n.type === "stickyCard").map((n) => n.id)
+      );
+    },
+    [setSelectedPlacementIds]
+  );
+
+  const handleFlowNodeClick = useCallback(
+    (_e: ReactMouseEvent, node: StoryFlowNode) => {
+      rootRef?.current?.focus({ preventScroll: true });
+      setContextTarget(null);
+      setEditingEdgeId(null);
+      if (node.type === "storyFrame") {
+        setEditingPlacementId(null);
+        setEditingFrameId(node.id);
+      } else {
+        setEditingFrameId(null);
+        setEditingPlacementId(node.id);
+      }
+    },
+    [rootRef]
+  );
+
+  const handleFlowEdgeClick = useCallback(
+    (_e: ReactMouseEvent, edge: Edge) => {
+      rootRef?.current?.focus({ preventScroll: true });
+      setContextTarget(null);
+      setEditingPlacementId(null);
+      setEditingFrameId(null);
+      setEditingEdgeId(edge.id);
+    },
+    [rootRef]
+  );
+
+  const handleFlowPaneClick = useCallback(() => {
+    rootRef?.current?.focus({ preventScroll: true });
+    setContextTarget(null);
+    setEditingPlacementId(null);
+    setEditingFrameId(null);
+    setEditingEdgeId(null);
+  }, [rootRef]);
 
   return {
     editingPlacementId,
@@ -235,6 +300,11 @@ export function useStorylineCanvasState({
     handlePaneContextMenu,
     handleNodeContextMenu,
     handleSelectionContextMenu,
-    clearSelectionAndInspector
+    clearSelectionAndInspector,
+    handleFlowMoveStart,
+    handleFlowSelectionChange,
+    handleFlowNodeClick,
+    handleFlowEdgeClick,
+    handleFlowPaneClick
   };
 }

@@ -6,10 +6,159 @@ export const ENTITY_GRAPH_PANEL_ID = "__entity_graph__";
 
 type PrepareWorkspaceTabOpenFn = (relPath: string) => Promise<void>;
 
+interface PendingOpenWaiter {
+  resolve: () => void;
+  reject: (err: unknown) => void;
+}
+
+interface PendingOpenRequest {
+  relPath: string;
+  direction?: "right" | "below";
+  waiters: PendingOpenWaiter[];
+}
+
 let dockviewApi: DockviewApi | null = null;
 let prepareWorkspaceTabOpen: PrepareWorkspaceTabOpenFn | null = null;
-const pendingOpens: Array<{ relPath: string; direction?: "right" | "below" }> = [];
+const pendingOpens: PendingOpenRequest[] = [];
+let inFlightOpen: PendingOpenRequest | null = null;
 let pendingGraphOpen = false;
+let bridgeEpoch = 0;
+let activeFlush: { epoch: number; api: DockviewApi; promise: Promise<void> } | null = null;
+
+function resolvePendingWaiters(items: readonly PendingOpenRequest[]): void {
+  for (const item of items) {
+    for (const waiter of item.waiters) waiter.resolve();
+    item.waiters.length = 0;
+  }
+}
+
+function rejectPendingWaiters(item: PendingOpenRequest, err: unknown): void {
+  for (const waiter of item.waiters) waiter.reject(err);
+  item.waiters.length = 0;
+}
+
+export function clearPendingDockviewOpens(): void {
+  const dropped = pendingOpens.splice(0, pendingOpens.length);
+  const running = inFlightOpen;
+  inFlightOpen = null;
+  pendingGraphOpen = false;
+  bridgeEpoch += 1;
+  activeFlush = null;
+  resolvePendingWaiters(running ? [running, ...dropped] : dropped);
+}
+
+function enqueuePendingOpen(
+  relPath: string,
+  direction: "right" | "below" | undefined,
+  awaitCompletion: boolean
+): Promise<void> {
+  const pushOrUpdate = (waiter?: PendingOpenWaiter) => {
+    if (!awaitCompletion) {
+      // Pre-mount deduplication without split direction moves last-activated tab to tail
+      const existingIdx = pendingOpens.findIndex((item) => item.relPath === relPath);
+      if (existingIdx >= 0 && !pendingOpens[existingIdx].direction && !direction) {
+        const [removed] = pendingOpens.splice(existingIdx, 1);
+        if (waiter) removed.waiters.push(waiter);
+        pendingOpens.push(removed);
+        return;
+      }
+    } else {
+      // When mounted, only coalesce adjacent duplicate requests so A -> B -> A preserves final A activation
+      const tail = pendingOpens[pendingOpens.length - 1];
+      if (tail && tail.relPath === relPath && !tail.direction && !direction) {
+        if (waiter) tail.waiters.push(waiter);
+        return;
+      }
+    }
+    pendingOpens.push({ relPath, direction, waiters: waiter ? [waiter] : [] });
+  };
+  if (!awaitCompletion) {
+    pushOrUpdate();
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    pushOrUpdate({ resolve, reject });
+  });
+}
+
+async function openWorkspaceTabNow(
+  relPath: string,
+  opts: { direction?: "right" | "below" } | undefined,
+  epoch: number,
+  expectedApi: DockviewApi
+): Promise<void> {
+  if (prepareWorkspaceTabOpen) {
+    await prepareWorkspaceTabOpen(relPath);
+  }
+  if (epoch !== bridgeEpoch || dockviewApi !== expectedApi) {
+    return;
+  }
+
+  const existing = expectedApi.getPanel(relPath);
+  if (existing) {
+    existing.api.setActive();
+    return;
+  }
+
+  const title = stripDocExtension(relPath.split("/").pop() ?? relPath);
+  const activePanel = expectedApi.activePanel;
+  expectedApi.addPanel({
+    id: relPath,
+    component: "markdownPane",
+    tabComponent: "workspaceTab",
+    title,
+    params: { relPath },
+    ...(opts?.direction && activePanel
+      ? {
+          position: {
+            referencePanel: activePanel.id,
+            direction: opts.direction
+          }
+        }
+      : {})
+  });
+}
+
+function ensureFlushScheduled(): void {
+  const api = dockviewApi;
+  if (!api || pendingOpens.length === 0) return;
+  const epoch = bridgeEpoch;
+  if (activeFlush && activeFlush.epoch === epoch && activeFlush.api === api) {
+    return;
+  }
+
+  const runner = (async () => {
+    try {
+      while (dockviewApi === api && epoch === bridgeEpoch && pendingOpens.length > 0) {
+        const req = pendingOpens.shift()!;
+        inFlightOpen = req;
+        try {
+          await openWorkspaceTabNow(req.relPath, { direction: req.direction }, epoch, api);
+          resolvePendingWaiters([req]);
+        } catch (err) {
+          if (epoch !== bridgeEpoch || dockviewApi !== api) {
+            resolvePendingWaiters([req]);
+          } else {
+            rejectPendingWaiters(req, err);
+          }
+        } finally {
+          if (inFlightOpen === req) {
+            inFlightOpen = null;
+          }
+        }
+      }
+    } finally {
+      if (activeFlush && activeFlush.epoch === epoch && activeFlush.api === api) {
+        activeFlush = null;
+      }
+      if (dockviewApi && pendingOpens.length > 0) {
+        ensureFlushScheduled();
+      }
+    }
+  })();
+
+  activeFlush = { epoch, api, promise: runner };
+}
 
 export function registerWorkspaceTabOpener(fn: PrepareWorkspaceTabOpenFn): void {
   prepareWorkspaceTabOpen = fn;
@@ -17,13 +166,15 @@ export function registerWorkspaceTabOpener(fn: PrepareWorkspaceTabOpenFn): void 
 
 export function setDockviewApi(api: DockviewApi | null): void {
   dockviewApi = api;
-  if (api && pendingOpens.length > 0) {
-    const queue = pendingOpens.splice(0, pendingOpens.length);
-    for (const req of queue) {
-      void openWorkspaceTab(req.relPath, { direction: req.direction });
-    }
+  if (!api) {
+    const running = inFlightOpen;
+    inFlightOpen = null;
+    activeFlush = null;
+    resolvePendingWaiters(running ? [running, ...pendingOpens] : pendingOpens);
+    return;
   }
-  if (api && pendingGraphOpen) {
+  ensureFlushScheduled();
+  if (pendingGraphOpen) {
     pendingGraphOpen = false;
     openEntityGraphTab();
   }
@@ -52,42 +203,13 @@ export function getDockviewApi(): DockviewApi | null {
   return dockviewApi;
 }
 
-export async function openWorkspaceTab(
+export function openWorkspaceTab(
   relPath: string,
   opts?: { direction?: "right" | "below" }
 ): Promise<void> {
-  if (prepareWorkspaceTabOpen) {
-    await prepareWorkspaceTabOpen(relPath);
-  }
-
-  if (!dockviewApi) {
-    pendingOpens.push({ relPath, direction: opts?.direction });
-    return;
-  }
-
-  const existing = dockviewApi.getPanel(relPath);
-  if (existing) {
-    existing.api.setActive();
-    return;
-  }
-
-  const title = stripDocExtension(relPath.split("/").pop() ?? relPath);
-  const activePanel = dockviewApi.activePanel;
-  dockviewApi.addPanel({
-    id: relPath,
-    component: "markdownPane",
-    tabComponent: "workspaceTab",
-    title,
-    params: { relPath },
-    ...(opts?.direction && activePanel
-      ? {
-          position: {
-            referencePanel: activePanel.id,
-            direction: opts.direction
-          }
-        }
-      : {})
-  });
+  const done = enqueuePendingOpen(relPath, opts?.direction, Boolean(dockviewApi));
+  ensureFlushScheduled();
+  return done;
 }
 
 export function syncRenamedWorkspaceTabsBatch(pairs: ReadonlyArray<WorkspaceRenamedPair>): void {

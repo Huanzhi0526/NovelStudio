@@ -4,6 +4,7 @@
 @import "./assistant/workspace.css";
 @import "./assistant/timeline.css";
 @import "./assistant/composer.css";
+@import "./assistant/mode-selector.css";
 @import "./settings/modal-shell.css";
 @import "./settings/providers-forms.css";
 @import "./settings/about-updater.css";

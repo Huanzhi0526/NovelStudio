@@ -22,11 +22,7 @@ import { useChapterTimeMachine } from "./useChapterTimeMachine";
 import { useEditorActions } from "./useEditorActions";
 import { useEditorDraftAndAutoSave } from "./useEditorPersistence";
 import { useEditorQuickActions } from "./useEditorQuickActions";
-import {
-  isManuscriptRelPath,
-  useNovelEditorLifecycle,
-  type EditorContextMenuState
-} from "./useNovelEditorLifecycle";
+import { isManuscriptRelPath, useNovelEditorLifecycle, type EditorContextMenuState } from "./useNovelEditorLifecycle";
 
 const TimeMachineDrawer = lazy(() =>
   import("./TimeMachineDrawer").then((m) => ({ default: m.TimeMachineDrawer }))
@@ -313,6 +309,7 @@ export function NovelEditorPane({
     storeBuffer: isSecondary ? undefined : storeBuffer,
     workspaceRoot: snapshot?.workspaceRoot,
     relPath,
+    isSecondary,
     autoSaveEnabled: !isSecondary && autoSaveEnabled,
     hasExpSession: expansionFeature.hasActiveSession,
     onSaveRef

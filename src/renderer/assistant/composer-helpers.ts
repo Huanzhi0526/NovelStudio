@@ -71,6 +71,101 @@ export function resolveCurrentTargetInfo(
   };
 }
 
+export async function flushPendingDocsBeforeAssistantSend(options: {
+  activeBookId: string | null;
+  activeRelPath: string | null;
+  includeActiveDoc: boolean;
+  usedMentions: readonly string[];
+  manuscriptWriteEnabled: boolean;
+}): Promise<boolean> {
+  const startWs = useWorkspaceStore.getState();
+  const startRoot = startWs.snapshot?.workspaceRoot ?? null;
+  const startBookId = options.activeBookId ?? startWs.activeBookId ?? null;
+  const isVaultMode = startWs.snapshot?.mode === "vault" && Boolean(startBookId && startBookId !== ".");
+  const toWorkspaceRel = (bookRel: string) =>
+    isVaultMode && !bookRel.startsWith(`${startBookId}/`) ? `${startBookId}/${bookRel}` : bookRel;
+
+  const collectPendingPaths = (ws: ReturnType<typeof useWorkspaceStore.getState>): string[] => {
+    const out = new Set<string>();
+    const maybeAdd = (relPath: string | null) => {
+      if (!relPath) return;
+      const buf = ws.openFiles[relPath];
+      if (buf && (buf.dirty || buf.saving)) out.add(relPath);
+    };
+    if (options.includeActiveDoc || options.manuscriptWriteEnabled) {
+      maybeAdd(options.activeRelPath);
+      maybeAdd(ws.activeRelPath);
+    }
+    for (const m of options.usedMentions) maybeAdd(toWorkspaceRel(m));
+    if (options.manuscriptWriteEnabled) {
+      for (const [relPath, buf] of Object.entries(ws.openFiles)) {
+        if (!buf.dirty && !buf.saving) continue;
+        if (!isVaultMode || relPath.startsWith(`${startBookId}/`)) out.add(relPath);
+      }
+    }
+    return Array.from(out);
+  };
+
+  for (let pass = 0; pass < 4; pass++) {
+    const curWs = useWorkspaceStore.getState();
+    if (
+      (curWs.snapshot?.workspaceRoot ?? null) !== startRoot ||
+      curWs.activeBookId !== startWs.activeBookId
+    ) {
+      curWs.flashStatus("作品或工作区已切换，已取消发送");
+      return false;
+    }
+    const pending = collectPendingPaths(curWs);
+    if (pending.length === 0) return true;
+
+    for (const relPath of pending) {
+      const preWs = useWorkspaceStore.getState();
+      if (
+        (preWs.snapshot?.workspaceRoot ?? null) !== startRoot ||
+        preWs.activeBookId !== startWs.activeBookId
+      ) {
+        preWs.flashStatus("作品或工作区已切换，已取消发送");
+        return false;
+      }
+      const buf = preWs.openFiles[relPath];
+      if (!buf || (!buf.dirty && !buf.saving)) continue;
+      const saved = await preWs.saveFile(relPath);
+      const afterWs = useWorkspaceStore.getState();
+      if (
+        (afterWs.snapshot?.workspaceRoot ?? null) !== startRoot ||
+        afterWs.activeBookId !== startWs.activeBookId
+      ) {
+        afterWs.flashStatus("作品或工作区已切换，已取消发送");
+        return false;
+      }
+      if (!saved) {
+        afterWs.flashStatus(
+          `自动保存「${buf.name || relPath}」失败，已中止发送${afterWs.errorMessage ? `：${afterWs.errorMessage}` : ""}`
+        );
+        return false;
+      }
+    }
+  }
+
+  const finalWs = useWorkspaceStore.getState();
+  if (
+    (finalWs.snapshot?.workspaceRoot ?? null) !== startRoot ||
+    finalWs.activeBookId !== startWs.activeBookId
+  ) {
+    finalWs.flashStatus("作品或工作区已切换，已取消发送");
+    return false;
+  }
+  const remaining = collectPendingPaths(finalWs);
+  if (remaining.length > 0) {
+    const first = finalWs.openFiles[remaining[0]];
+    finalWs.flashStatus(
+      `「${first?.name || remaining[0]}」仍在持续编辑未落盘，请先保存后再发送`
+    );
+    return false;
+  }
+  return true;
+}
+
 export function buildActiveDocumentPayload(
   activeRelPath: string | null
 ): AssistantActiveDocument | undefined {

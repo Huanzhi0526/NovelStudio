@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
 import type {
   AssistantBookScopePayload,
+  AssistantManuscriptPermissionScope,
   AssistantRuntimeState,
   AssistantSendPayload,
   AssistantStreamEvent
@@ -40,6 +41,11 @@ export interface AssistantStoreState {
   countLaterChanges(changeId: string): Promise<number>;
   undoCheckpoint(changeId: string, includeLater: boolean): Promise<boolean>;
   respondPermission(id: string, optionId: string): Promise<void>;
+  setMode(modeId: string): Promise<boolean>;
+  setManuscriptPermission(
+    enabled: boolean,
+    permissionScope?: AssistantManuscriptPermissionScope
+  ): Promise<boolean>;
   clearError(): void;
 }
 
@@ -278,6 +284,37 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
       id,
       optionId
     });
+  },
+
+  setMode: async (modeId) => {
+    const api = getApi();
+    if (!api) return false;
+    const res = await api.assistant.setMode({
+      ...scopeFromRuntime(get().runtime),
+      modeId
+    });
+    if (!res.ok) {
+      set({ errorMessage: res.error });
+      return false;
+    }
+    set({ runtime: res.data, errorMessage: null });
+    return true;
+  },
+
+  setManuscriptPermission: async (enabled, permissionScope) => {
+    const api = getApi();
+    if (!api) return false;
+    const res = await api.assistant.setManuscriptPermission({
+      ...scopeFromRuntime(get().runtime),
+      enabled,
+      ...(permissionScope ? { permissionScope } : {})
+    });
+    if (!res.ok) {
+      set({ errorMessage: res.error });
+      return false;
+    }
+    set({ runtime: res.data, errorMessage: null });
+    return true;
   },
 
   clearError: () => set({ errorMessage: null })

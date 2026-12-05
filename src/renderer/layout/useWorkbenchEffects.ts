@@ -204,7 +204,8 @@ export function useWorkbenchSessionPersistence(): void {
  */
 export function useActiveBookContextSync(
   activeBookId: string | null,
-  activeBookRoot: string | null
+  activeBookRoot: string | null,
+  activeBookTitle?: string | null
 ): void {
   const loadBookContextData = useEditorPrefsStore((s) => s.loadBookContextData);
   const clearBookCaches = useEditorPrefsStore((s) => s.clearBookCaches);
@@ -214,6 +215,7 @@ export function useActiveBookContextSync(
   const clearCards = useCardStore((s) => s.clearCards);
   const loadForeshadows = useForeshadowStore((s) => s.loadForeshadows);
   const clearForeshadows = useForeshadowStore((s) => s.clearForeshadows);
+  const syncAssistantScope = useAssistantStore((s) => s.syncBookScope);
 
   useEffect(() => {
     if (!activeBookId || !activeBookRoot) {
@@ -221,15 +223,22 @@ export function useActiveBookContextSync(
       clearBoard();
       clearCards();
       clearForeshadows();
+      void syncAssistantScope({});
       return;
     }
     void loadBookContextData(activeBookId, activeBookRoot);
     void loadBoard(activeBookId, activeBookRoot);
     void loadCards(activeBookId, activeBookRoot);
     void loadForeshadows(activeBookId, activeBookRoot);
+    void syncAssistantScope({
+      bookId: activeBookId,
+      bookRoot: activeBookRoot,
+      bookTitle: activeBookTitle ?? undefined
+    });
   }, [
     activeBookId,
     activeBookRoot,
+    activeBookTitle,
     clearBookCaches,
     loadBookContextData,
     loadBoard,
@@ -237,7 +246,8 @@ export function useActiveBookContextSync(
     loadCards,
     clearCards,
     loadForeshadows,
-    clearForeshadows
+    clearForeshadows,
+    syncAssistantScope
   ]);
 }
 
@@ -318,7 +328,7 @@ export function useWorkbenchGlobalShortcuts(
           ) ||
           Boolean(
             document.querySelector(
-              "dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer, .ns-floating-bar, .ns-editor-context-menu, .ns-foreshadow-popover, .ns-appearance-popover"
+              "dialog[open], .ns-review-bar, .ns-hover-card, .ns-tm-drawer, .ns-floating-bar, .ns-editor-context-menu, .ns-foreshadow-popover, .ns-appearance-popover, .ns-expansion-quick-popover, .ns-asst-mode-popover"
             )
           );
         if (ws.focusMode && !hasFloatingOverlay) {

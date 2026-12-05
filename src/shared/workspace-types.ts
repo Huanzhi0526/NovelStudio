@@ -79,6 +79,8 @@ export type DefaultCoverPresetId = (typeof DEFAULT_COVER_PRESET_IDS)[number];
 export interface BookshelfCatalogState {
   primaryVaultPath: string | null;
   primaryVaultName: string | null;
+  defaultVaultPath?: string;
+  defaultVaultName?: string;
   books: BookshelfBookEntry[];
 }
 
@@ -124,6 +126,7 @@ export interface AppSettings {
   kbMountsScopeMigrated?: boolean;
   kbConnectorsScopeMigrated?: boolean;
   standaloneBookPaths?: string[];
+  assistantDefaultModeId?: string;
 }
 
 export interface DraftRecoveryEntry {

@@ -11,6 +11,7 @@ import {
 } from "../book/workspace-scope";
 import { normalizePathKey } from "../utils/path-utils";
 import type { AppSettingsStore } from "./app-settings-store";
+import { DEFAULT_VAULT_FOLDER_NAME, resolveDefaultVaultPath } from "./default-vault-path";
 import {
   computeCoverColorIndex,
   readBookCoverDataUrl,
@@ -199,9 +200,17 @@ export function listBookshelfCatalog(settingsStore: AppSettingsStore): Bookshelf
       return cmp !== 0 ? cmp : a.title.localeCompare(b.title, "zh-CN");
     });
 
+  const defaultVaultPath = light.primaryVaultPath === null ? resolveDefaultVaultPath() : undefined;
+
   return {
     primaryVaultPath: light.primaryVaultPath,
     primaryVaultName: light.primaryVaultName,
+    ...(defaultVaultPath
+      ? {
+          defaultVaultPath,
+          defaultVaultName: DEFAULT_VAULT_FOLDER_NAME
+        }
+      : {}),
     books
   };
 }

@@ -186,7 +186,11 @@ export function BookshelfHomeView() {
               type="button"
               className="ns-home-action-card"
               onClick={() => void handleSetPrimaryVault()}
-              title={bookshelfCatalog?.primaryVaultPath ?? "设置管理多部作品的主书库目录"}
+              title={
+                bookshelfCatalog?.primaryVaultPath ??
+                bookshelfCatalog?.defaultVaultPath ??
+                "设置管理多部作品的主书库目录"
+              }
             >
               <span className="ns-home-action-icon">
                 <Books size={22} weight="duotone" />
@@ -197,6 +201,13 @@ export function BookshelfHomeView() {
                   {bookshelfCatalog?.primaryVaultName ? (
                     <>
                       当前：<PathToken>{bookshelfCatalog.primaryVaultName}</PathToken>
+                    </>
+                  ) : bookshelfCatalog?.defaultVaultName ? (
+                    <>
+                      未绑定，新建作品将自动创建默认书库{" "}
+                      <PathToken title={bookshelfCatalog.defaultVaultPath}>
+                        {bookshelfCatalog.defaultVaultName}
+                      </PathToken>
                     </>
                   ) : (
                     "绑定包含多部作品的 Obsidian / 本地总书库"
@@ -290,6 +301,8 @@ export function BookshelfHomeView() {
         open={createOpen}
         primaryVaultPath={bookshelfCatalog?.primaryVaultPath ?? null}
         primaryVaultName={bookshelfCatalog?.primaryVaultName ?? null}
+        defaultVaultPath={bookshelfCatalog?.defaultVaultPath ?? null}
+        defaultVaultName={bookshelfCatalog?.defaultVaultName ?? null}
         onClose={() => setCreateOpen(false)}
         onCreated={(res) => void handleBookCreated(res)}
       />

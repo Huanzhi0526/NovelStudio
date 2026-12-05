@@ -1,13 +1,15 @@
 import { BookBookmark } from "@phosphor-icons/react";
 import {
+  forwardRef,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent
 } from "react";
-import { Tree, type NodeApi, type TreeApi } from "react-arborist";
+import { Tree, type TreeApi } from "react-arborist";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
 import {
   getDefaultDocContent,
@@ -24,9 +26,12 @@ import {
 import { FileTreeContextMenu } from "./FileTreeContextMenu";
 import { FileTreeActionsContext, FileTreeRow, type FileTreeRowActions } from "./FileTreeRow";
 import {
+  closeOtherOpenFolders,
   computeReorderedNames,
   createCardFromFileNode,
   getTargetBookForNode,
+  openDefaultManuscriptTree,
+  revealTreeNodeByPath,
   toBookRelativeDirPath
 } from "./sidebar-tree-helpers";
 import { filterHiddenBookMemoryFiles } from "./tree-utils";
@@ -37,7 +42,15 @@ interface ContextMenuState {
   node: FileTreeNode | null;
 }
 
-export function SidebarFilesTree() {
+export interface SidebarFilesTreeHandle {
+  revealActiveFile: () => void;
+  collapseAll: () => void;
+}
+
+export const SidebarFilesTree = forwardRef<SidebarFilesTreeHandle>(function SidebarFilesTree(
+  _props,
+  ref
+) {
   const snapshot = useWorkspaceStore((s) => s.snapshot);
   const activeBookId = useWorkspaceStore((s) => s.activeBookId);
   const lastCreatedBookId = useWorkspaceStore((s) => s.lastCreatedBookId);
@@ -56,6 +69,7 @@ export function SidebarFilesTree() {
 
   const treeRef = useRef<TreeApi<FileTreeNode> | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const defaultOpenedScopeRef = useRef<string | null>(null);
   const [size, setSize] = useState({ width: 250, height: 420 });
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
 
@@ -96,19 +110,46 @@ export function SidebarFilesTree() {
   );
 
   useEffect(() => {
-    if (!snapshot || snapshot.mode !== "vault" || !activeBookId) return;
+    if (!snapshot) return;
+    const scopeKey = `${snapshot.workspaceRoot}::${snapshot.mode}::${activeBookId ?? ""}`;
+    if (defaultOpenedScopeRef.current === scopeKey) return;
     const rafId = requestAnimationFrame(() => {
       const tree = treeRef.current;
       if (!tree) return;
-      if (!tree.isOpen(activeBookId)) {
-        for (const rootChild of tree.root.children ?? []) {
-          if (rootChild.id !== activeBookId && rootChild.isOpen) rootChild.close();
-        }
-        tree.open(activeBookId);
-      }
+      defaultOpenedScopeRef.current = scopeKey;
+      openDefaultManuscriptTree({
+        tree,
+        mode: snapshot.mode,
+        activeBookId,
+        visibleTree,
+        activeRelPath: useWorkspaceStore.getState().activeRelPath
+      });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [snapshot?.mode, snapshot?.workspaceRoot, activeBookId]);
+  }, [snapshot?.mode, snapshot?.workspaceRoot, activeBookId, visibleTree]);
+
+  const revealActiveFile = useCallback(() => {
+    const targetPath = useWorkspaceStore.getState().activeRelPath;
+    const tree = treeRef.current;
+    if (!targetPath || !tree) {
+      if (!targetPath) flashStatus("当前没有打开的文档");
+      return;
+    }
+    if (!revealTreeNodeByPath({ tree, mode: snapshot?.mode, visibleTree, targetPath })) {
+      flashStatus("未在当前目录树中找到该文档");
+      return;
+    }
+    requestAnimationFrame(() => {
+      treeRef.current?.select(targetPath);
+      void treeRef.current?.scrollTo(targetPath, "smart");
+    });
+  }, [flashStatus, snapshot?.mode, visibleTree]);
+
+  const collapseAll = useCallback(() => {
+    treeRef.current?.closeAll();
+  }, []);
+
+  useImperativeHandle(ref, () => ({ revealActiveFile, collapseAll }), [revealActiveFile, collapseAll]);
 
   useEffect(() => {
     if (!lastCreatedBookId || !snapshot) return;
@@ -116,11 +157,7 @@ export function SidebarFilesTree() {
     const rafId = requestAnimationFrame(() => {
       const tree = treeRef.current;
       if (tree) {
-        if (snapshot.mode === "vault") {
-          for (const rootChild of tree.root.children ?? []) {
-            if (rootChild.id !== lastCreatedBookId && rootChild.isOpen) rootChild.close();
-          }
-        }
+        if (snapshot.mode === "vault") closeOtherOpenFolders(tree.root.children, lastCreatedBookId);
         tree.open(lastCreatedBookId);
         tree.open(`${lastCreatedBookId}/${MANUSCRIPT_DIR_NAME}`);
       }
@@ -254,7 +291,7 @@ export function SidebarFilesTree() {
               return 28;
             }}
             indent={16}
-            openByDefault={snapshot.mode === "single-book"}
+            openByDefault={false}
             disableMultiSelection
             disableDrag={(data) => snapshot.mode === "vault" && !data.relPath.includes("/")}
             disableDrop={({ parentNode, dragNodes }) => {
@@ -298,7 +335,7 @@ export function SidebarFilesTree() {
               const isBookRoot =
                 snapshot.mode === "vault" && node.level === 0 && node.data.kind === "folder";
               const isFirstBook = isBookRoot && node.tree.root.children?.[0]?.id === node.id;
-              const isBookChild = snapshot.mode === "vault" && node.level > 0;
+              const isBookChild = !isBookRoot && node.level > 0;
               return (
                 <div
                   ref={innerRef}
@@ -365,8 +402,7 @@ export function SidebarFilesTree() {
           }
           onOpenEntityModal={(targetNode) => openEntityDocModal(targetNode.relPath)}
           onRenameNode={(nodeId) => {
-            const apiNode: NodeApi<FileTreeNode> | null = treeRef.current?.get(nodeId) ?? null;
-            void apiNode?.edit();
+            void treeRef.current?.get(nodeId)?.edit();
           }}
           onDeleteNode={(target) => {
             setPromptDialog({
@@ -385,4 +421,4 @@ export function SidebarFilesTree() {
       )}
     </div>
   );
-}
+});

@@ -1,12 +1,10 @@
 import { lazy, Suspense } from "react";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { WorkspacePromptModal } from "./WorkspacePromptModal";
 
 const CommandPalette = lazy(() =>
   import("./CommandPalette").then((m) => ({ default: m.CommandPalette }))
-);
-const WorkspacePromptModal = lazy(() =>
-  import("./WorkspacePromptModal").then((m) => ({ default: m.WorkspacePromptModal }))
 );
 const CreateDocumentModal = lazy(() =>
   import("./CreateDocumentModal").then((m) => ({ default: m.CreateDocumentModal }))
@@ -46,17 +44,53 @@ export function WorkbenchModalsHost() {
   const entityDocOpen = useWorkspaceStore((s) => Boolean(s.entityModalRelPath));
 
   return (
-    <Suspense fallback={null}>
-      {commandPaletteOpen && <CommandPalette />}
+    <>
       {promptOpen && <WorkspacePromptModal />}
-      {createDocOpen && <CreateDocumentModal />}
-      {unsavedOpen && <UnsavedChangesModal />}
-      {hasRecoverableDrafts && <DraftRecoveryModal />}
-      {settingsOpen && <SettingsModal />}
-      {evidenceOpen && <EvidenceReaderModal />}
-      {kbReaderOpen && <KbReaderModal />}
-      {exportOpen && <ExportBookModal />}
-      {entityDocOpen && <EntityDocModal />}
-    </Suspense>
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
+      {createDocOpen && (
+        <Suspense fallback={null}>
+          <CreateDocumentModal />
+        </Suspense>
+      )}
+      {unsavedOpen && (
+        <Suspense fallback={null}>
+          <UnsavedChangesModal />
+        </Suspense>
+      )}
+      {hasRecoverableDrafts && (
+        <Suspense fallback={null}>
+          <DraftRecoveryModal />
+        </Suspense>
+      )}
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal />
+        </Suspense>
+      )}
+      {evidenceOpen && (
+        <Suspense fallback={null}>
+          <EvidenceReaderModal />
+        </Suspense>
+      )}
+      {kbReaderOpen && (
+        <Suspense fallback={null}>
+          <KbReaderModal />
+        </Suspense>
+      )}
+      {exportOpen && (
+        <Suspense fallback={null}>
+          <ExportBookModal />
+        </Suspense>
+      )}
+      {entityDocOpen && (
+        <Suspense fallback={null}>
+          <EntityDocModal />
+        </Suspense>
+      )}
+    </>
   );
 }

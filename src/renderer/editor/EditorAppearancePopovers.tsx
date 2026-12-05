@@ -49,7 +49,11 @@ const GRID_LINE_OPTIONS: ReadonlyArray<{
 
 const HAS_CJK_RE = /[\u4e00-\u9fff]/;
 
-function computePopoverGeometry(anchorRect: DOMRect, width: number, estHeight: number): PopoverGeometry {
+export function computePopoverGeometry(
+  anchorRect: DOMRect,
+  width: number,
+  estHeight: number
+): PopoverGeometry {
   const margin = 8;
   const maxLeft = Math.max(margin, window.innerWidth - width - margin);
   const left = Math.max(margin, Math.min(maxLeft, anchorRect.left));

@@ -393,6 +393,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
   registerSkillsIpcHandlers({
     skillsManager: deps.skillsManager,
     getMainWindow: deps.getMainWindow,
-    getWorkspaceRootForSender: deps.getWorkspaceRootForSender
+    getWorkspaceRootForSender: deps.getWorkspaceRootForSender,
+    onSkillsChanged: deps.onConfigChanged
   });
 }

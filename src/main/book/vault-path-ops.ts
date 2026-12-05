@@ -55,6 +55,18 @@ export interface RestoreSnapshotInput {
   beforeContent?: string;
 }
 
+export interface VaultBeforeWriteInfo {
+  relPath: string;
+  existedBefore: boolean;
+  beforeContent: string;
+  afterContent: string;
+}
+
+export interface VaultWriteOptions {
+  allowManuscriptWrite?: boolean;
+  onBeforeWrite?: (info: VaultBeforeWriteInfo) => void;
+}
+
 export function resolveVaultBookPath(
   bookRoot: string,
   relPath: string,
@@ -80,8 +92,10 @@ export function resolveVaultBookPath(
 export function resolveVaultWritableTarget(
   bookRoot: string,
   materialFolders: ReadonlySet<string>,
-  relPath: string
+  relPath: string,
+  options: VaultWriteOptions = {}
 ): { normalizedRel: string; targetAbs: string } {
+  const allowManuscript = Boolean(options.allowManuscriptWrite);
   assertSafePathInput(relPath, "写入文件");
   if (isAbsolute(relPath)) {
     throw new SandboxError("INVALID_PATH", "写入文件路径必须为相对路径");
@@ -90,7 +104,7 @@ export function resolveVaultWritableTarget(
   if (parts.length === 0) {
     throw new SandboxError("INVALID_PATH", "写入文件路径为空");
   }
-  if (parts.some((p) => p.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase())) {
+  if (!allowManuscript && parts.some((p) => p.toLowerCase() === MANUSCRIPT_DIR_NAME.toLowerCase())) {
     throw new SandboxError(
       "FORBIDDEN_MANUSCRIPT_WRITE",
       "禁止写入正文目录（正文/ 严格只读，请由作者在编辑器中亲自撰写修改）"
@@ -105,19 +119,26 @@ export function resolveVaultWritableTarget(
 
   const isMetaDoc = parts.length === 1 && (parts[0] === AGENTS_FILENAME || parts[0] === CREATION_LOG_FILENAME);
   const isMaterial = parts.length >= 2 && materialFolders.has(parts[0]);
-  if (!isMetaDoc && !isMaterial) {
-    throw new SandboxError("FORBIDDEN_WRITE_PATH", "仅允许写入设定/人物/大纲目录、AGENTS.md 或 创作日志.md");
+  const isManuscript = allowManuscript && parts.length >= 2 && parts[0] === MANUSCRIPT_DIR_NAME;
+  if (!isMetaDoc && !isMaterial && !isManuscript) {
+    throw new SandboxError(
+      "FORBIDDEN_WRITE_PATH",
+      allowManuscript
+        ? "仅允许写入设定/人物/大纲目录、正文/**/*.md、AGENTS.md 或 创作日志.md"
+        : "仅允许写入设定/人物/大纲目录、AGENTS.md 或 创作日志.md"
+    );
   }
 
   const { targetAbs, canonicalRel } = resolveVaultBookPath(bookRoot, parts.join("/"), {
-    allowManuscript: false,
+    allowManuscript: isManuscript,
     allowConfigJson: false
   });
   const canonParts = canonicalRel.split("/").filter(Boolean);
   const canonIsMeta =
     canonParts.length === 1 && (canonParts[0] === AGENTS_FILENAME || canonParts[0] === CREATION_LOG_FILENAME);
   const canonIsMaterial = canonParts.length >= 2 && materialFolders.has(canonParts[0]);
-  if (!canonIsMeta && !canonIsMaterial) {
+  const canonIsManuscript = allowManuscript && canonParts.length >= 2 && canonParts[0] === MANUSCRIPT_DIR_NAME;
+  if (!canonIsMeta && !canonIsMaterial && !canonIsManuscript) {
     throw new SandboxError("FORBIDDEN_WRITE_PATH", "规范化后路径不在允许写入的设定或记忆范围内");
   }
 
@@ -127,9 +148,15 @@ export function resolveVaultWritableTarget(
 export function restoreVaultMaterialSnapshot(
   bookRoot: string,
   materialFolders: ReadonlySet<string>,
-  input: RestoreSnapshotInput
+  input: RestoreSnapshotInput,
+  options: VaultWriteOptions = {}
 ): { relPath: string; restored: boolean; existedBefore: boolean } {
-  const { normalizedRel, targetAbs } = resolveVaultWritableTarget(bookRoot, materialFolders, input.relPath);
+  const { normalizedRel, targetAbs } = resolveVaultWritableTarget(
+    bookRoot,
+    materialFolders,
+    input.relPath,
+    options
+  );
   if (!input.existedBefore) {
     try {
       const lst = lstatSync(targetAbs);

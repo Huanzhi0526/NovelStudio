@@ -6,6 +6,7 @@ import type {
 } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { FlatSelect, SwitchToggle } from "../components/ui";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 
 const SYNTAX_OPTIONS = [
   { value: "double", label: "双括号（（…））（默认）" },
@@ -60,6 +61,9 @@ export function ExpansionPromptRulesSection({
   onSetAutoSaveEnabled,
   onUpdateSelectionQuickAction
 }: ExpansionPromptRulesSectionProps) {
+  const expansionStylePrompt = useEditorPrefsStore((s) => s.expansionStylePrompt);
+  const setExpansionStylePrompt = useEditorPrefsStore((s) => s.setExpansionStylePrompt);
+
   return (
     <>
       <div className="ns-settings-form-card">
@@ -151,6 +155,20 @@ export function ExpansionPromptRulesSection({
           label="停笔自动保存原稿"
           description="默认开启，停笔片刻后自动将修改写入原稿；关闭后仅通过手动保存。"
         />
+
+        <label className="ns-field">
+          <span className="ns-field-label">
+            常驻扩写文风要求（全局生效，{expansionStylePrompt.trim().length}/300）
+          </span>
+          <textarea
+            className="ns-input"
+            rows={2}
+            maxLength={300}
+            value={expansionStylePrompt}
+            onChange={(e) => setExpansionStylePrompt(e.target.value)}
+            placeholder="例：冷峻克制、多用白描微动作、少心理旁白"
+          />
+        </label>
       </div>
 
       <div className="ns-settings-form-card">

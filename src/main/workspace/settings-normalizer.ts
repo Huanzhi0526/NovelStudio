@@ -129,7 +129,20 @@ export function normalizeAppSettingsObject(
     seedProviders
   );
   const customClis = sanitizeCustomClis(raw.customClis);
-  const expansionPrefs = sanitizeExpansionPrefs(raw.expansionPrefs);
+  const rawExpansionPrefs = raw.expansionPrefs;
+  const baseExpansionPrefs = sanitizeExpansionPrefs(rawExpansionPrefs);
+  const rawStylePrompt =
+    rawExpansionPrefs && typeof rawExpansionPrefs === "object" && !Array.isArray(rawExpansionPrefs)
+      ? (rawExpansionPrefs as Record<string, unknown>).stylePrompt
+      : undefined;
+  const cleanStylePrompt =
+    typeof rawStylePrompt === "string" ? rawStylePrompt.trim().slice(0, 300) : "";
+  const expansionPrefs = baseExpansionPrefs
+    ? {
+        ...baseExpansionPrefs,
+        ...(cleanStylePrompt ? { stylePrompt: cleanStylePrompt } : {})
+      }
+    : undefined;
   const standaloneBookPaths = sanitizeStandaloneBookPaths(raw.standaloneBookPaths);
   const updateChannelMode = normalizeUpdateChannelMode(raw.updateChannelMode);
   const customUpdateBaseUrl = sanitizeCustomUpdateUrl(raw.customUpdateBaseUrl, {

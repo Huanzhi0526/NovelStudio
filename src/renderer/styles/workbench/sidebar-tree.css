@@ -4,10 +4,17 @@
 .ns-sidebar-search-header {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 7px 8px;
+  gap: 4px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.ns-sidebar-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
   flex-shrink: 0;
 }
 
@@ -18,38 +25,6 @@
 
 .ns-sidebar-inline-search .ns-search-input {
   height: 28px;
-}
-
-.ns-sidebar-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--border-subtle);
-  padding: 4px 4px 0;
-  gap: 2px;
-  background-color: var(--bg-elevated);
-}
-
-.ns-sidebar-tab {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 4px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.ns-sidebar-tab.is-active {
-  color: var(--accent-text);
-  border-bottom-color: var(--accent-primary);
 }
 
 .ns-sidebar-content {
@@ -71,14 +46,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.ns-files-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .ns-arborist-host {
@@ -108,6 +75,7 @@
 }
 
 .ns-tree-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -120,6 +88,10 @@
   user-select: none;
   border-radius: var(--radius-sm);
   transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.ns-tree-row.is-top-category {
+  font-weight: 600;
 }
 
 .ns-tree-row.is-book-root {
@@ -137,25 +109,37 @@
 }
 
 .ns-tree-row.is-book-child {
-  position: relative;
   margin: 1px 0;
 }
 
-.ns-tree-row.is-book-child::before {
-  content: "";
+.ns-tree-indent-guide {
   position: absolute;
-  left: 12px;
   top: 0;
   bottom: 0;
   width: 1px;
   background-color: var(--border-subtle);
-  opacity: 0;
+  opacity: 0.45;
   pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.ns-arborist-host:hover .ns-tree-row.is-book-child::before {
-  opacity: 0.65;
+.ns-arborist-host:hover .ns-tree-indent-guide {
+  opacity: 0.85;
+}
+
+.ns-tree-folder-count {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  padding: 0 2px;
+}
+
+.ns-tree-row:hover .ns-tree-folder-count,
+.ns-tree-row:focus-within .ns-tree-folder-count,
+.ns-tree-row:has(.ns-tree-folder-actions.is-open) .ns-tree-folder-count {
+  display: none;
 }
 
 .ns-tree-row:hover {
@@ -232,16 +216,23 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  margin-left: auto;
+  width: 0;
+  overflow: hidden;
+  margin-left: 0;
   flex-shrink: 0;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .ns-tree-row:hover .ns-tree-folder-actions,
 .ns-tree-row:focus-within .ns-tree-folder-actions,
 .ns-tree-folder-actions.is-open {
+  width: auto;
+  overflow: visible;
+  margin-left: auto;
   opacity: 1;
+  pointer-events: auto;
 }
 
 .ns-tree-row-action-btn {

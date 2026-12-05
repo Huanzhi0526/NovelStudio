@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import type { EditorView } from "@codemirror/view";
 import type { WorkspaceViewState } from "../../shared/types";
-import type { OpenFileBuffer } from "../stores/workspace-state-types";
+import { sameWorkspacePath, type OpenFileBuffer } from "../stores/workspace-state-types";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import type { StandaloneEditorBuffer } from "./editor-pane-types";
 
@@ -10,6 +10,7 @@ export function useEditorDraftAndAutoSave(params: {
   storeBuffer?: OpenFileBuffer;
   workspaceRoot?: string;
   relPath: string;
+  isSecondary?: boolean;
   autoSaveEnabled: boolean;
   hasExpSession: boolean;
   onSaveRef: MutableRefObject<() => Promise<boolean | void> | void>;
@@ -19,6 +20,7 @@ export function useEditorDraftAndAutoSave(params: {
     storeBuffer,
     workspaceRoot,
     relPath,
+    isSecondary = false,
     autoSaveEnabled,
     hasExpSession,
     onSaveRef
@@ -105,6 +107,34 @@ export function useEditorDraftAndAutoSave(params: {
     hasExpSession,
     onSaveRef
   ]);
+
+  useEffect(() => {
+    if (!isSecondary || standaloneBuffer) return;
+    const boundRoot = workspaceRoot ?? null;
+    return () => {
+      const ws = useWorkspaceStore.getState();
+      const platform = typeof window !== "undefined" ? window.novelApi?.platform : undefined;
+      const currentRoot = ws.snapshot?.workspaceRoot ?? null;
+      if (boundRoot && !sameWorkspacePath(currentRoot, boundRoot, platform)) {
+        return;
+      }
+      const buf = ws.openFiles[relPath];
+      const shouldAutoSave = ws.settings?.autoSaveEnabled !== false;
+      if (shouldAutoSave && buf && (buf.dirty || buf.saving) && !buf.loading && !buf.error) {
+        void (async () => {
+          for (let pass = 0; pass < 2; pass++) {
+            const cur = useWorkspaceStore.getState();
+            const curRoot = cur.snapshot?.workspaceRoot ?? null;
+            if (boundRoot && !sameWorkspacePath(curRoot, boundRoot, platform)) return;
+            const latest = cur.openFiles[relPath];
+            if (!latest || (!latest.dirty && !latest.saving) || latest.loading || latest.error) return;
+            const ok = await cur.saveFile(relPath);
+            if (!ok) return;
+          }
+        })();
+      }
+    };
+  }, [isSecondary, relPath, standaloneBuffer, workspaceRoot]);
 }
 
 export function attachViewStateTracking(params: {
@@ -136,7 +166,8 @@ export function attachViewStateTracking(params: {
   const syncViewState = () => {
     if (standalone) return;
     const currentRoot = useWorkspaceStore.getState().snapshot?.workspaceRoot ?? null;
-    if (boundWorkspaceRoot && currentRoot !== boundWorkspaceRoot) {
+    const platform = typeof window !== "undefined" ? window.novelApi?.platform : undefined;
+    if (boundWorkspaceRoot && !sameWorkspacePath(currentRoot, boundWorkspaceRoot, platform)) {
       return;
     }
     const sel = view.state.selection.main;

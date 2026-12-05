@@ -9,6 +9,8 @@ import type {
   ApiFetchModelsResult,
   ApiProtocolKind,
   AppSettings,
+  AssistantModeSavePayload,
+  AssistantModeSpec,
   CliInstanceInfo,
   CliProbeResult,
   CustomCliConfig,
@@ -19,6 +21,7 @@ import type {
   ProviderTestResult,
   SkillsOverviewState
 } from "../../shared/types";
+import { useAssistantStore } from "./assistant-store";
 import { registerAppSettingsSyncListener } from "./editor-prefs-store";
 import { createSettingsChannelActions } from "./settings-channel-actions";
 import { useWorkspaceStore } from "./workspace-store";
@@ -44,6 +47,7 @@ export interface SettingsStoreState {
   clis: CliInstanceInfo[];
   probingCliIds: Record<string, boolean>;
   skillsOverview: SkillsOverviewState | null;
+  assistantModes: AssistantModeSpec[];
   testingProvider: boolean;
   savingProvider: boolean;
   fetchingApiModels: boolean;
@@ -87,12 +91,27 @@ export interface SettingsStoreState {
   deleteSkill(skillId: string, bookKey?: string): Promise<void>;
   setSkillGlobalEnabled(skillId: string, enabled: boolean, bookKey?: string): Promise<void>;
   setSkillBookEnabled(bookKey: string, skillId: string, enabled: boolean | null): Promise<void>;
+  resetBuiltinSkill(skillId?: string, bookKey?: string): Promise<boolean>;
   openSkillsFolder(): Promise<void>;
+  loadAssistantModes(): Promise<void>;
+  saveAssistantMode(payload: AssistantModeSavePayload): Promise<boolean>;
+  deleteAssistantMode(modeId: string): Promise<boolean>;
+  resetAssistantMode(modeId?: string): Promise<boolean>;
   clearError(): void;
 }
 
 function syncAppSettingsToWorkspace(settings: AppSettings): void {
   useWorkspaceStore.setState({ settings });
+}
+
+async function refreshMountedAssistantState(): Promise<void> {
+  const runtime = useAssistantStore.getState().runtime;
+  if (!runtime || runtime.busy) return;
+  await useAssistantStore.getState().syncBookScope({
+    bookId: runtime.bookId,
+    bookRoot: runtime.bookRoot,
+    bookTitle: runtime.bookTitle
+  });
 }
 
 export const useSettingsStore = create<SettingsStoreState>((set, get) => {
@@ -118,6 +137,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     clis: [],
     probingCliIds: {},
     skillsOverview: null,
+    assistantModes: [],
     testingProvider: false,
     savingProvider: false,
     fetchingApiModels: false,
@@ -153,13 +173,14 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
       const api = window.novelApi;
       if (!api) return;
       set({ loading: true });
-      const [appRes, provRes, connRes, harnessRes, clisRes, skillsRes] = await Promise.all([
+      const [appRes, provRes, connRes, harnessRes, clisRes, skillsRes, modesRes] = await Promise.all([
         api.settings.getApp(),
         api.settings.getProviders(),
         api.settings.listApiConnections(),
         api.settings.getHarnesses(),
         api.settings.listClis(false),
-        api.skills.list(bookKey)
+        api.skills.list(bookKey),
+        api.assistant.listModes()
       ]);
       set({
         loading: false,
@@ -169,7 +190,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         ...(connRes.ok ? { apiConnections: connRes.data } : {}),
         ...(harnessRes.ok ? { harnesses: harnessRes.data } : {}),
         ...(clisRes.ok ? { clis: clisRes.data } : {}),
-        ...(skillsRes.ok ? { skillsOverview: skillsRes.data } : {})
+        ...(skillsRes.ok ? { skillsOverview: skillsRes.data } : {}),
+        ...(modesRes.ok ? { assistantModes: modesRes.data.modes } : {})
       });
       if (appRes.ok) syncAppSettingsToWorkspace(appRes.data);
     },
@@ -247,10 +269,73 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
       if (res.ok) set({ skillsOverview: res.data });
     },
 
+    resetBuiltinSkill: async (skillId, bookKey) => {
+      const api = window.novelApi;
+      if (!api) return false;
+      const payload =
+        skillId || bookKey
+          ? { ...(skillId ? { skillId } : {}), ...(bookKey ? { bookKey } : {}) }
+          : undefined;
+      const res = await api.skills.resetBuiltin(payload);
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return false;
+      }
+      set({ skillsOverview: res.data, errorMessage: null });
+      await refreshMountedAssistantState();
+      return true;
+    },
+
     openSkillsFolder: async () => {
       const api = window.novelApi;
       if (!api) return;
       await api.skills.openFolder();
+    },
+
+    loadAssistantModes: async () => {
+      const api = window.novelApi;
+      if (!api) return;
+      const res = await api.assistant.listModes();
+      if (res.ok) set({ assistantModes: res.data.modes });
+    },
+
+    saveAssistantMode: async (payload) => {
+      const api = window.novelApi;
+      if (!api) return false;
+      const res = await api.assistant.saveMode(payload);
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return false;
+      }
+      set({ assistantModes: res.data.modes, errorMessage: null });
+      await refreshMountedAssistantState();
+      return true;
+    },
+
+    deleteAssistantMode: async (modeId) => {
+      const api = window.novelApi;
+      if (!api) return false;
+      const res = await api.assistant.deleteMode({ modeId });
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return false;
+      }
+      set({ assistantModes: res.data.modes, errorMessage: null });
+      await refreshMountedAssistantState();
+      return true;
+    },
+
+    resetAssistantMode: async (modeId) => {
+      const api = window.novelApi;
+      if (!api) return false;
+      const res = await api.assistant.resetMode(modeId ? { modeId } : undefined);
+      if (!res.ok) {
+        set({ errorMessage: res.error });
+        return false;
+      }
+      set({ assistantModes: res.data.modes, errorMessage: null });
+      await refreshMountedAssistantState();
+      return true;
     },
 
     clearError: () => set({ errorMessage: null })

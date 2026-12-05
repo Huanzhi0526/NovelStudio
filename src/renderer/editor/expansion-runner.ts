@@ -56,6 +56,7 @@ export interface ExpansionInvokeParams {
   kbCardDocIds?: string[];
   promptOverride?: string;
   extraInstruction?: string;
+  stylePrompt?: string;
   targetLength: ExpansionTargetLength;
 }
 
@@ -110,6 +111,9 @@ export async function invokeExpansionGeneration(
     ...(params.promptOverride?.trim() ? { promptOverride: params.promptOverride.trim() } : {}),
     ...(params.extraInstruction?.trim()
       ? { extraInstruction: params.extraInstruction.trim().slice(0, 200) }
+      : {}),
+    ...(typeof params.stylePrompt === "string"
+      ? { stylePrompt: params.stylePrompt.trim().slice(0, 300) }
       : {}),
     targetLength: params.targetLength,
     useMaterials: Boolean((params.useMaterials && params.activeBook) || kbCardDocIds.length > 0),

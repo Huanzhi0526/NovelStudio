@@ -12,24 +12,35 @@ import {
   buildKbDirectoryMapPrompt,
   retrieveKbPriorityContext
 } from "../reference/kb-first-retriever";
-import { executeExternalCliTurn } from "./assistant-cli-turn";
+import {
+  clearEntryTurnGuard,
+  executeExternalCliTurn,
+  isManuscriptWriteChannelIsolated,
+  type EntryToolContextOverrides
+} from "./assistant-cli-turn";
+import type { McpHttpServer } from "./mcp-server";
 import {
   buildBookSystemPrompt,
   buildUserTurnPrompt,
-  formatHistoryMessages
+  formatHistoryMessages,
+  recordEntryKbCitation
 } from "./assistant-context";
 import { buildHandoffContext } from "./assistant-handoff";
+import type { AssistantModeStore } from "./assistant-mode-store";
 import {
   buildTargetIdentity,
-  recordEntryKbCitation,
+  getManuscriptEditPermissionState,
   resolveAssistantTarget,
+  resolveEffectiveSkillsForMode,
   type AssistantServiceExtendedOptions
 } from "./assistant-target-resolver";
 import type { BookEntry } from "./assistant-types";
 import type { CliRegistry } from "./cli-drivers/cli-registry";
+import type { ManuscriptPermissionStore } from "./manuscript-permission-store";
 import type { ToolExecutionContext } from "./mcp-tools";
 import { runPiAssistantTurn } from "./pi-assistant-runner";
 import { deriveThreadTitle } from "./session-store";
+import { computeSkillDirectoryHash } from "./skills-security";
 
 export const MAX_LIVE_PARTIAL_CHARS = 512_000;
 
@@ -143,6 +154,8 @@ function assembleKbTurnContext(params: {
 export async function executeAssistantTurn(params: {
   opts: AssistantServiceExtendedOptions;
   cliRegistry: CliRegistry;
+  modeStore?: AssistantModeStore;
+  permissionStore?: ManuscriptPermissionStore;
   entry: BookEntry;
   payload: AssistantSendPayload;
   cleanText: string;
@@ -151,12 +164,14 @@ export async function executeAssistantTurn(params: {
   emit: (event: AssistantStreamEvent) => void;
   buildRuntimeState: (entry: BookEntry) => AssistantRuntimeState;
   closeEntryAcp: (entry: BookEntry) => Promise<void>;
-  ensureMcpServer: (entry: BookEntry) => Promise<{ url: string; token: string }>;
-  createToolContext: (entry: BookEntry) => ToolExecutionContext;
+  ensureMcpServer: (entry: BookEntry) => Promise<{ url: string; token: string; server: McpHttpServer }>;
+  createToolContext: (entry: BookEntry, overrides?: EntryToolContextOverrides) => ToolExecutionContext;
 }): Promise<AssistantRuntimeState> {
   const {
     opts,
     cliRegistry,
+    modeStore,
+    permissionStore,
     entry,
     payload,
     cleanText,
@@ -192,6 +207,12 @@ export async function executeAssistantTurn(params: {
       compactedSummary: thread.compactedSummary
     });
 
+    const resolvedModeStore = modeStore ?? opts.modeStore;
+    if (payload.modeId && resolvedModeStore?.getMode(payload.modeId)) {
+      thread.modeId = payload.modeId.trim();
+    }
+    const activeMode = resolvedModeStore?.getModeOrDefault(thread.modeId);
+
     userMsg = {
       id: randomUUID(),
       kind: "chat",
@@ -215,13 +236,54 @@ export async function executeAssistantTurn(params: {
     entry.store.saveThread(thread);
     emit({ bookKey: entry.bookKey, type: "snapshot", state: buildRuntimeState(entry) });
 
-    const enabledSkills = opts.skillsManager
-      .listSkills(entry.bookKey)
-      .skills.filter((s) => s.effectiveEnabled);
+    const enabledSkills = activeMode
+      ? resolveEffectiveSkillsForMode(opts.skillsManager, entry.bookKey, activeMode)
+      : opts.skillsManager.listSkills(entry.bookKey).skills.filter((s) => s.effectiveEnabled);
+    const activeModeSignature = activeMode
+      ? createHash("sha256")
+          .update(JSON.stringify({ id: activeMode.id, roleDirective: activeMode.roleDirective, boundSkillIds: activeMode.boundSkillIds }))
+          .digest("hex")
+          .slice(0, 16)
+      : "free";
+    const effectiveSkillsSignature = createHash("sha256")
+      .update(
+        enabledSkills
+          .map((s) => {
+            try { return `${s.id}:${computeSkillDirectoryHash(s.path)}`; } catch { return `${s.id}:${s.files.join(",")}`; }
+          })
+          .sort()
+          .join("|")
+      )
+      .digest("hex")
+      .slice(0, 16);
+
+    if (
+      entry.acpClient &&
+      (!entry.acpLaunchFingerprint ||
+        !entry.acpLaunchFingerprint.includes(effectiveSkillsSignature) ||
+        !entry.acpLaunchFingerprint.includes(activeModeSignature))
+    ) {
+      await closeEntryAcp(entry);
+    }
+    // Re-verify abort & re-evaluate permission AFTER async preparation to prevent workspace-switch TOCTOU
+    if (controller.signal.aborted || entry.store.getActiveThread().id !== thread.id) {
+      throw new Error("会话或工作区状态已变更，已中止当前回合");
+    }
+    const manuscriptRequested = getManuscriptEditPermissionState(
+      entry,
+      permissionStore ?? opts.manuscriptPermissionStore
+    ).enabled;
+    const manuscriptWriteEnabled =
+      manuscriptRequested && isManuscriptWriteChannelIsolated(resolvedTarget.target);
     opts.skillsManager.syncWorkspaceSkills(
       entry.store.sessionDir,
       enabledSkills.map((s) => s.id)
     );
+
+    entry.activeTurnToken = Symbol("assistant-turn");
+    entry.activeTurnThreadId = thread.id;
+    entry.activeTurnAllowManuscriptWrite = manuscriptWriteEnabled;
+    entry.activeTurnEffectiveSkillIds = enabledSkills.map((s) => s.id);
 
     const currentSettings = opts.settingsStore.load();
     const kbPriorityEnabled =
@@ -238,6 +300,9 @@ export async function executeAssistantTurn(params: {
       bookTitle: entry.bookTitle,
       adapter: entry.adapter,
       enabledSkills,
+      activeMode,
+      manuscriptWriteEnabled,
+      manuscriptBlockedByChannel: manuscriptRequested && !manuscriptWriteEnabled,
       hasActiveKb: Boolean(kbCtx.kbDirectoryMap),
       hasActiveConnectors: kbCtx.activeConnectorCount > 0,
       kbPriorityEnabled
@@ -294,10 +359,15 @@ export async function executeAssistantTurn(params: {
         kbPriorityEnabled,
         activeKbStamp: kbCtx.activeKbStamp,
         kbPolicyHash: kbCtx.kbPolicyHash,
+        activeModeId: activeMode?.id,
+        activeModeSignature,
+        effectiveSkillsSignature,
+        manuscriptWriteEnabled,
         signal: controller.signal,
         emit,
         closeEntryAcp,
         ensureMcpServer,
+        createToolContext,
         streamCallbacks
       });
     }
@@ -361,10 +431,7 @@ export async function executeAssistantTurn(params: {
     }
     emit({ bookKey: entry.bookKey, type: "error", requestId, error: msg, code, state: buildRuntimeState(entry) });
   } finally {
-    entry.busy = false;
-    entry.requestId = null;
-    entry.turnController = null;
-    entry.activity = "";
+    clearEntryTurnGuard(entry);
     entry.partial = "";
     entry.partialThought = "";
     entry.liveToolSteps = [];

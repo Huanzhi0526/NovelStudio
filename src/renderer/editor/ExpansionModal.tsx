@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
 import { ModalShell } from "../layout/ModalShell";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { ExpansionKbSection } from "./ExpansionKbSection";
 import { ExpansionMaterialsSection } from "./ExpansionMaterialsSection";
 
@@ -79,6 +80,7 @@ export function ExpansionModal({
   const [extraInstruction, setExtraInstruction] = useState("");
   const [kbSectionOpen, setKbSectionOpen] = useState(false);
   const [selectedKbCards, setSelectedKbCards] = useState<ExpansionKbCardRef[]>([]);
+  const expansionStylePrompt = useEditorPrefsStore((s) => s.expansionStylePrompt);
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -275,6 +277,11 @@ export function ExpansionModal({
             placeholder="例如：偏冷峻、着重环境氛围、少用心理独白…"
             onChange={(e) => setExtraInstruction(e.target.value)}
           />
+          {expansionStylePrompt.trim() && (
+            <span className="ns-muted-text" style={{ fontSize: "var(--fs-xs)" }}>
+              已附带常驻文风：{expansionStylePrompt.trim()}
+            </span>
+          )}
         </div>
 
         <ExpansionMaterialsSection

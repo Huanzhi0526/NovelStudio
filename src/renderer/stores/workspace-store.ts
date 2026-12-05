@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import type { NovelBridgeApi } from "../../preload/index";
-import { registerWorkspaceTabOpener } from "../layout/dockview-bridge";
+import {
+  clearPendingDockviewOpens,
+  registerWorkspaceTabOpener
+} from "../layout/dockview-bridge";
 import {
   createWorkspaceTransitionsAndBookTabs,
   isCommittingWorkspaceTransition
@@ -61,7 +64,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
   sessionOpsRef = createSessionStoreActions(set, get, {
     performOpenWorkspace: transitions.performOpenWorkspace,
     performCreateDemoVault: transitions.performCreateDemoVault,
-    performCloseWorkspace: transitions.performCloseWorkspace,
+    performCloseWorkspace: async () => {
+      clearPendingDockviewOpens();
+      return transitions.performCloseWorkspace();
+    },
     performOpenBookshelfBook: transitions.performOpenBookshelfBook,
     performSwitchBookTab: transitions.performSwitchBookTab,
     performCloseBookTab: transitions.performCloseBookTab,
@@ -206,6 +212,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           return;
         }
       }
+      clearPendingDockviewOpens();
       await transitions.performOpenWorkspace(targetPath);
     },
 
@@ -217,6 +224,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           return;
         }
       }
+      clearPendingDockviewOpens();
       await transitions.performCreateDemoVault();
     },
 
@@ -248,6 +256,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           return;
         }
       }
+      clearPendingDockviewOpens();
       await transitions.performCloseWorkspace();
     },
 
@@ -383,4 +392,10 @@ registerWorkspaceTabOpener(async (relPath) => {
     useWorkspaceStore.setState({ bottomDrawerMaximized: false });
   }
   await store.openFile(relPath);
+});
+
+useWorkspaceStore.subscribe((state, prevState) => {
+  if (state.snapshot?.workspaceRoot !== prevState.snapshot?.workspaceRoot) {
+    clearPendingDockviewOpens();
+  }
 });

@@ -45,21 +45,22 @@ export function useExpansionFeature(options: UseExpansionFeatureOptions) {
 
   const expSnap = expansion.snapshot;
   const modalTarget = expansion.modalState.target;
+  const { viewRef, expansionSyntax, expansionPrefix, notify } = options;
 
   const jumpToNextExpansion = useCallback(() => {
-    const view = options.viewRef.current;
+    const view = viewRef.current;
     if (!view) return;
     const next = findNextExpansionTargetInView(view, {
-      syntax: options.expansionSyntax,
-      prefix: options.expansionPrefix
+      syntax: expansionSyntax,
+      prefix: expansionPrefix
     });
     if (!next) {
-      options.notify("当前章节没有待扩写括号。");
+      notify("当前章节没有待扩写括号。");
       return;
     }
     selectExpansionRangeInView(view, next.from, next.to);
     view.focus();
-  }, [options]);
+  }, [viewRef, expansionSyntax, expansionPrefix, notify]);
 
   const plugin: EditorFeaturePlugin = {
     id: "expansion",

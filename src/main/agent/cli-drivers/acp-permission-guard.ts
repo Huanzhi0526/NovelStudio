@@ -109,10 +109,73 @@ export function selectRejectOutcome(
   return rejectOpt ? { outcome: "selected", optionId: rejectOpt.optionId } : { outcome: "cancelled" };
 }
 
+const MUTATING_OR_SHELL_KEY_SET = new Set([
+  "command",
+  "cmd",
+  "script",
+  "commandline",
+  "shell",
+  "content",
+  "new_str",
+  "new_string",
+  "newtext",
+  "replacement",
+  "patch",
+  "diff",
+  "edits",
+  "write",
+  "overwrite"
+]);
+
 /**
- * Best-effort guard inspecting an ACP `session/request_permission` payload and immediately
- * rejecting any write/edit/move/delete/shell operation whose target path, symlink destination,
- * or shell command touches `正文/`.
+ * Recursively scans an ACP tool `rawInput` payload for mutating or shell keys.
+ * Fails CLOSED (returns `true`) whenever the scan cannot be completed safely
+ * (depth > 6, key budget exhausted, truncated array > 30 items, or malformed JSON string),
+ * ensuring undecidable payloads never bypass manuscript guards or trigger auto-approval.
+ */
+export function hasMutatingOrShellRawInput(
+  rawInput: unknown,
+  depth = 0,
+  budget = { keys: 100 }
+): boolean {
+  if (rawInput === null || rawInput === undefined) return false;
+  if (depth > 6 || budget.keys <= 0) return true;
+  if (typeof rawInput === "string") {
+    const trimmed = rawInput.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return hasMutatingOrShellRawInput(JSON.parse(trimmed), depth + 1, budget);
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (Array.isArray(rawInput)) {
+    if (rawInput.length > 30) return true;
+    for (const item of rawInput) {
+      if (hasMutatingOrShellRawInput(item, depth + 1, budget)) return true;
+    }
+    return false;
+  }
+  if (typeof rawInput === "object") {
+    for (const [k, v] of Object.entries(rawInput as Record<string, unknown>)) {
+      if (budget.keys <= 0) return true;
+      budget.keys -= 1;
+      if (MUTATING_OR_SHELL_KEY_SET.has(k.toLowerCase()) && v !== undefined && v !== null) {
+        return true;
+      }
+      if (hasMutatingOrShellRawInput(v, depth + 1, budget)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Inspects an ACP `session/request_permission` payload and immediately rejects any
+ * write/edit/move/delete/shell/ambiguous operation whose target path, symlink destination,
+ * or shell command touches `正文/`. Never trusts CLI self-reported tool names or read-only
+ * kinds when mutating/shell payload fields are present.
  */
 export function checkAcpManuscriptGuard(
   params: AcpPermissionParams,
@@ -124,13 +187,15 @@ export function checkAcpManuscriptGuard(
   const toolName = (toolCall.name ?? "").trim();
   const kind = (toolCall.kind ?? "").trim();
   const title = (toolCall.title ?? "").trim();
+  const mutatingPayload = hasMutatingOrShellRawInput(toolCall.rawInput);
 
   const isExplicitReadOnly =
+    !mutatingPayload &&
     (READ_ONLY_PATTERN.test(kind) || READ_ONLY_PATTERN.test(toolName)) &&
     !MUTATING_OR_SHELL_PATTERN.test(kind) &&
     !MUTATING_OR_SHELL_PATTERN.test(toolName) &&
     !/write|edit|delete|move|rename|patch|shell|bash|terminal|exec/i.test(
-      `${kind} ${toolName}`
+      `${kind} ${toolName} ${title}`
     );
 
   if (isExplicitReadOnly) {
@@ -138,6 +203,7 @@ export function checkAcpManuscriptGuard(
   }
 
   const isShellOrAmbiguous =
+    mutatingPayload ||
     SHELL_OR_AMBIGUOUS_PATTERN.test(kind) ||
     SHELL_OR_AMBIGUOUS_PATTERN.test(toolName) ||
     /shell|bash|terminal|exec|run_command/i.test(`${kind} ${toolName}`);

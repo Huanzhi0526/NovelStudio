@@ -1,10 +1,26 @@
-import { Books, CaretDown, Eye, EyeSlash, Paperclip, Trash, X } from "@phosphor-icons/react";
+import {
+  Books,
+  CaretDown,
+  Eye,
+  EyeSlash,
+  LockSimple,
+  Paperclip,
+  PencilSimpleLine,
+  Trash,
+  X
+} from "@phosphor-icons/react";
 import type { RefObject } from "react";
 import { stripDocExtension } from "../../shared/doc-templates";
-import type { SelectionAttachment, SelectionQuickAction } from "../../shared/types";
+import type { AssistantModeSpec, SelectionAttachment, SelectionQuickAction } from "../../shared/types";
 import { BookKbMountPopover } from "../components/BookKbMountPopover";
+import { AssistantModeSelector } from "./AssistantModeSelector";
 
 export interface ComposerContextRowProps {
+  modes: readonly AssistantModeSpec[];
+  activeModeId?: string;
+  busy: boolean;
+  manuscriptEditEnabled: boolean;
+  manuscriptPermissionScopeLabel: string;
   kbPriorityEnabled: boolean;
   displayKbCount: number;
   kbPopoverOpen: boolean;
@@ -17,6 +33,8 @@ export interface ComposerContextRowProps {
   activeDocDirty: boolean;
   attachments: readonly SelectionAttachment[];
   selectionQuickActions: readonly SelectionQuickAction[];
+  onOpenManuscriptPermissionModal: () => void;
+  onRevokeManuscriptPermission: () => void;
   onToggleKbPriority: () => void;
   onToggleKbPopover: () => void;
   onCloseKbPopover: () => void;
@@ -28,6 +46,11 @@ export interface ComposerContextRowProps {
 }
 
 export function ComposerContextRow({
+  modes,
+  activeModeId,
+  busy,
+  manuscriptEditEnabled,
+  manuscriptPermissionScopeLabel,
   kbPriorityEnabled,
   displayKbCount,
   kbPopoverOpen,
@@ -40,6 +63,8 @@ export function ComposerContextRow({
   activeDocDirty,
   attachments,
   selectionQuickActions,
+  onOpenManuscriptPermissionModal,
+  onRevokeManuscriptPermission,
   onToggleKbPriority,
   onToggleKbPopover,
   onCloseKbPopover,
@@ -52,6 +77,41 @@ export function ComposerContextRow({
   return (
     <div className="ns-asst-composer-top">
       <div className="ns-asst-composer-context-row">
+        <AssistantModeSelector
+          modes={modes}
+          activeModeId={activeModeId}
+          busy={busy}
+          bookKey={activeBookRoot ?? undefined}
+        />
+
+        {manuscriptEditEnabled ? (
+          <button
+            type="button"
+            className="ns-asst-perm-pill is-enabled"
+            disabled={!activeBookRoot || busy}
+            onClick={onRevokeManuscriptPermission}
+            title={`${manuscriptPermissionScopeLabel} · 点击立即收回只读`}
+          >
+            <PencilSimpleLine size={12} weight="duotone" aria-hidden="true" />
+            <span>允许改正文</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ns-asst-perm-pill"
+            disabled={!activeBookRoot || busy}
+            onClick={onOpenManuscriptPermissionModal}
+            title={
+              activeBookRoot
+                ? "当前处于正文只读保护，点击可按需开启编辑正文权限"
+                : "请先打开具体作品后使用正文编辑权限"
+            }
+          >
+            <LockSimple size={12} aria-hidden="true" />
+            <span>正文只读</span>
+          </button>
+        )}
+
         <div className={`ns-asst-kb-split-pill ${kbPriorityEnabled ? "is-active" : ""}`}>
           <button
             type="button"

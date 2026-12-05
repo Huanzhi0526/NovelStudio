@@ -11,8 +11,11 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GlobeHemisphereWest,
   Graph,
-  Plus
+  Plus,
+  TreeStructure,
+  Users
 } from "@phosphor-icons/react";
 import {
   createContext,
@@ -66,6 +69,26 @@ export function inferFolderDocCategory(
   return { category: "chapter", createLabel: "新增文档" };
 }
 
+function renderTopCategoryIcon(name: string, isOpen: boolean) {
+  if (name === MANUSCRIPT_DIR_NAME) {
+    return <BookBookmark size={14} weight="duotone" style={{ color: "var(--accent-primary)" }} />;
+  }
+  if (name === "大纲") {
+    return <TreeStructure size={14} weight="duotone" style={{ color: "var(--entity-outline)" }} />;
+  }
+  if (name === "人物" || name === "人设" || name === "角色") {
+    return <Users size={14} weight="duotone" style={{ color: "var(--entity-character)" }} />;
+  }
+  if (name === "设定" || name === "世界观" || name === "资料") {
+    return <GlobeHemisphereWest size={14} weight="duotone" style={{ color: "var(--entity-setting)" }} />;
+  }
+  return isOpen ? (
+    <FolderOpen size={14} weight="duotone" style={{ color: "var(--text-secondary)" }} />
+  ) : (
+    <Folder size={14} weight="duotone" style={{ color: "var(--text-secondary)" }} />
+  );
+}
+
 export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileTreeNode>) {
   const data = node.data;
   const isFolder = data.kind === "folder";
@@ -111,24 +134,19 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
   const isAgentsMemory = !isFolder && data.name === AGENTS_FILENAME;
   const isCreationLog = !isFolder && data.name === CREATION_LOG_FILENAME;
   const isMarkdown = !isFolder && data.extension === ".md";
-
-  const displayName = isFolder
-    ? data.name
-    : isAgentsMemory
-      ? AGENTS_FILENAME
-      : stripDocExtension(data.name);
+  const displayName = isFolder ? data.name : isAgentsMemory ? AGENTS_FILENAME : stripDocExtension(data.name);
   const displayTitle = isFolder ? data.relPath : stripDocExtension(data.relPath);
   const folderCat = isFolder ? inferFolderDocCategory(data.relPath, mode) : null;
 
+  const basePadLeft = isVault ? 6 : 4;
   const rowStyle = isBookRoot
     ? { ...style, paddingLeft: 6 }
-    : isBookChild
-      ? {
-          ...style,
-          paddingLeft:
-            (typeof style.paddingLeft === "number" ? style.paddingLeft : node.level * 16) + 6
-        }
-      : style;
+    : {
+        ...style,
+        paddingLeft:
+          (typeof style.paddingLeft === "number" ? style.paddingLeft : node.level * 16) +
+          basePadLeft
+      };
 
   const handleBoardDragStart = (e: DragEvent<HTMLSpanElement>) => {
     const ownerBook = data.bookId ? { id: data.bookId } : null;
@@ -196,6 +214,36 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
     void openWorkspaceTab(data.relPath);
   };
 
+  const handleRowClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    node.handleClick(e);
+    if (!isFolder) {
+      openFileItem();
+      return;
+    }
+    if (!isBookRoot && !isTopCategoryFolder) {
+      node.toggle();
+      return;
+    }
+    if (node.isOpen) {
+      node.close();
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey)) {
+      const siblings = node.parent?.children ?? node.tree.root.children ?? [];
+      for (const sibling of siblings) {
+        if (sibling.id !== node.id && sibling.data.kind === "folder" && sibling.isOpen) sibling.close();
+      }
+      if (isBookRoot) {
+        const targetBookId = data.bookId || data.id;
+        const currentSnap = useWorkspaceStore.getState().snapshot;
+        if (!bookLocked && currentSnap?.books.some((b) => b.id === targetBookId)) {
+          setActiveBook(targetBookId);
+        }
+      }
+    }
+    node.open();
+  };
+
   return (
     <div
       ref={dragHandle}
@@ -205,6 +253,7 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
         isBookRoot ? "is-book-root" : "",
         isBookRoot && node.isOpen ? "is-book-open" : "",
         isBookChild ? "is-book-child" : "",
+        isTopCategoryFolder ? "is-top-category" : "",
         isAgentsMemory || isCreationLog ? "is-system-doc" : "",
         isActive ? "is-active" : "",
         node.isSelected ? "is-selected" : "",
@@ -213,39 +262,22 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
       ]
         .filter(Boolean)
         .join(" ")}
-      onClick={(e) => {
-        node.handleClick(e);
-        if (isBookRoot) {
-          if (node.isOpen) {
-            node.close();
-          } else {
-            if (!(e.ctrlKey || e.metaKey)) {
-              for (const sibling of node.tree.root.children ?? []) {
-                if (sibling.id !== node.id && sibling.isOpen) {
-                  sibling.close();
-                }
-              }
-              const targetBookId = data.bookId || data.id;
-              const currentSnap = useWorkspaceStore.getState().snapshot;
-              if (!bookLocked && currentSnap?.books.some((b) => b.id === targetBookId)) {
-                setActiveBook(targetBookId);
-              }
-            }
-            node.open();
-          }
-        } else if (isFolder) {
-          node.toggle();
-        } else {
-          openFileItem();
-        }
-      }}
+      onClick={handleRowClick}
       onDoubleClick={(e) => {
         e.stopPropagation();
-        if (!isFolder) {
-          openFileItem();
-        }
+        if (!isFolder) openFileItem();
       }}
     >
+      {node.level > 0 &&
+        Array.from({ length: node.level }, (_, idx) => (
+          <span
+            key={idx}
+            className="ns-tree-indent-guide"
+            style={{ left: `${basePadLeft + idx * 16 + 8}px` }}
+            aria-hidden="true"
+          />
+        ))}
+
       <span className="ns-tree-chevron">
         {isFolder ? (
           node.isOpen ? <CaretDown size={12} /> : <CaretRight size={12} />
@@ -261,21 +293,13 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
             weight="duotone"
             style={{ color: node.isOpen ? "var(--accent-primary)" : "var(--text-secondary)" }}
           />
+        ) : isTopCategoryFolder ? (
+          renderTopCategoryIcon(data.name, node.isOpen)
         ) : isFolder ? (
-          data.name === MANUSCRIPT_DIR_NAME ? (
-            <BookBookmark
-              size={14}
-              weight="duotone"
-              style={{ color: "var(--accent-primary)" }}
-            />
-          ) : node.isOpen ? (
-            <FolderOpen
-              size={14}
-              weight="duotone"
-              style={{ color: "var(--accent-primary)" }}
-            />
+          node.isOpen ? (
+            <FolderOpen size={14} style={{ color: "var(--text-secondary)" }} />
           ) : (
-            <Folder size={14} style={{ color: "var(--text-secondary)" }} />
+            <Folder size={14} style={{ color: "var(--text-muted)" }} />
           )
         ) : isAgentsMemory ? (
           <BookOpenText size={14} weight="duotone" style={{ color: "var(--accent-primary)" }} />
@@ -317,6 +341,12 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
       )}
 
       {isDirty && <span className="ns-dirty-dot" title="未保存修改" />}
+
+      {isTopCategoryFolder && data.children && (
+        <span className="ns-tree-folder-count" aria-label={`${data.children.length} 项`}>
+          {data.children.length}
+        </span>
+      )}
 
       {isFolder && !isBookRoot && !node.isEditing && rowActions && folderCat && (
         <div

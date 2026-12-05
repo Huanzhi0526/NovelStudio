@@ -1,66 +1,214 @@
-import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   CLI_DEFAULT_MODEL_ID,
+  type AiChannelTarget,
+  type AssistantFileChange,
+  type AssistantManuscriptPermissionScope,
   type AssistantStreamEvent,
   type AssistantToolStep,
+  type FileWriteSnapshot,
   type ResolvedHarnessId
 } from "../../shared/types";
+import { SandboxError } from "../book/book-sandbox-fs";
 import { evaluateAcpPermission } from "./assistant-acp-runner";
+import { recordEntryKbCitation } from "./assistant-context";
+import { ensureEntryMcpServer, issueExternalCliMcpGrant } from "./assistant-mcp-grant";
+import type { AssistantModeStore } from "./assistant-mode-store";
 import type { AssistantServiceExtendedOptions } from "./assistant-target-resolver";
 import type { BookEntry } from "./assistant-types";
 import type { CliRegistry } from "./cli-drivers/cli-registry";
-import { McpHttpServer } from "./mcp-server";
-import { getToolDisplayMeta, type ToolExecutionContext } from "./mcp-tools";
+import type { CliDriverTurnInput } from "./cli-drivers/types";
+import type { ManuscriptPermissionStore } from "./manuscript-permission-store";
+import type { McpHttpServer } from "./mcp-server";
+import type { ToolExecutionContext } from "./mcp-tools";
 
-export async function ensureEntryMcpServer(params: {
+export { ensureEntryMcpServer };
+
+/**
+ * Only channels with guaranteed native filesystem/shell isolation (in-process Pi Harness,
+ * Claude CLI with `--disallowedTools Write,Edit,MultiEdit,NotebookEdit,Bash`, or Codex CLI
+ * with `--sandbox read-only`) may exercise controlled MCP manuscript writes.
+ */
+export function isManuscriptWriteChannelIsolated(target: AiChannelTarget): boolean {
+  if (target.kind === "builtin-pi") return true;
+  if (target.kind === "external-cli") {
+    const cliId = target.cliInstanceId?.trim();
+    return cliId === "claude" || cliId === "codex";
+  }
+  return false;
+}
+
+export interface EntryToolContextOverrides {
+  allowManuscriptWrite?: boolean;
+  extraTurnActiveCheck?: () => boolean;
+}
+
+export function buildEntryToolExecutionContext(params: {
   entry: BookEntry;
-  createToolContext: (entry: BookEntry) => ToolExecutionContext;
-  emit: (event: AssistantStreamEvent) => void;
-}): Promise<{ url: string; token: string }> {
-  const { entry, createToolContext, emit } = params;
-  if (!entry.mcpServer) {
-    entry.mcpServer = new McpHttpServer({
-      getContext: () => createToolContext(entry),
-      getSignal: () => entry.turnController?.signal,
-      onToolActivity: (phase, name, args, detail) => {
-        const meta = getToolDisplayMeta(name, args);
-        if (phase === "start") {
-          entry.liveToolSteps.push({
-            id: randomUUID(),
-            tool: name,
-            label: meta.label,
-            ...(meta.targetPath ? { targetPath: meta.targetPath } : {}),
-            status: "running"
-          });
-          entry.activity = meta.label;
-        } else {
-          const idx = [...entry.liveToolSteps]
-            .reverse()
-            .findIndex((s) => s.tool === name && s.status === "running");
-          if (idx >= 0) {
-            const realIdx = entry.liveToolSteps.length - 1 - idx;
-            entry.liveToolSteps[realIdx] = {
-              ...entry.liveToolSteps[realIdx],
-              status: phase === "done" ? "done" : "error",
-              ...(detail ? { detail } : {})
-            };
+  opts: AssistantServiceExtendedOptions;
+  modeStore: AssistantModeStore;
+  recordWriteCheckpoint: (
+    entry: BookEntry,
+    snapshot: FileWriteSnapshot,
+    summary: string,
+    stagedChangeId?: string
+  ) => AssistantFileChange;
+  overrides?: EntryToolContextOverrides;
+}): ToolExecutionContext {
+  const { entry, opts, recordWriteCheckpoint, overrides } = params;
+  const boundTurnToken = entry.activeTurnToken;
+  const boundThreadId = entry.activeTurnThreadId;
+  const isTurnActive = (): boolean =>
+    Boolean(
+      boundTurnToken &&
+        entry.busy &&
+        entry.activeTurnToken === boundTurnToken &&
+        entry.turnController &&
+        !entry.turnController.signal.aborted &&
+        entry.store.getActiveThread().id === boundThreadId &&
+        (!overrides?.extraTurnActiveCheck || overrides.extraTurnActiveCheck())
+    );
+  const allowManuscriptWrite = Boolean(
+    isTurnActive() &&
+      entry.activeTurnAllowManuscriptWrite &&
+      overrides?.allowManuscriptWrite !== false
+  );
+  const frozenSkillIds = isTurnActive() ? [...entry.activeTurnEffectiveSkillIds] : [];
+  const timeMachine = opts.timeMachineService ?? null;
+
+  return {
+    adapter: entry.adapter,
+    referenceProvider: opts.referenceProvider,
+    kbProvider: opts.kbStore ?? null,
+    kbConnectorStore: opts.kbConnectorStore ?? null,
+    kbBookKey: entry.bookKey,
+    allowManuscriptWrite,
+    isTurnActive,
+    ...(timeMachine
+      ? {
+          recordManuscriptSnapshot: ({ bookRoot, relPath, content }) => {
+            const snap = timeMachine.recordSnapshot({
+              bookRoot,
+              relPath,
+              content,
+              trigger: "ai_before_write"
+            });
+            if (!snap || !snap.id) {
+              throw new SandboxError(
+                "TIME_MACHINE_UNAVAILABLE",
+                "时光机未能生成有效的正文写前快照，已中止修改"
+              );
+            }
           }
         }
-        if (entry.requestId) {
-          emit({
-            bookKey: entry.bookKey,
-            type: "tool_step",
-            requestId: entry.requestId,
-            activity: entry.activity,
-            steps: [...entry.liveToolSteps]
-          });
-        }
+      : {}),
+    stageWriteCheckpoint: (meta, summary) => entry.store.stagePendingCheckpoint(meta, summary),
+    abortWriteCheckpoint: (changeId) => entry.store.abortPendingCheckpoint(changeId),
+    readSkillFile: (skillId, filePath) => {
+      if (!isTurnActive()) {
+        throw new Error("当前没有活跃的创作助手回合，禁止读取技能文件");
       }
-    });
+      return opts.skillsManager.readEnabledSkillFile(frozenSkillIds, skillId, filePath);
+    },
+    onKbCitation: (citation) => recordEntryKbCitation(entry, citation),
+    isWebSearchEnabled: () => opts.settingsStore.load().webSearchEnabled,
+    onWriteSnapshot: (snapshot, summary, stagedChangeId) => ({
+      changeId: recordWriteCheckpoint(entry, snapshot, summary, stagedChangeId).changeId
+    })
+  };
+}
+
+export async function closeEntryAcpClient(entry: BookEntry): Promise<void> {
+  entry.acpMcpGrantRevoke?.();
+  entry.acpMcpGrantRevoke = null;
+  entry.acpMcpGrantToken = null;
+  if (!entry.acpClient) return;
+  const client = entry.acpClient;
+  entry.acpClient = null;
+  entry.acpSessionId = null;
+  entry.acpHarnessId = null;
+  entry.acpLaunchFingerprint = null;
+  await client.close();
+}
+
+export async function resetBookEntriesSessionPermissions(
+  entries: Map<string, BookEntry>,
+  targetMapKey: string | null
+): Promise<void> {
+  const tasks: Array<Promise<void>> = [];
+  for (const [mapKey, entry] of entries.entries()) {
+    if (targetMapKey && mapKey !== targetMapKey) continue;
+    entry.sessionManuscriptWriteAllowed = false;
+    entry.activeTurnAllowManuscriptWrite = false;
+    entry.mcpServer?.revokeAllGrants();
+    if (entry.busy) {
+      entry.turnController?.abort(new Error("工作区或会话已切换，已中止当前回合"));
+    }
+    if (entry.acpClient) tasks.push(closeEntryAcpClient(entry));
   }
-  const info = await entry.mcpServer.start();
-  return { url: info.url, token: info.token };
+  await Promise.allSettled(tasks);
+}
+
+export async function disposeAllBookEntries(entries: Map<string, BookEntry>): Promise<void> {
+  const tasks: Array<Promise<void>> = [];
+  for (const entry of entries.values()) {
+    entry.turnController?.abort(new Error("应用正在退出"));
+    for (const p of entry.pendingPermissions.values()) p.resolve({ outcome: "cancelled" });
+    entry.pendingPermissions.clear();
+    if (entry.acpClient) tasks.push(entry.acpClient.close());
+    if (entry.mcpServer) tasks.push(entry.mcpServer.close());
+  }
+  await Promise.allSettled(tasks);
+  entries.clear();
+}
+
+export function initEntryTurnGuard(
+  entry: BookEntry,
+  requestId: string,
+  controller: AbortController
+): void {
+  entry.busy = true;
+  entry.requestId = requestId;
+  entry.turnController = controller;
+  entry.activity = "正在准备创作上下文…";
+  entry.partial = "";
+  entry.partialThought = "";
+  entry.liveToolSteps = [];
+  entry.liveFileChanges = [];
+  entry.liveKbCitations = [];
+  entry.lastError = null;
+}
+
+export function clearEntryTurnGuard(entry: BookEntry): void {
+  entry.busy = false;
+  entry.requestId = null;
+  entry.turnController = null;
+  entry.activeTurnToken = null;
+  entry.activeTurnThreadId = null;
+  entry.activeTurnAllowManuscriptWrite = false;
+  entry.activeTurnEffectiveSkillIds = [];
+  entry.activity = "";
+}
+
+export function applyEntryManuscriptPermission(
+  entry: BookEntry,
+  enabled: boolean,
+  scope: AssistantManuscriptPermissionScope = "session",
+  permissionStore?: ManuscriptPermissionStore
+): void {
+  if (!entry.adapter || !entry.bookRoot) {
+    throw new SandboxError("NO_BOOK_SELECTED", "当前未绑定作品目录，无法配置正文编辑权限");
+  }
+  if (enabled) {
+    entry.sessionManuscriptWriteAllowed = true;
+    if (scope === "book") {
+      permissionStore?.setBookAllowed(entry.bookRoot, true);
+    }
+    return;
+  }
+  entry.sessionManuscriptWriteAllowed = false;
+  entry.activeTurnAllowManuscriptWrite = false;
+  permissionStore?.setBookAllowed(entry.bookRoot, false);
 }
 
 export async function executeExternalCliTurn(params: {
@@ -77,10 +225,15 @@ export async function executeExternalCliTurn(params: {
   kbPriorityEnabled: boolean;
   activeKbStamp: string;
   kbPolicyHash: string;
+  activeModeId?: string;
+  activeModeSignature?: string;
+  effectiveSkillsSignature?: string;
+  manuscriptWriteEnabled?: boolean;
   signal: AbortSignal;
   emit: (event: AssistantStreamEvent) => void;
   closeEntryAcp: (entry: BookEntry) => Promise<void>;
-  ensureMcpServer: (entry: BookEntry) => Promise<{ url: string; token: string }>;
+  ensureMcpServer: (entry: BookEntry) => Promise<{ url: string; token: string; server: McpHttpServer }>;
+  createToolContext: (entry: BookEntry, overrides?: EntryToolContextOverrides) => ToolExecutionContext;
   streamCallbacks: {
     onDelta: (delta: string) => void;
     onThought: (delta: string) => void;
@@ -101,10 +254,15 @@ export async function executeExternalCliTurn(params: {
     kbPriorityEnabled,
     activeKbStamp,
     kbPolicyHash,
+    activeModeId,
+    activeModeSignature,
+    effectiveSkillsSignature,
+    manuscriptWriteEnabled = false,
     signal,
     emit,
     closeEntryAcp,
     ensureMcpServer,
+    createToolContext,
     streamCallbacks
   } = params;
 
@@ -138,6 +296,10 @@ export async function executeExternalCliTurn(params: {
     kbPriorityEnabled,
     activeKbStamp,
     kbPolicyHash,
+    activeModeId: activeModeId ?? "free",
+    activeModeSignature: activeModeSignature ?? "",
+    effectiveSkillsSignature: effectiveSkillsSignature ?? "",
+    manuscriptWriteEnabled: Boolean(manuscriptWriteEnabled),
     ...(opencodeConn
       ? {
           opencodeBaseUrl: opencodeConn.baseUrl,
@@ -153,6 +315,17 @@ export async function executeExternalCliTurn(params: {
   }
 
   const mcpInfo = await ensureMcpServer(entry);
+  const canReuseAcp =
+    entry.acpHarnessId === instance.id && entry.acpLaunchFingerprint === launchFingerprint;
+  const { token: effectiveMcpToken, revokeTurnGrant: turnGrantRevoke } = issueExternalCliMcpGrant({
+    entry,
+    server: mcpInfo.server,
+    isAcpPersistent: instance.protocol === "acp-stdio",
+    canReuseAcp,
+    signal,
+    createToolContext
+  });
+
   let opencodeEnvVars: Record<string, string> | undefined;
   if (opencodeConn) {
     const connProtocol = opencodeConn.protocol === "anthropic" ? "anthropic" : "openai";
@@ -166,7 +339,7 @@ export async function executeExternalCliTurn(params: {
       hasApiKey: opencodeConn.hasApiKey,
       apiKey: opencodeConn.apiKey,
       mcpUrl: mcpInfo.url,
-      mcpToken: mcpInfo.token,
+      mcpToken: effectiveMcpToken,
       mode: "chat",
       readOnlySkillsDir: join(entry.store.sessionDir, ".agents", "skills")
     }).envVars;
@@ -175,9 +348,7 @@ export async function executeExternalCliTurn(params: {
   const thread = entry.store.getActiveThread();
   const driver = cliRegistry.getDriverForInstance(instance.id);
   entry.activity = `正在通过 ${instance.name} 生成…`;
-  const canReuseAcp =
-    entry.acpHarnessId === instance.id && entry.acpLaunchFingerprint === launchFingerprint;
-  const driverRes = await driver.runChatTurn({
+  const turnInput: CliDriverTurnInput = {
     instance,
     modelId: requestedModel,
     reasoningEffort,
@@ -187,7 +358,7 @@ export async function executeExternalCliTurn(params: {
     cwd: entry.store.sessionDir,
     bookRoot: entry.bookRoot,
     mcpUrl: mcpInfo.url,
-    mcpToken: mcpInfo.token,
+    mcpToken: effectiveMcpToken,
     signal,
     existingClient: canReuseAcp ? entry.acpClient : null,
     existingSessionId: canReuseAcp ? entry.acpSessionId : null,
@@ -200,6 +371,9 @@ export async function executeExternalCliTurn(params: {
       entry.store.saveThread(thread);
     },
     onAcpClientRetired: () => {
+      entry.acpMcpGrantRevoke?.();
+      entry.acpMcpGrantRevoke = null;
+      entry.acpMcpGrantToken = null;
       entry.acpClient = null;
       entry.acpSessionId = null;
       entry.acpHarnessId = null;
@@ -208,9 +382,14 @@ export async function executeExternalCliTurn(params: {
     ...streamCallbacks,
     onPermissionRequest: (permParams) => evaluateAcpPermission(entry, permParams, emit),
     opencodeEnvVars
-  });
-  return {
-    text: driverRes.text || entry.partial,
-    thought: driverRes.thought || entry.partialThought
   };
+  try {
+    const driverRes = await driver.runChatTurn(turnInput);
+    return {
+      text: driverRes.text || entry.partial,
+      thought: driverRes.thought || entry.partialThought
+    };
+  } finally {
+    turnGrantRevoke?.();
+  }
 }

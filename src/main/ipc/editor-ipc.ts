@@ -224,7 +224,29 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
           bookRoot: scoped.bookRoot,
           vaultDir: scoped.vaultDir
         });
-        adapter.writeBookPrefs(payload.prefs);
+        const existing = adapter.readBookPrefs();
+        const incoming = payload?.prefs;
+        if (!incoming || typeof incoming !== "object") {
+          throw new BookConfigValidationError("INVALID_BOOK_PREFS_SCHEMA", "prefs payload must be an object");
+        }
+        const whitelistedPrefs: BookPreferences = {
+          version: 1,
+          dailyWordGoal: incoming.dailyWordGoal,
+          firstLineIndent: incoming.firstLineIndent,
+          entityHighlightEnabled: incoming.entityHighlightEnabled,
+          typewriterMode: incoming.typewriterMode,
+          ...(incoming.theme !== undefined
+            ? { theme: incoming.theme }
+            : existing.theme
+              ? { theme: existing.theme }
+              : {}),
+          ...(incoming.coverPresetId !== undefined
+            ? { coverPresetId: incoming.coverPresetId }
+            : existing.coverPresetId
+              ? { coverPresetId: existing.coverPresetId }
+              : {})
+        };
+        adapter.writeBookPrefs(whitelistedPrefs);
         return adapter.readBookPrefs();
       })
   );
@@ -332,10 +354,18 @@ export function registerEditorIpcHandlers(deps: EditorIpcDeps): void {
             sender.send("expansion:chunk", chunkEvent);
           }
         };
+        const hasExplicitStylePrompt = typeof payload?.stylePrompt === "string";
+        const fallbackStyleRaw = deps.settingsStore?.load().expansionPrefs?.stylePrompt;
+        const effectiveStylePrompt = hasExplicitStylePrompt
+          ? payload.stylePrompt!.trim().slice(0, 300)
+          : typeof fallbackStyleRaw === "string"
+            ? fallbackStyleRaw.trim().slice(0, 300)
+            : undefined;
         return runExpansionGeneration(
           {
             ...payload,
             requestId: cleanReqId,
+            stylePrompt: effectiveStylePrompt,
             materials: [...sanitizedBookMaterials, ...resolvedKbCards]
           },
           sendChunk

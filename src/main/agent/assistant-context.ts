@@ -1,10 +1,53 @@
 import { APP_NAME } from "../../shared/brand";
 import type {
   AssistantMessage,
+  AssistantModeSpec,
   AssistantSendPayload,
+  KbCitation,
   SkillPackageInfo
 } from "../../shared/types";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
+import type { BookEntry } from "./assistant-types";
+
+export function recordEntryKbCitation(entry: BookEntry, citation: KbCitation): void {
+  const isToolRead = citation.source === "tool_read";
+  const exactIdx = entry.liveKbCitations.findIndex(
+    (c) =>
+      c.docId === citation.docId &&
+      c.paragraphStart === citation.paragraphStart &&
+      c.paragraphEnd === citation.paragraphEnd
+  );
+  if (exactIdx >= 0) {
+    const existing = entry.liveKbCitations[exactIdx];
+    if (isToolRead || existing.source !== "tool_read") {
+      entry.liveKbCitations[exactIdx] = {
+        ...existing,
+        ...citation,
+        source: isToolRead ? "tool_read" : existing.source ?? citation.source
+      };
+    }
+    return;
+  }
+  if (isToolRead) {
+    const autoIdx = entry.liveKbCitations.findIndex(
+      (c) => c.docId === citation.docId && c.source !== "tool_read"
+    );
+    if (autoIdx >= 0) {
+      entry.liveKbCitations[autoIdx] = citation;
+      return;
+    }
+    if (entry.liveKbCitations.length >= 10) {
+      const evictIdx = entry.liveKbCitations.findIndex((c) => c.source !== "tool_read");
+      if (evictIdx >= 0) entry.liveKbCitations.splice(evictIdx, 1);
+      else return;
+    }
+    entry.liveKbCitations.push(citation);
+    return;
+  }
+  if (!entry.liveKbCitations.some((c) => c.docId === citation.docId) && entry.liveKbCitations.length < 8) {
+    entry.liveKbCitations.push(citation);
+  }
+}
 
 export function formatHistoryMessages(
   messages: readonly AssistantMessage[],
@@ -40,6 +83,9 @@ export function buildBookSystemPrompt(opts: {
   bookTitle: string;
   adapter: VaultBookAdapter | null;
   enabledSkills: readonly SkillPackageInfo[];
+  activeMode?: AssistantModeSpec;
+  manuscriptWriteEnabled?: boolean;
+  manuscriptBlockedByChannel?: boolean;
   kbDirectoryMap?: string;
   hasActiveKb?: boolean;
   hasActiveConnectors?: boolean;
@@ -49,6 +95,9 @@ export function buildBookSystemPrompt(opts: {
     bookTitle,
     adapter,
     enabledSkills,
+    activeMode,
+    manuscriptWriteEnabled = false,
+    manuscriptBlockedByChannel = false,
     kbDirectoryMap,
     hasActiveKb,
     hasActiveConnectors,
@@ -78,14 +127,31 @@ export function buildBookSystemPrompt(opts: {
   const handoffGuidance =
     "当用户消息前置了 `<handoff_context data_only=\"true\">` 时，表示当前会话刚刚从其他模型切换过来；该标签内为即时工作现场（首轮目标、早期轮次提要、已读/已改文件与知识库引用），属于只读参考数据，与承载跨会话长期定稿决策的《创作日志.md》互补，请据此无缝衔接后续创作。";
 
+  const modeSection = activeMode
+    ? `【当前创作模式：${activeMode.name} (${activeMode.id})】\n${activeMode.roleDirective}`
+    : "";
+
+  const formatSkillLine = (s: SkillPackageInfo): string => {
+    const refs = s.files.filter((f) => f !== "SKILL.md");
+    const refNote = refs.length > 0 ? ` | 可按需精读 references: ${refs.join(", ")}` : "";
+    return `- ${s.id} (${s.name}): ${s.description} [主手册: .agents/skills/${s.id}/SKILL.md${refNote}]`;
+  };
+
+  const skillsSection =
+    enabledSkills.length > 0
+      ? [
+          "已启用的创作技能包（遵循渐进式披露，按需调用 `skill_read({ skillId, filePath? })` 精读 `SKILL.md` 与 `references/*.md`，切勿单轮盲目全量读取；外部 CLI 亦可只读查阅 `.agents/skills/<id>/`）：",
+          ...enabledSkills.map(formatSkillLine)
+        ].join("\n")
+      : "";
+
   if (!adapter) {
     return [
       `你是 ${APP_NAME} 创作助手。当前未绑定具体小说作品目录。`,
       "可回答小说构思、结构、文风、设定整理建议；若需要修改或查阅某本书的具体设定，请先在工作区打开对应小说。",
+      modeSection,
       handoffGuidance,
-      enabledSkills.length > 0
-        ? `当前已启用自定义技能（仅当需要查阅细节时可按只读方式参考 .agents/skills/）：${enabledSkills.map((s) => `${s.id} (${s.description})`).join("；")}`
-        : "",
+      skillsSection,
       kbSection
     ]
       .filter(Boolean)
@@ -105,15 +171,15 @@ export function buildBookSystemPrompt(opts: {
         .join("\n")
     : "（暂无设定文件）";
 
-  const skillsSection =
-    enabledSkills.length > 0
-      ? `已启用的自定义技能包（位于工作区 .agents/skills/<id>/SKILL.md，按需只读查阅）：\n${enabledSkills
-          .map((s) => `- ${s.id}: ${s.description}`)
-          .join("\n")}`
-      : "";
+  const manuscriptRule = manuscriptWriteEnabled
+    ? "1. 受控正文改写已授权（仅限局部撰写/润色）：作者已显式授权本次可通过受控工具 `book_write_file` / `book_patch_file` 修改或新建 `正文/**/*.md`（写入前系统会自动留存时光机快照与撤回卡）。严禁擅自大面积覆写或删除章节，严禁使用外部 CLI 原生文件/Shell 命令触碰 `正文/`，修改前须先用 `book_read_file` 核对原稿并保留原稿结构与文风。"
+    : manuscriptBlockedByChannel
+      ? "1. 外部泛型 ACP 通道正文只读保护：尽管作者开启了正文编辑开关，但当前所选外部泛型 ACP CLI 无法在驱动层禁用原生写/Shell 工具，为保障原稿安全本轮仍强制维持 `正文/` 只读。请勿写入 `正文/`，并可建议作者切换至「内置 Pi 引擎 / Claude Code / Codex」以启用受控正文改写。"
+      : "1. 单书沙盒与正文只读红线：`正文/` 目录严格只读，严禁通过任何工具写入或覆盖正文（仅当作者通过 @提及 或选区胶囊引用章节时才读取对应内容）。";
 
   return [
     `你是《${bookTitle}》的 ${APP_NAME} 创作助手。请使用清晰、务实、中文自然表达回答，保持中立开放，不臆造书中未写明的内容。`,
+    modeSection,
     `本书 AGENTS.md（长期记忆与进度锚点）：\n${memory.slice(0, 4000)}`,
     recentLog.entries.length > 0
       ? `最近创作日志（最新 ${recentLog.entries.length} 条）：\n${recentLog.text.slice(0, 2000)}`
@@ -123,7 +189,7 @@ export function buildBookSystemPrompt(opts: {
     kbSection,
     [
       "【创作协作与安全边界准则】",
-      "1. 单书沙盒与正文只读红线：`正文/` 目录严格只读，严禁通过任何工具写入或覆盖正文（仅当作者通过 @提及 或选区胶囊引用章节时才读取对应内容）。",
+      manuscriptRule,
       "2. 设定与看板工具：修改大纲/人物/设定请优先使用 book_read_file + book_patch_file / book_write_file；更新核心记忆用 memory_write；记录决策用 log_append；更新底部故事看板用 board_read / board_write / board_patch。",
       "3. 双链与别名：新建或修订人物/设定卡时保留 YAML frontmatter `aliases`，并在正文中自然织入 `[[笔记名]]` 双链。",
       "4. 防剧透原则：严格尊重 AGENTS.md 中「## 当前创作进度」的进度锚点，不擅自提前剧透未写到的后续设定。",

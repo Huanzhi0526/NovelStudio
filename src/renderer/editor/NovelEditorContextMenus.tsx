@@ -1,4 +1,4 @@
-import type { MutableRefObject } from "react";
+import { useCallback, useMemo, type MutableRefObject } from "react";
 import type { EditorView } from "@codemirror/view";
 import type { EditorHeadingLevel, EditorMarkColor } from "../../shared/editor-formatting";
 import { EditorCursorContextMenu } from "./EditorCursorContextMenu";
@@ -39,19 +39,41 @@ export function NovelEditorContextMenus({
   onClose,
   onNotify
 }: NovelEditorContextMenusProps) {
-  const applyHeading = (level: EditorHeadingLevel) => {
-    if (viewRef.current) {
-      applyHeadingLevelInView(viewRef.current, level);
-      viewRef.current.focus();
-    }
-  };
+  const applyHeading = useCallback(
+    (level: EditorHeadingLevel) => {
+      if (viewRef.current) {
+        applyHeadingLevelInView(viewRef.current, level);
+        viewRef.current.focus();
+      }
+    },
+    [viewRef]
+  );
 
-  const applyColor = (color: EditorMarkColor | null) => {
-    if (viewRef.current) {
-      applyColorMarkInView(viewRef.current, color);
-      viewRef.current.focus();
-    }
-  };
+  const applyColor = useCallback(
+    (color: EditorMarkColor | null) => {
+      if (viewRef.current) {
+        applyColorMarkInView(viewRef.current, color);
+        viewRef.current.focus();
+      }
+    },
+    [viewRef]
+  );
+
+  const selectionAnchorPoint = useMemo(
+    () =>
+      editorContextMenu?.kind === "selection"
+        ? { x: editorContextMenu.x, y: editorContextMenu.y }
+        : null,
+    [editorContextMenu?.kind, editorContextMenu?.x, editorContextMenu?.y]
+  );
+
+  const cursorAnchorPoint = useMemo(
+    () =>
+      editorContextMenu?.kind === "cursor"
+        ? { x: editorContextMenu.x, y: editorContextMenu.y }
+        : null,
+    [editorContextMenu?.kind, editorContextMenu?.x, editorContextMenu?.y]
+  );
 
   return (
     <>
@@ -61,11 +83,7 @@ export function NovelEditorContextMenus({
         relPath={relPath}
         bookRelPath={bookRelPath}
         selectionTick={selectionTick}
-        anchorPoint={
-          editorContextMenu?.kind === "selection"
-            ? { x: editorContextMenu.x, y: editorContextMenu.y }
-            : null
-        }
+        anchorPoint={selectionAnchorPoint}
         disabled={disabled}
         onApplyHeadingLevel={applyHeading}
         onApplyColor={applyColor}
@@ -77,11 +95,7 @@ export function NovelEditorContextMenus({
       />
       <EditorCursorContextMenu
         view={mountedView}
-        anchorPoint={
-          editorContextMenu?.kind === "cursor"
-            ? { x: editorContextMenu.x, y: editorContextMenu.y }
-            : null
-        }
+        anchorPoint={cursorAnchorPoint}
         disabled={disabled}
         onApplyHeadingLevel={applyHeading}
         onClose={onClose}

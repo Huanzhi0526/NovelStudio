@@ -1,6 +1,7 @@
 import { WarningCircle } from "@phosphor-icons/react";
 import type { BookContextInfo, WorkspaceSnapshot } from "../../shared/types";
 import { useBoardStore } from "../stores/board-store";
+import { sameWorkspacePath } from "../stores/workspace-state-types";
 import { StorylineCanvas } from "./StorylineCanvas";
 
 export interface BoardDrawerPanelProps {
@@ -33,10 +34,9 @@ export function BoardDrawerPanel({
     );
   }
 
-  const normalizeRoot = (p: string | null | undefined) =>
-    String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const platform = typeof window !== "undefined" ? window.novelApi?.platform : undefined;
   const isLoadedForActiveBook =
-    Boolean(board) && normalizeRoot(loadedBookRoot) === normalizeRoot(activeBook.bookRoot);
+    Boolean(board) && sameWorkspacePath(loadedBookRoot, activeBook.bookRoot, platform);
 
   if (loading || (!isLoadedForActiveBook && !error)) {
     return <div className="ns-board-empty">正在读取《{activeBook.title}》的白板…</div>;

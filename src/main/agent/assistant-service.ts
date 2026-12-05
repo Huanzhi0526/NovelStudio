@@ -3,6 +3,9 @@ import { join, resolve } from "node:path";
 import type {
   AssistantBookScopePayload,
   AssistantFileChange,
+  AssistantManuscriptPermissionScope,
+  AssistantModeSavePayload,
+  AssistantModeSpec,
   AssistantRuntimeState,
   AssistantSendPayload,
   AssistantStreamEvent,
@@ -15,9 +18,9 @@ import type {
 import { SandboxError } from "../book/book-sandbox-fs";
 import { normalizePathKey } from "../utils/path-utils";
 import { handleAssistantSlashCommand } from "./assistant-commands";
+import { AssistantModeStore } from "./assistant-mode-store";
 import {
   buildBookRuntimeState,
-  recordEntryKbCitation,
   resolveAssistantTarget,
   resolveCompactConnection,
   resolveOrCreateBookEntry,
@@ -25,7 +28,17 @@ import {
   syncBoardOrCardsOnFileChange,
   type AssistantServiceExtendedOptions
 } from "./assistant-target-resolver";
-import { ensureEntryMcpServer } from "./assistant-cli-turn";
+import {
+  applyEntryManuscriptPermission,
+  buildEntryToolExecutionContext,
+  clearEntryTurnGuard,
+  closeEntryAcpClient,
+  disposeAllBookEntries,
+  ensureEntryMcpServer,
+  initEntryTurnGuard,
+  resetBookEntriesSessionPermissions,
+  type EntryToolContextOverrides
+} from "./assistant-cli-turn";
 import { executeAssistantTurn } from "./assistant-turn-runner";
 import {
   GLOBAL_BOOK_KEY,
@@ -33,6 +46,9 @@ import {
   type BookEntry
 } from "./assistant-types";
 import { CliRegistry } from "./cli-drivers/cli-registry";
+import { resolveIntegrityKey } from "./integrity-seal";
+import { ManuscriptPermissionStore } from "./manuscript-permission-store";
+import type { McpHttpServer } from "./mcp-server";
 import type { ToolExecutionContext } from "./mcp-tools";
 
 export {
@@ -45,6 +61,9 @@ export class AssistantService {
   private readonly sessionsRoot: string;
   private readonly opts: AssistantServiceExtendedOptions;
   private readonly cliRegistry: CliRegistry;
+  private readonly modeStore: AssistantModeStore;
+  private readonly permissionStore: ManuscriptPermissionStore;
+  private readonly integrityKey: Buffer;
   private readonly entries = new Map<string, BookEntry>();
   private activeBookKey: string = GLOBAL_BOOK_KEY;
   private configNotifyInFlight: Promise<void> | null = null;
@@ -53,43 +72,45 @@ export class AssistantService {
   constructor(options: AssistantServiceExtendedOptions) {
     this.opts = options;
     this.sessionsRoot = join(resolve(options.userDataDir), "assistant-sessions");
+    const secretVault = options.providerManager?.getSecretVault?.() ?? null;
+    this.integrityKey = resolveIntegrityKey(secretVault);
     this.cliRegistry =
       options.cliRegistry ?? new CliRegistry({ settingsStore: options.settingsStore });
+    this.modeStore =
+      options.modeStore ??
+      new AssistantModeStore(join(resolve(options.userDataDir), "assistant-modes.json"));
+    this.permissionStore =
+      options.manuscriptPermissionStore ??
+      new ManuscriptPermissionStore(
+        join(resolve(options.userDataDir), "manuscript-permissions.json"),
+        this.integrityKey,
+        secretVault
+      );
   }
 
-  importSkillFromPath(
-    targetPath: string,
-    bookKey?: string
-  ): Promise<{ imported: SkillPackageInfo; overview: SkillsOverviewState }> {
+  importSkillFromPath(targetPath: string, bookKey?: string): Promise<{ imported: SkillPackageInfo; overview: SkillsOverviewState }> {
     return this.opts.skillsManager.importFromPath(targetPath, bookKey);
   }
-
-  private emit(event: AssistantStreamEvent): void {
-    this.opts.onEvent?.(event);
-  }
-
+  private emit(event: AssistantStreamEvent): void { this.opts.onEvent?.(event); }
   private resolveEntry(scope?: AssistantBookScopePayload): BookEntry {
     return resolveOrCreateBookEntry({
       entries: this.entries,
       sessionsRoot: this.sessionsRoot,
       opts: this.opts,
-      scope
+      scope,
+      integrityKey: this.integrityKey
     });
   }
-
   private getEntryByKey(bookKey: string): BookEntry | undefined {
     return this.entries.get(bookKey === GLOBAL_BOOK_KEY ? GLOBAL_BOOK_KEY : normalizePathKey(bookKey));
   }
-
   private resolveActiveHarness(): { selected: HarnessId; resolved: ResolvedHarnessId } {
     const info = resolveAssistantTarget(this.opts, this.cliRegistry);
     return { selected: info.selectedHarness, resolved: info.resolvedHarness };
   }
-
   buildRuntimeState(entry: BookEntry): AssistantRuntimeState {
-    return buildBookRuntimeState(entry, this.opts, this.cliRegistry);
+    return buildBookRuntimeState(entry, this.opts, this.cliRegistry, this.modeStore, this.permissionStore);
   }
-
   getState(scope?: AssistantBookScopePayload): AssistantRuntimeState {
     const entry = this.resolveEntry(scope);
     this.activeBookKey = entry.bookKey;
@@ -116,52 +137,91 @@ export class AssistantService {
     mutate: (entry: BookEntry) => void
   ): Promise<AssistantRuntimeState> {
     const entry = this.resolveEntry(scope);
-    if (entry.busy) throw new Error(busyErrorMessage);
-    await this.closeEntryAcp(entry);
-    mutate(entry);
-    const state = this.buildRuntimeState(entry);
-    this.emit({ bookKey: entry.bookKey, type: "snapshot", state });
-    return state;
+    if (entry.busy || entry.mutating) throw new Error(busyErrorMessage);
+    entry.mutating = true;
+    try {
+      await this.closeEntryAcp(entry);
+      mutate(entry);
+      const state = this.buildRuntimeState(entry);
+      this.emit({ bookKey: entry.bookKey, type: "snapshot", state });
+      return state;
+    } finally {
+      entry.mutating = false;
+    }
   }
 
   newThread(scope?: AssistantBookScopePayload, title?: string): Promise<AssistantRuntimeState> {
     return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再新建会话", (entry) => {
       entry.store.createThread({ title });
+      entry.sessionManuscriptWriteAllowed = false;
       entry.lastError = null;
     });
   }
-
-  selectThread(
+  listModes(): AssistantModeSpec[] { return this.modeStore.listModes(); }
+  saveMode(payload: AssistantModeSavePayload): AssistantModeSpec {
+    const saved = this.modeStore.saveMode(payload);
+    void this.notifyConfigChanged();
+    return saved;
+  }
+  deleteMode(modeId: string): boolean {
+    const deleted = this.modeStore.deleteCustomMode(modeId);
+    if (deleted) void this.notifyConfigChanged();
+    return deleted;
+  }
+  resetBuiltinMode(modeId?: string): AssistantModeSpec[] {
+    const modes = this.modeStore.resetBuiltinMode(modeId);
+    void this.notifyConfigChanged();
+    return modes;
+  }
+  setMode(scope: AssistantBookScopePayload | undefined, modeId: string): Promise<AssistantRuntimeState> {
+    const mode = this.modeStore.getMode(modeId);
+    if (!mode) throw new Error(`找不到指定的创作模式: ${modeId}`);
+    return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再切换创作模式", (entry) => {
+      const thread = entry.store.getActiveThread();
+      thread.modeId = mode.id;
+      entry.store.saveThread(thread);
+    });
+  }
+  setManuscriptEditPermission(
     scope: AssistantBookScopePayload | undefined,
-    threadId: string
+    payload: { enabled: boolean; scope?: AssistantManuscriptPermissionScope }
   ): Promise<AssistantRuntimeState> {
+    return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再调整正文编辑权限", (entry) => {
+      applyEntryManuscriptPermission(entry, Boolean(payload?.enabled), payload?.scope ?? "session", this.permissionStore);
+    });
+  }
+  resetSessionPermissions(bookRoot?: string): Promise<void> {
+    return resetBookEntriesSessionPermissions(
+      this.entries,
+      bookRoot ? normalizePathKey(resolveRealBookKey(bookRoot)) : null
+    );
+  }
+  async clearBookManuscriptPermission(bookRoot: string): Promise<void> {
+    await this.resetSessionPermissions(bookRoot);
+    this.permissionStore.setBookAllowed(bookRoot, false);
+  }
+  selectThread(scope: AssistantBookScopePayload | undefined, threadId: string): Promise<AssistantRuntimeState> {
     return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再切换会话", (entry) => {
+      const prevId = entry.store.getActiveThread().id;
       entry.store.selectThread(threadId);
+      if (entry.store.getActiveThread().id !== prevId) entry.sessionManuscriptWriteAllowed = false;
       entry.lastError = null;
     });
   }
-
-  renameThread(
-    scope: AssistantBookScopePayload | undefined,
-    threadId: string,
-    title: string
-  ): AssistantRuntimeState {
+  renameThread(scope: AssistantBookScopePayload | undefined, threadId: string, title: string): AssistantRuntimeState {
     const entry = this.resolveEntry(scope);
     entry.store.renameThread(threadId, title);
     const state = this.buildRuntimeState(entry);
     this.emit({ bookKey: entry.bookKey, type: "snapshot", state });
     return state;
   }
-
-  deleteThread(
-    scope: AssistantBookScopePayload | undefined,
-    threadId: string
-  ): Promise<AssistantRuntimeState> {
+  deleteThread(scope: AssistantBookScopePayload | undefined, threadId: string): Promise<AssistantRuntimeState> {
     return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再删除会话", (entry) => {
+      const prevId = entry.store.getActiveThread().id;
       entry.store.deleteThread(threadId);
+      if (entry.store.getActiveThread().id !== prevId) entry.sessionManuscriptWriteAllowed = false;
     });
   }
-
   countLaterChanges(scope: AssistantBookScopePayload | undefined, changeId: string): number {
     return this.resolveEntry(scope).store.countLaterActiveChanges(changeId);
   }
@@ -217,9 +277,10 @@ export class AssistantService {
   private recordWriteCheckpoint(
     entry: BookEntry,
     snapshot: FileWriteSnapshot,
-    summary: string
+    summary: string,
+    stagedChangeId?: string
   ): AssistantFileChange {
-    const { fileChange } = entry.store.recordCheckpoint(snapshot, summary);
+    const { fileChange } = entry.store.recordCheckpoint(snapshot, summary, stagedChangeId);
     syncBoardOrCardsOnFileChange(this.opts, entry, snapshot.relPath, false);
     if (entry.busy) {
       entry.liveFileChanges.push(fileChange);
@@ -235,44 +296,35 @@ export class AssistantService {
     return fileChange;
   }
 
-  private createToolContext(entry: BookEntry): ToolExecutionContext {
-    return {
-      adapter: entry.adapter,
-      referenceProvider: this.opts.referenceProvider,
-      kbProvider: this.opts.kbStore ?? null,
-      kbConnectorStore: this.opts.kbConnectorStore ?? null,
-      kbBookKey: entry.bookKey,
-      onKbCitation: (citation) => recordEntryKbCitation(entry, citation),
-      isWebSearchEnabled: () => this.opts.settingsStore.load().webSearchEnabled,
-      onWriteSnapshot: (snapshot, summary) => ({
-        changeId: this.recordWriteCheckpoint(entry, snapshot, summary).changeId
-      })
-    };
+  private createToolContext(entry: BookEntry, overrides?: EntryToolContextOverrides): ToolExecutionContext {
+    return buildEntryToolExecutionContext({
+      entry,
+      opts: this.opts,
+      modeStore: this.modeStore,
+      recordWriteCheckpoint: (targetEntry, snapshot, summary, stagedChangeId) =>
+        this.recordWriteCheckpoint(targetEntry, snapshot, summary, stagedChangeId),
+      overrides
+    });
   }
 
-  private ensureMcpServer(entry: BookEntry): Promise<{ url: string; token: string }> {
+  private ensureMcpServer(entry: BookEntry): Promise<{ url: string; token: string; server: McpHttpServer }> {
     return ensureEntryMcpServer({
       entry,
-      createToolContext: (e) => this.createToolContext(e),
+      createToolContext: (e, overrides) => this.createToolContext(e, overrides),
       emit: (ev) => this.emit(ev)
     });
   }
 
-  private async closeEntryAcp(entry: BookEntry): Promise<void> {
-    if (entry.acpClient) {
-      const client = entry.acpClient;
-      entry.acpClient = null;
-      entry.acpSessionId = null;
-      entry.acpHarnessId = null;
-      entry.acpLaunchFingerprint = null;
-      await client.close();
-    }
+  private closeEntryAcp(entry: BookEntry): Promise<void> {
+    return closeEntryAcpClient(entry);
   }
 
   async send(payload: AssistantSendPayload): Promise<AssistantRuntimeState> {
     const entry = this.resolveEntry(payload);
     this.activeBookKey = entry.bookKey;
-    if (entry.busy) throw new Error("当前作品助手正在生成回复，请等待完成或点击停止");
+    if (entry.busy || entry.mutating) {
+      throw new Error("当前作品助手正在生成回复或切换状态，请稍候或点击停止");
+    }
 
     const cleanText = String(payload.text ?? "").trim();
     if (!cleanText || cleanText.length > 16_000) {
@@ -282,22 +334,14 @@ export class AssistantService {
     // Acquire turn guard BEFORE any await (thread switch / ACP shutdown / slash command)
     const requestId = payload.requestId?.trim() || randomUUID();
     const controller = new AbortController();
-    entry.busy = true;
-    entry.requestId = requestId;
-    entry.turnController = controller;
-    entry.activity = "正在准备创作上下文…";
-    entry.partial = "";
-    entry.partialThought = "";
-    entry.liveToolSteps = [];
-    entry.liveFileChanges = [];
-    entry.liveKbCitations = [];
-    entry.lastError = null;
+    initEntryTurnGuard(entry, requestId, controller);
 
     let slashCompleted = false;
     try {
       if (payload.threadId && payload.threadId !== entry.store.getActiveThread().id) {
         await this.closeEntryAcp(entry);
         entry.store.selectThread(payload.threadId);
+        entry.sessionManuscriptWriteAllowed = false;
       }
 
       if (cleanText.startsWith("/")) {
@@ -315,6 +359,7 @@ export class AssistantService {
             newThread: async (e) => {
               await this.closeEntryAcp(e);
               e.store.createThread();
+              e.sessionManuscriptWriteAllowed = false;
               const st = { ...this.buildRuntimeState(e), busy: false, requestId: null };
               this.emit({ bookKey: e.bookKey, type: "snapshot", state: st });
               return st;
@@ -331,23 +376,19 @@ export class AssistantService {
         }
       }
     } catch (err) {
-      entry.busy = false;
-      entry.requestId = null;
-      entry.turnController = null;
-      entry.activity = "";
+      clearEntryTurnGuard(entry);
       throw err;
     } finally {
       if (slashCompleted) {
-        entry.busy = false;
-        entry.requestId = null;
-        entry.turnController = null;
-        entry.activity = "";
+        clearEntryTurnGuard(entry);
       }
     }
 
     return executeAssistantTurn({
       opts: this.opts,
       cliRegistry: this.cliRegistry,
+      modeStore: this.modeStore,
+      permissionStore: this.permissionStore,
       entry,
       payload,
       cleanText,
@@ -357,7 +398,7 @@ export class AssistantService {
       buildRuntimeState: (e) => this.buildRuntimeState(e),
       closeEntryAcp: (e) => this.closeEntryAcp(e),
       ensureMcpServer: (e) => this.ensureMcpServer(e),
-      createToolContext: (e) => this.createToolContext(e)
+      createToolContext: (e, overrides) => this.createToolContext(e, overrides)
     });
   }
 
@@ -392,16 +433,7 @@ export class AssistantService {
     return this.configNotifyInFlight;
   }
 
-  async dispose(): Promise<void> {
-    const tasks: Array<Promise<void>> = [];
-    for (const entry of this.entries.values()) {
-      entry.turnController?.abort(new Error("应用正在退出"));
-      for (const p of entry.pendingPermissions.values()) p.resolve({ outcome: "cancelled" });
-      entry.pendingPermissions.clear();
-      if (entry.acpClient) tasks.push(entry.acpClient.close());
-      if (entry.mcpServer) tasks.push(entry.mcpServer.close());
-    }
-    await Promise.allSettled(tasks);
-    this.entries.clear();
+  dispose(): Promise<void> {
+    return disposeAllBookEntries(this.entries);
   }
 }

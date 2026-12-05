@@ -107,7 +107,7 @@ export class BookTimeMachineService {
     const content = String(input.content ?? "");
     const contentHash = sha256Hex(content);
 
-    if (input.trigger !== "before_restore") {
+    if (input.trigger !== "before_restore" && input.trigger !== "ai_before_write") {
       const latest = entry.selectLatestHash.get(relPath) as { content_hash: string } | undefined;
 
       if (latest && latest.content_hash === contentHash) {

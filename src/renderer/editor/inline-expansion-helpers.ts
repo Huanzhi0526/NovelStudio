@@ -6,6 +6,7 @@ import type {
   ExpansionTriggerSyntax,
   ResolvedMaterial
 } from "../../shared/types";
+import { useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { invokeExpansionGeneration, makeExpansionRequestId } from "./expansion-runner";
 import type { EditorExpansionTarget } from "./extensions/expansion-targets";
 import {
@@ -217,6 +218,7 @@ export async function runExpansionSessionGeneration(options: {
     kbCardDocIds: s.kbCards?.map((c) => c.docId),
     promptOverride: s.promptOverride,
     extraInstruction: s.extraInstruction,
+    stylePrompt: useEditorPrefsStore.getState().expansionStylePrompt.trim().slice(0, 300),
     targetLength: s.targetLength
   });
 

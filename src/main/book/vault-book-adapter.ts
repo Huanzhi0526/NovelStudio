@@ -70,7 +70,8 @@ import {
   resolveVaultBookPath,
   resolveVaultWritableTarget,
   type RestoreSnapshotInput,
-  restoreVaultMaterialSnapshot
+  restoreVaultMaterialSnapshot,
+  type VaultWriteOptions
 } from "./vault-path-ops";
 import {
   appendVaultLog,
@@ -86,6 +87,7 @@ export {
   type ReadBookFileResult,
   type ReadMaterialResult,
   type RestoreSnapshotInput,
+  type VaultWriteOptions,
   SandboxError
 };
 
@@ -176,15 +178,34 @@ export class VaultBookAdapter {
     return computeLineDiff(beforeText, afterText, opts);
   }
 
-  writeMaterialFile(relPath: string, content: string): FileWriteSnapshot {
-    return writeVaultMaterialFile(this.bookRoot, this.materialFolders, relPath, content);
+  writeMaterialFile(
+    relPath: string,
+    content: string,
+    options: VaultWriteOptions = {}
+  ): FileWriteSnapshot {
+    return writeVaultMaterialFile(this.bookRoot, this.materialFolders, relPath, content, options);
   }
 
-  patchMaterialFile(relPath: string, target: string, replacement: string): FileWriteSnapshot {
-    return patchVaultMaterialFile(this.bookRoot, this.materialFolders, relPath, target, replacement);
+  patchMaterialFile(
+    relPath: string,
+    target: string,
+    replacement: string,
+    options: VaultWriteOptions = {}
+  ): FileWriteSnapshot {
+    return patchVaultMaterialFile(
+      this.bookRoot,
+      this.materialFolders,
+      relPath,
+      target,
+      replacement,
+      options
+    );
   }
 
-  readCurrentFileForConflictCheck(relPath: string): { exists: boolean; content: string | null } {
+  readCurrentFileForConflictCheck(
+    relPath: string,
+    options: VaultWriteOptions = {}
+  ): { exists: boolean; content: string | null } {
     assertSafePathInput(relPath, "检查文件");
     const normRel = relPath.split(/[\\/]+/).filter(Boolean).join("/");
     if (normRel === BOARD_REL_PATH || normRel === CARDS_REL_PATH) {
@@ -204,7 +225,8 @@ export class VaultBookAdapter {
     const { normalizedRel, targetAbs } = resolveVaultWritableTarget(
       this.bookRoot,
       this.materialFolders,
-      relPath
+      relPath,
+      options
     );
     if (!existsSync(targetAbs)) {
       return { exists: false, content: null };
@@ -215,7 +237,10 @@ export class VaultBookAdapter {
     return { exists: true, content: readFileSync(realpathSync(targetAbs), "utf8") };
   }
 
-  restoreSnapshot(input: RestoreSnapshotInput): { relPath: string; restored: boolean; existedBefore: boolean } {
+  restoreSnapshot(
+    input: RestoreSnapshotInput,
+    options: VaultWriteOptions = {}
+  ): { relPath: string; restored: boolean; existedBefore: boolean } {
     assertSafePathInput(input.relPath, "快照路径");
     const normRel = input.relPath.split(/[\\/]+/).filter(Boolean).join("/");
     if (normRel === BOARD_REL_PATH) {
@@ -230,7 +255,7 @@ export class VaultBookAdapter {
         validateCardCollection
       );
     }
-    return restoreVaultMaterialSnapshot(this.bookRoot, this.materialFolders, input);
+    return restoreVaultMaterialSnapshot(this.bookRoot, this.materialFolders, input, options);
   }
 
   readMemory(): string {

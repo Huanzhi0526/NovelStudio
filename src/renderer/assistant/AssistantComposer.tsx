@@ -1,14 +1,21 @@
 import { ArrowsLeftRight, X } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
-import type { AssistantActiveDocument, AssistantRuntimeState } from "../../shared/types";
+import type {
+  AssistantActiveDocument,
+  AssistantManuscriptPermissionScope,
+  AssistantRuntimeState,
+  BookContextInfo
+} from "../../shared/types";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
+import { useAssistantStore } from "../stores/assistant-store";
 import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import "../styles/bookshelf-kb-v07.css";
 import {
   buildActiveDocumentPayload,
+  flushPendingDocsBeforeAssistantSend,
   resolveCurrentTargetInfo,
   SLASH_COMMANDS,
   type SlashCommandDef
@@ -16,9 +23,11 @@ import {
 import { ComposerContextRow } from "./ComposerContextRow";
 import { ComposerMentionPopup } from "./ComposerMentionPopup";
 import { ComposerTargetControlsBar } from "./ComposerTargetControlsBar";
+import { ManuscriptPermissionModal } from "./ManuscriptPermissionModal";
 
 export interface AssistantComposerProps {
   runtime: AssistantRuntimeState | null;
+  activeBook?: BookContextInfo | null;
   onSend: (params: {
     text: string;
     mentions: string[];
@@ -29,7 +38,12 @@ export interface AssistantComposerProps {
   onStop: () => Promise<void>;
 }
 
-export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposerProps) {
+export function AssistantComposer({
+  runtime,
+  activeBook: propActiveBook,
+  onSend,
+  onStop
+}: AssistantComposerProps) {
   const attachments = useAssistantDraftStore((s) => s.attachments);
   const draftPrompt = useAssistantDraftStore((s) => s.draftPrompt);
   const removeAttachment = useAssistantDraftStore((s) => s.removeAttachment);
@@ -56,8 +70,9 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const kbPriorityEnabled = appSettings?.kbPriorityEnabled !== false;
   const activeKbCount = runtime?.activeKbCount ?? 0;
 
-  const activeBook =
+  const fallbackBook =
     snapshot?.books.find((b) => b.id === activeBookId) ?? snapshot?.books[0] ?? null;
+  const activeBook = propActiveBook !== undefined ? propActiveBook : fallbackBook;
 
   const [includeActiveDoc, setIncludeActiveDoc] = useState(true);
   const [mentions, setMentions] = useState<string[]>([]);
@@ -68,8 +83,10 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
   const [compactHandoffKey, setCompactHandoffKey] = useState<string | null>(null);
   const [kbPopoverOpen, setKbPopoverOpen] = useState(false);
   const [kbCountOverride, setKbCountOverride] = useState<number | null>(null);
+  const [permissionModalOpen, setPermissionModalOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const kbMountAnchorRef = useRef<HTMLButtonElement | null>(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     setKbCountOverride(null);
@@ -77,6 +94,7 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
 
   useEffect(() => {
     setKbPopoverOpen(false);
+    setPermissionModalOpen(false);
   }, [activeBook?.bookRoot]);
 
   const displayKbCount = kbCountOverride ?? activeKbCount;
@@ -207,31 +225,69 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
 
   const handleSubmit = async () => {
     const text = draftPrompt.trim();
-    if (!text || runtime?.busy) return;
-    const usedMentions = mentions.filter((m) => text.includes(`@${m}`));
-    const payloadAttachments = attachments.map((a) => ({
-      relPath: a.relPath,
-      startLine: a.startLine,
-      endLine: a.endLine,
-      text: a.text
-    }));
-    const activeDocument = includeActiveDoc
-      ? buildActiveDocumentPayload(activeRelPath)
-      : undefined;
+    if (!text || runtime?.busy || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      const usedMentions = mentions.filter((m) => text.includes(`@${m}`));
+      const flushed = await flushPendingDocsBeforeAssistantSend({
+        activeBookId: activeBook?.id ?? null,
+        activeRelPath,
+        includeActiveDoc,
+        usedMentions,
+        manuscriptWriteEnabled: Boolean(runtime?.manuscriptEditPermission?.enabled)
+      });
+      if (!flushed) return;
 
-    const ok = await onSend({
-      text,
-      mentions: usedMentions,
-      attachments: payloadAttachments,
-      kbPriorityEnabled,
-      ...(activeDocument ? { activeDocument } : {})
-    });
+      const payloadAttachments = attachments.map((a) => ({
+        relPath: a.relPath,
+        startLine: a.startLine,
+        endLine: a.endLine,
+        text: a.text
+      }));
+      const activeDocument = includeActiveDoc
+        ? buildActiveDocumentPayload(activeRelPath)
+        : undefined;
+
+      const ok = await onSend({
+        text,
+        mentions: usedMentions,
+        attachments: payloadAttachments,
+        kbPriorityEnabled,
+        ...(activeDocument ? { activeDocument } : {})
+      });
+      if (ok) {
+        setDraftPrompt("");
+        setMentions([]);
+        clearAttachments();
+        setPopupKind(null);
+        setDismissedHandoffKey(null);
+      }
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
+  const handleRevokeManuscriptPermission = async () => {
+    if (runtime?.busy) return;
+    const ok = await useAssistantStore.getState().setManuscriptPermission(false);
     if (ok) {
-      setDraftPrompt("");
-      setMentions([]);
-      clearAttachments();
-      setPopupKind(null);
-      setDismissedHandoffKey(null);
+      useWorkspaceStore.getState().flashStatus("已收回创作助手的正文编辑权限");
+    }
+  };
+
+  const handleConfirmManuscriptPermission = async (
+    permissionScope: AssistantManuscriptPermissionScope
+  ) => {
+    const ok = await useAssistantStore.getState().setManuscriptPermission(true, permissionScope);
+    if (ok) {
+      setPermissionModalOpen(false);
+      useWorkspaceStore
+        .getState()
+        .flashStatus(
+          permissionScope === "book"
+            ? "已为本书开启创作助手编辑正文权限"
+            : "已为本次会话开启创作助手编辑正文权限"
+        );
     }
   };
 
@@ -307,6 +363,13 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
         />
 
         <ComposerContextRow
+          modes={runtime?.modes ?? []}
+          activeModeId={runtime?.activeModeId}
+          busy={Boolean(runtime?.busy)}
+          manuscriptEditEnabled={Boolean(runtime?.manuscriptEditPermission?.enabled)}
+          manuscriptPermissionScopeLabel={
+            runtime?.manuscriptEditPermission?.bookAllowed ? "本书已记住" : "本会话有效"
+          }
           kbPriorityEnabled={kbPriorityEnabled}
           displayKbCount={displayKbCount}
           kbPopoverOpen={kbPopoverOpen}
@@ -319,6 +382,8 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
           activeDocDirty={activeDocDirty}
           attachments={attachments}
           selectionQuickActions={selectionQuickActions}
+          onOpenManuscriptPermissionModal={() => setPermissionModalOpen(true)}
+          onRevokeManuscriptPermission={() => void handleRevokeManuscriptPermission()}
           onToggleKbPriority={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
           onToggleKbPopover={() => setKbPopoverOpen((v) => !v)}
           onCloseKbPopover={() => setKbPopoverOpen(false)}
@@ -352,6 +417,13 @@ export function AssistantComposer({ runtime, onSend, onStop }: AssistantComposer
           onSubmit={() => void handleSubmit()}
         />
       </div>
+
+      <ManuscriptPermissionModal
+        open={permissionModalOpen}
+        bookTitle={activeBook?.title ?? runtime?.bookTitle ?? ""}
+        onClose={() => setPermissionModalOpen(false)}
+        onConfirm={handleConfirmManuscriptPermission}
+      />
     </div>
   );
 }

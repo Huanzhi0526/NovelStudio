@@ -80,6 +80,7 @@ export interface ExpansionGenerateRequest {
   prompt: string;
   promptOverride?: string;
   extraInstruction?: string;
+  stylePrompt?: string;
   targetLength?: ExpansionTargetLength;
   useMaterials: boolean;
   cleanBefore: string;

@@ -95,13 +95,14 @@ export function useEntityLinksFeature(options: UseEntityLinksFeatureOptions) {
   openLinkRef.current = options.onOpenLinkedNote;
 
   const hover = useEditorHoverCard(notesRef);
+  const { setHoverCard } = hover;
 
   const handleOpenNote = useCallback(
     (targetRelPath: string, splitRight: boolean) => {
-      hover.setHoverCard(null);
+      setHoverCard(null);
       openLinkRef.current(targetRelPath, splitRight);
     },
-    [hover]
+    [setHoverCard]
   );
 
   const plugin: EditorFeaturePlugin = {

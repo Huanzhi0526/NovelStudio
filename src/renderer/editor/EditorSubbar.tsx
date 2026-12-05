@@ -6,13 +6,18 @@ import {
   FloppyDisk,
   HighlighterCircle,
   LinkSimple,
+  PencilSimpleLine,
   ShieldCheck,
   Sparkle,
   TextIndent
 } from "@phosphor-icons/react";
 import { stripDocExtension } from "../../shared/doc-templates";
 import { formatShortcut } from "../../shared/shortcut-label";
+import { useAssistantStore } from "../stores/assistant-store";
+import { sameWorkspacePath } from "../stores/workspace-state-types";
+import { useWorkspaceStore } from "../stores/workspace-store";
 import { EditorAppearancePopovers } from "./EditorAppearancePopovers";
+import { EditorExpansionQuickPopover } from "./EditorExpansionQuickPopover";
 
 export interface EditorSubbarProps {
   relPath: string;
@@ -91,6 +96,26 @@ export function EditorSubbar({
 }: EditorSubbarProps) {
   const breadcrumb = formatBreadcrumbPath(relPath);
   const totalBidirectionalCount = outgoingCount + backlinksCount;
+  const assistantBookRoot = useAssistantStore((s) => s.runtime?.bookRoot ?? null);
+  const assistantManuscriptEnabled = useAssistantStore((s) =>
+    Boolean(s.runtime?.manuscriptEditPermission?.enabled)
+  );
+  const assistantBusy = useAssistantStore((s) => Boolean(s.runtime?.busy));
+  const aiManuscriptWritable = Boolean(
+    isManuscript &&
+      assistantManuscriptEnabled &&
+      bookRoot &&
+      assistantBookRoot &&
+      sameWorkspacePath(bookRoot, assistantBookRoot, window.novelApi?.platform)
+  );
+
+  const handleRevokeAiManuscript = async () => {
+    if (assistantBusy) return;
+    const ok = await useAssistantStore.getState().setManuscriptPermission(false);
+    if (ok) {
+      useWorkspaceStore.getState().flashStatus("已收回创作助手的正文编辑权限");
+    }
+  };
 
   if (isSecondary) {
     return (
@@ -141,12 +166,24 @@ export function EditorSubbar({
         <span className="ns-editor-path" title={stripDocExtension(relPath)}>
           {breadcrumb}
         </span>
-        {isManuscript && (
-          <span className="ns-zone-badge is-safe" title="AI 创作助手禁止直接改写正文目录">
-            <ShieldCheck size={12} weight="duotone" />
-            <span className="ns-subbar-label">正文保护区</span>
-          </span>
-        )}
+        {isManuscript &&
+          (aiManuscriptWritable ? (
+            <button
+              type="button"
+              className="ns-zone-badge is-ai-writable"
+              disabled={assistantBusy}
+              onClick={() => void handleRevokeAiManuscript()}
+              title="已授权创作助手编辑本书正文，点击立即收回只读保护"
+            >
+              <PencilSimpleLine size={12} weight="duotone" aria-hidden="true" />
+              <span className="ns-subbar-label">AI 可改正文</span>
+            </button>
+          ) : (
+            <span className="ns-zone-badge is-safe" title="AI 创作助手禁止直接改写正文目录">
+              <ShieldCheck size={12} weight="duotone" />
+              <span className="ns-subbar-label">正文保护区</span>
+            </span>
+          ))}
         <div className="ns-divider-v" />
         <EditorAppearancePopovers bookId={bookId} bookRoot={bookRoot} />
         {localToast && <span className="ns-status-flash">{localToast}</span>}
@@ -187,15 +224,18 @@ export function EditorSubbar({
         <div className="ns-divider-v" />
 
         {/* Group 2: AI */}
-        <button
-          type="button"
-          className="ns-btn ns-btn-compact"
-          onClick={onTriggerExpansion}
-          title={`原位括号扩写 (${formatShortcut("Alt+E")} / ${formatShortcut("Alt+Shift+E")})`}
-        >
-          <Sparkle size={14} weight="duotone" />
-          <span className="ns-subbar-label">扩写</span>
-        </button>
+        <div className="ns-expansion-split-btn">
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact ns-expansion-main-btn"
+            onClick={onTriggerExpansion}
+            title={`原位括号扩写 (${formatShortcut("Alt+E")} / ${formatShortcut("Alt+Shift+E")})`}
+          >
+            <Sparkle size={14} weight="duotone" />
+            <span className="ns-subbar-label">扩写</span>
+          </button>
+          <EditorExpansionQuickPopover />
+        </div>
 
         <div className="ns-divider-v" />
 

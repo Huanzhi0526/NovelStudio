@@ -46,6 +46,7 @@ export interface PersistedGlobalPrefs {
   expansionQuickMode: boolean;
   expansionDefaultLength: ExpansionTargetLength;
   autoIncludeMaterials: boolean;
+  expansionStylePrompt: string;
   selectionQuickActions: SelectionQuickAction[];
 }
 
@@ -57,6 +58,16 @@ export interface ActiveEditorActionHandlers {
 let activeEditorHandlers: ActiveEditorActionHandlers | null = null;
 let activeEditorOwnerToken: symbol | null = null;
 let appSettingsSyncListener: ((settings: AppSettings) => void) | null = null;
+let appSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let appSyncSeq = 0;
+let appSyncInFlightSeq = 0;
+let pendingAppSyncPrefs: PersistedGlobalPrefs | null = null;
+
+const APP_PREFS_SYNC_DEBOUNCE_MS = 250;
+
+export function hasPendingAppPrefsSync(): boolean {
+  return appSyncTimer !== null || appSyncInFlightSeq !== 0;
+}
 
 export function getRendererNovelApi(): NovelBridgeApi | undefined {
   if (typeof window !== "undefined") {
@@ -160,6 +171,7 @@ export function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
     expansionQuickMode: true,
     expansionDefaultLength: "default",
     autoIncludeMaterials: true,
+    expansionStylePrompt: "",
     selectionQuickActions: DEFAULT_SELECTION_QUICK_ACTIONS
   };
   if (typeof window === "undefined") return fallback;
@@ -260,6 +272,10 @@ export function loadPersistedGlobalPrefs(): PersistedGlobalPrefs {
         typeof parsed.autoIncludeMaterials === "boolean"
           ? parsed.autoIncludeMaterials
           : fallback.autoIncludeMaterials,
+      expansionStylePrompt:
+        typeof parsed.expansionStylePrompt === "string"
+          ? parsed.expansionStylePrompt.trim().slice(0, 300)
+          : fallback.expansionStylePrompt,
       selectionQuickActions: validatedQuickActions ?? fallback.selectionQuickActions
     };
     if (rawSchemaVersion < CURRENT_PREFS_SCHEMA_VERSION) {
@@ -290,6 +306,7 @@ export function extractPersistedGlobalPrefs(s: PersistedGlobalPrefs): PersistedG
     expansionQuickMode: s.expansionQuickMode,
     expansionDefaultLength: s.expansionDefaultLength,
     autoIncludeMaterials: s.autoIncludeMaterials,
+    expansionStylePrompt: s.expansionStylePrompt.trim().slice(0, 300),
     selectionQuickActions: s.selectionQuickActions
   };
 }
@@ -322,25 +339,57 @@ export function applyInitialEditorCssVars(initial: PersistedGlobalPrefs): void {
   syncTypographyFromState(initial);
 }
 
-export function persistGlobalPrefsAndSyncApp(s: PersistedGlobalPrefs): void {
-  savePersistedGlobalPrefs(extractPersistedGlobalPrefs(s));
+function dispatchAppPrefsSync(seq: number): void {
+  if (seq !== appSyncSeq) return;
+  const snapshot = pendingAppSyncPrefs;
+  if (!snapshot) return;
   const api = getRendererNovelApi();
-  if (api?.settings?.updateApp) {
-    void api.settings
-      .updateApp({
-        expansionPrefs: {
-          syntax: s.expansionSyntax,
-          prefix: s.expansionPrefix,
-          quickMode: s.expansionQuickMode,
-          defaultLength: s.expansionDefaultLength,
-          autoIncludeMaterials: s.autoIncludeMaterials,
-          selectionQuickActions: s.selectionQuickActions
-        }
-      })
-      .then((res) => {
-        if (res.ok) {
-          appSettingsSyncListener?.(res.data);
-        }
-      });
+  if (!api?.settings?.updateApp) return;
+  appSyncInFlightSeq = seq;
+  void api.settings
+    .updateApp({
+      expansionPrefs: {
+        syntax: snapshot.expansionSyntax,
+        prefix: snapshot.expansionPrefix,
+        quickMode: snapshot.expansionQuickMode,
+        defaultLength: snapshot.expansionDefaultLength,
+        autoIncludeMaterials: snapshot.autoIncludeMaterials,
+        stylePrompt: snapshot.expansionStylePrompt.trim().slice(0, 300),
+        selectionQuickActions: snapshot.selectionQuickActions
+      }
+    })
+    .then((res) => {
+      if (seq !== appSyncSeq) return;
+      appSyncInFlightSeq = 0;
+      if (res.ok) {
+        appSettingsSyncListener?.(res.data);
+      }
+    })
+    .catch(() => {
+      if (seq === appSyncSeq) {
+        appSyncInFlightSeq = 0;
+      }
+    });
+}
+
+export function persistGlobalPrefsAndSyncApp(
+  s: PersistedGlobalPrefs,
+  options?: { immediate?: boolean }
+): void {
+  const extracted = extractPersistedGlobalPrefs(s);
+  savePersistedGlobalPrefs(extracted);
+  pendingAppSyncPrefs = extracted;
+  const seq = ++appSyncSeq;
+  if (appSyncTimer) {
+    clearTimeout(appSyncTimer);
+    appSyncTimer = null;
   }
+  if (options?.immediate === false) {
+    appSyncTimer = setTimeout(() => {
+      appSyncTimer = null;
+      dispatchAppPrefsSync(seq);
+    }, APP_PREFS_SYNC_DEBOUNCE_MS);
+    return;
+  }
+  dispatchAppPrefsSync(seq);
 }

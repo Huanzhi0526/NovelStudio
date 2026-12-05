@@ -6,7 +6,11 @@ import type {
   WorkspaceSnapshot,
   WorkspaceViewState
 } from "../../shared/types";
-import { getDockviewApi, openWorkspaceTab } from "../layout/dockview-bridge";
+import {
+  clearPendingDockviewOpens,
+  getDockviewApi,
+  openWorkspaceTab
+} from "../layout/dockview-bridge";
 import { getWorkspaceEpoch } from "./workspace-file-ops";
 import {
   flattenWorkspaceFiles,
@@ -110,6 +114,7 @@ export function createSessionStoreActions(
     const api = getApi();
     if (!api) return;
     const targetRoot = snapshot.workspaceRoot;
+    clearPendingDockviewOpens();
     set({ restoringSession: true, recoverableDrafts: [], viewStates: {} });
 
     try {
@@ -144,14 +149,18 @@ export function createSessionStoreActions(
           viewStates: validViewStates
         });
 
-        const validOpenPaths = sess.openRelPaths.filter((p) => validFiles.has(p));
+        const validOpenPaths = Array.from(
+          new Set(sess.openRelPaths.filter((p) => validFiles.has(p)))
+        );
         for (const relPath of validOpenPaths) {
           if (get().snapshot?.workspaceRoot !== targetRoot) return;
           await openWorkspaceTab(relPath);
         }
+        const lastOpened = validOpenPaths[validOpenPaths.length - 1];
         if (
           sess.activeRelPath &&
           validOpenPaths.includes(sess.activeRelPath) &&
+          sess.activeRelPath !== lastOpened &&
           get().snapshot?.workspaceRoot === targetRoot
         ) {
           await openWorkspaceTab(sess.activeRelPath);
@@ -268,30 +277,37 @@ export function createSessionStoreActions(
       await get().saveWorkspaceSessionNow();
 
       if (req.action.kind === "open-workspace") {
+        clearPendingDockviewOpens();
         await internals.performOpenWorkspace(req.action.targetPath);
         return;
       }
       if (req.action.kind === "create-demo") {
+        clearPendingDockviewOpens();
         await internals.performCreateDemoVault();
         return;
       }
       if (req.action.kind === "close-workspace") {
+        clearPendingDockviewOpens();
         await internals.performCloseWorkspace();
         return;
       }
       if (req.action.kind === "open-bookshelf-book") {
+        clearPendingDockviewOpens();
         await internals.performOpenBookshelfBook(req.action.entry);
         return;
       }
       if (req.action.kind === "switch-book-tab") {
+        clearPendingDockviewOpens();
         await internals.performSwitchBookTab(req.action.bookRoot);
         return;
       }
       if (req.action.kind === "close-book-tab") {
+        clearPendingDockviewOpens();
         await internals.performCloseBookTab(req.action.bookRoot);
         return;
       }
       if (req.action.kind === "close-book-to-home") {
+        clearPendingDockviewOpens();
         await internals.performCloseBookToHome();
         return;
       }

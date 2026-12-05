@@ -130,7 +130,12 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
         <div className="ns-sidebar-empty">正在初始化创作助手…</div>
       )}
 
-      <AssistantComposer runtime={runtime} onSend={handleSend} onStop={stop} />
+      <AssistantComposer
+        runtime={runtime}
+        activeBook={activeBook}
+        onSend={handleSend}
+        onStop={stop}
+      />
     </div>
   );
 }

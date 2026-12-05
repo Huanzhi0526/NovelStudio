@@ -7,20 +7,26 @@ import {
   CARDS_CONFIG_FILENAME
 } from "../../shared/brand";
 import {
+  BUILTIN_PRESET_SKILL_IDS,
   CLI_DEFAULT_MODEL_ID,
+  DEFAULT_ASSISTANT_MODE_ID,
   getDefaultModelForProvider,
   type AiChannelTarget,
   type AppSettings,
   type AssistantBookScopePayload,
+  type AssistantManuscriptPermissionState,
+  type AssistantModeSpec,
   type AssistantRuntimeState,
   type BookCardChangedEvent,
   type CliProtocol,
   type HarnessId,
-  type KbCitation,
-  type ResolvedHarnessId
+  type ResolvedHarnessId,
+  type SkillPackageInfo
 } from "../../shared/types";
 import { VaultBookAdapter } from "../book/vault-book-adapter";
 import { canonicalizePath, normalizePathKey } from "../utils/path-utils";
+import type { AssistantModeStore } from "./assistant-mode-store";
+import type { ManuscriptPermissionStore } from "./manuscript-permission-store";
 import {
   GLOBAL_BOOK_KEY,
   type AssistantServiceOptions,
@@ -28,6 +34,9 @@ import {
 } from "./assistant-types";
 import type { CliRegistry } from "./cli-drivers/cli-registry";
 import { AssistantSessionStore } from "./session-store";
+import type { SkillsManager } from "./skills-manager";
+
+const BUILTIN_PRESET_SKILL_ID_SET = new Set<string>(BUILTIN_PRESET_SKILL_IDS);
 
 export type AssistantServiceExtendedOptions = AssistantServiceOptions & {
   onCardsChanged?: (event: BookCardChangedEvent) => void;
@@ -56,8 +65,9 @@ export function resolveOrCreateBookEntry(params: {
   sessionsRoot: string;
   opts: AssistantServiceExtendedOptions;
   scope?: AssistantBookScopePayload;
+  integrityKey?: Buffer;
 }): BookEntry {
-  const { entries, sessionsRoot, opts, scope } = params;
+  const { entries, sessionsRoot, opts, scope, integrityKey } = params;
   const authorizedScope = opts.resolveAuthorizedBookScope
     ? opts.resolveAuthorizedBookScope(scope)
     : scope;
@@ -93,6 +103,7 @@ export function resolveOrCreateBookEntry(params: {
     ? createHash("sha256").update(finalMapKey).digest("hex").slice(0, 16)
     : "_global";
   const sessionDir = join(sessionsRoot, hash);
+  const checkpointsDir = join(resolve(opts.userDataDir), "assistant-checkpoints", hash);
   mkdirSync(sessionDir, { recursive: true });
 
   const entry: BookEntry = {
@@ -101,15 +112,26 @@ export function resolveOrCreateBookEntry(params: {
     bookRoot: adapter ? adapter.bookRoot : null,
     bookTitle,
     adapter,
-    store: new AssistantSessionStore(sessionDir),
+    store: new AssistantSessionStore(sessionDir, {
+      checkpointsDir,
+      bookRoot: adapter ? adapter.bookRoot : null,
+      integrityKey
+    }),
     mcpServer: null,
     acpClient: null,
     acpSessionId: null,
     acpHarnessId: null,
     acpLaunchFingerprint: null,
+    acpMcpGrantToken: null,
+    acpMcpGrantRevoke: null,
     busy: false,
+    mutating: false,
     requestId: null,
     turnController: null,
+    activeTurnToken: null,
+    activeTurnThreadId: null,
+    activeTurnAllowManuscriptWrite: false,
+    activeTurnEffectiveSkillIds: [],
     activity: "",
     partial: "",
     partialThought: "",
@@ -118,10 +140,53 @@ export function resolveOrCreateBookEntry(params: {
     liveKbCitations: [],
     pendingPermissions: new Map(),
     lastError: null,
-    pendingScopeSync: false
+    pendingScopeSync: false,
+    sessionManuscriptWriteAllowed: false
   };
   entries.set(finalMapKey, entry);
   return entry;
+}
+
+export function getManuscriptEditPermissionState(
+  entry: BookEntry,
+  permissionStore?: ManuscriptPermissionStore
+): AssistantManuscriptPermissionState {
+  if (!entry.adapter || !entry.bookRoot) {
+    return { enabled: false, sessionAllowed: false, bookAllowed: false };
+  }
+  const sessionAllowed = Boolean(entry.sessionManuscriptWriteAllowed);
+  const bookAllowed = Boolean(permissionStore?.isBookAllowed(entry.bookRoot));
+  return {
+    enabled: sessionAllowed || bookAllowed,
+    sessionAllowed,
+    bookAllowed
+  };
+}
+
+export function resolveEffectiveSkillsForMode(
+  skillsManager: SkillsManager,
+  bookKey: string,
+  mode: AssistantModeSpec
+): SkillPackageInfo[] {
+  const allSkills = skillsManager.listSkills(bookKey).skills;
+  const byId = new Map(allSkills.map((s) => [s.id, s]));
+  const includedIds = new Set<string>();
+  const out: SkillPackageInfo[] = [];
+
+  for (const boundId of mode.boundSkillIds) {
+    const found = byId.get(boundId);
+    if (found && found.effectiveEnabled && !includedIds.has(boundId)) {
+      includedIds.add(boundId);
+      out.push(found);
+    }
+  }
+  for (const skill of allSkills) {
+    if (includedIds.has(skill.id)) continue;
+    if (!skill.effectiveEnabled) continue;
+    if (BUILTIN_PRESET_SKILL_ID_SET.has(skill.id)) continue;
+    out.push(skill);
+  }
+  return out;
 }
 
 export function resolveAssistantTarget(
@@ -241,7 +306,9 @@ export function resolveCompactConnection(
 export function buildBookRuntimeState(
   entry: BookEntry,
   opts: AssistantServiceExtendedOptions,
-  cliRegistry: CliRegistry
+  cliRegistry: CliRegistry,
+  modeStore?: AssistantModeStore,
+  permissionStore?: ManuscriptPermissionStore
 ): AssistantRuntimeState {
   const settings = opts.settingsStore.load();
   const info = resolveAssistantTarget(opts, cliRegistry, settings);
@@ -258,16 +325,28 @@ export function buildBookRuntimeState(
     ? opts.kbConnectorStore.listConnectors(entry.bookKey).filter((c) => c.effectiveEnabled).length
     : 0;
 
+  const activeThread = entry.store.getActiveThread();
+  const effectiveModeStore = modeStore ?? opts.modeStore;
+  const modes = effectiveModeStore?.listModes();
+  const activeModeId = effectiveModeStore
+    ? effectiveModeStore.getModeOrDefault(activeThread.modeId).id
+    : activeThread.modeId || DEFAULT_ASSISTANT_MODE_ID;
+  const manuscriptEditPermission = getManuscriptEditPermissionState(
+    entry,
+    permissionStore ?? opts.manuscriptPermissionStore
+  );
+
   return {
     bookKey: entry.bookKey,
     bookId: entry.bookId,
     bookRoot: entry.bookRoot,
     bookTitle: entry.bookTitle,
-    activeThreadId: entry.store.getActiveThread().id,
+    activeThreadId: activeThread.id,
     threads: [...entry.store.getThreads()],
     activeThread: {
-      ...entry.store.getActiveThread(),
-      messages: [...entry.store.getActiveThread().messages]
+      ...activeThread,
+      modeId: activeModeId,
+      messages: [...activeThread.messages]
     },
     busy: entry.busy,
     requestId: entry.requestId,
@@ -287,6 +366,9 @@ export function buildBookRuntimeState(
     currentTargetLabel: targetIdentity.label,
     ...(info.cliProtocol ? { activeCliProtocol: info.cliProtocol } : {}),
     activeKbCount: activeMountCount + activeConnectorCount,
+    activeModeId,
+    ...(modes ? { modes } : {}),
+    manuscriptEditPermission,
     lastError: entry.lastError,
     pendingScopeSync: entry.pendingScopeSync
   };
@@ -326,54 +408,5 @@ export function syncBoardOrCardsOnFileChange(
     } catch {
       // ignore transient read failure
     }
-  }
-}
-
-export function recordEntryKbCitation(entry: BookEntry, citation: KbCitation): void {
-  const isToolRead = citation.source === "tool_read";
-  const exactIdx = entry.liveKbCitations.findIndex(
-    (c) =>
-      c.docId === citation.docId &&
-      c.paragraphStart === citation.paragraphStart &&
-      c.paragraphEnd === citation.paragraphEnd
-  );
-  if (exactIdx >= 0) {
-    const existing = entry.liveKbCitations[exactIdx];
-    if (isToolRead || existing.source !== "tool_read") {
-      entry.liveKbCitations[exactIdx] = {
-        ...existing,
-        ...citation,
-        source: isToolRead ? "tool_read" : existing.source ?? citation.source
-      };
-    }
-    return;
-  }
-
-  if (isToolRead) {
-    // Upgrade an auto-retrieved placeholder for the same document (for notes, or same-doc first read)
-    const autoIdx = entry.liveKbCitations.findIndex(
-      (c) => c.docId === citation.docId && c.source !== "tool_read"
-    );
-    if (autoIdx >= 0) {
-      entry.liveKbCitations[autoIdx] = citation;
-      return;
-    }
-    if (entry.liveKbCitations.length >= 10) {
-      const evictIdx = entry.liveKbCitations.findIndex((c) => c.source !== "tool_read");
-      if (evictIdx >= 0) {
-        entry.liveKbCitations.splice(evictIdx, 1);
-      } else {
-        return;
-      }
-    }
-    entry.liveKbCitations.push(citation);
-    return;
-  }
-
-  if (
-    !entry.liveKbCitations.some((c) => c.docId === citation.docId) &&
-    entry.liveKbCitations.length < 8
-  ) {
-    entry.liveKbCitations.push(citation);
   }
 }

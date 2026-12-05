@@ -6,21 +6,35 @@ import {
   rmSync
 } from "node:fs";
 import { join, resolve } from "node:path";
-import type {
-  AssistantCheckpoint,
-  AssistantFileChange,
-  AssistantMessage,
-  AssistantThreadDetail,
-  AssistantThreadSummary,
-  FileWriteSnapshot
+import {
+  DEFAULT_ASSISTANT_MODE_ID,
+  type AssistantCheckpoint,
+  type AssistantFileChange,
+  type AssistantMessage,
+  type AssistantThreadDetail,
+  type AssistantThreadSummary,
+  type FileWriteSnapshot
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import type { VaultBookAdapter } from "../book/vault-book-adapter";
 import {
+  assertSafeThreadId,
+  isSafeThreadId,
+  resolveIntegrityKey,
+  resolveStrictThreadFilePath
+} from "./integrity-seal";
+import {
   atomicWriteJson,
+  buildCheckpointRecord,
   createThreadRecord,
   deriveThreadTitle,
-  planCheckpointUndoRestores
+  isManuscriptRelPath,
+  isTrustedManuscriptCheckpoint,
+  loadThreadsIndexSafe,
+  loadVerifiedCheckpointsFile,
+  markThreadFileChangesUndone,
+  planCheckpointUndoRestores,
+  writeSignedCheckpointsFile
 } from "./session-record-helpers";
 
 export { deriveThreadTitle };
@@ -33,30 +47,37 @@ interface ThreadsIndexFile {
   threads: AssistantThreadSummary[];
 }
 
-interface CheckpointsFile {
-  version: 1;
-  items: AssistantCheckpoint[];
+export interface AssistantSessionStoreOptions {
+  checkpointsDir?: string;
+  bookRoot?: string | null;
+  integrityKey?: Buffer;
 }
 
-/**
- * Per-book isolated session persistence (`threads/*.json` + rolling 60 `checkpoints.json`).
- */
 export class AssistantSessionStore {
   readonly sessionDir: string;
   readonly threadsDir: string;
   readonly threadsIndexPath: string;
   readonly checkpointsPath: string;
+  readonly isolatedCheckpoints: boolean;
+  readonly bookRoot: string | null;
+  private readonly integrityKey: Buffer;
 
   private threads: AssistantThreadSummary[] = [];
   private activeThreadId = "";
   private activeThread!: AssistantThreadDetail;
   private checkpoints: AssistantCheckpoint[] = [];
 
-  constructor(sessionDir: string) {
+  constructor(sessionDir: string, options: AssistantSessionStoreOptions = {}) {
     this.sessionDir = resolve(sessionDir);
     this.threadsDir = join(this.sessionDir, "threads");
     this.threadsIndexPath = join(this.sessionDir, "threads.json");
-    this.checkpointsPath = join(this.sessionDir, "checkpoints.json");
+    const isolatedDir = options.checkpointsDir ? resolve(options.checkpointsDir) : null;
+    this.isolatedCheckpoints = Boolean(isolatedDir && isolatedDir !== this.sessionDir);
+    this.checkpointsPath = isolatedDir
+      ? join(isolatedDir, "checkpoints.json")
+      : join(this.sessionDir, "checkpoints.json");
+    this.bookRoot = options.bookRoot ?? null;
+    this.integrityKey = options.integrityKey ?? resolveIntegrityKey(null);
     this.loadFromDisk();
   }
 
@@ -64,6 +85,7 @@ export class AssistantSessionStore {
     id?: string;
     title?: string;
     modelId?: string;
+    modeId?: string;
     lastTargetSignature?: string;
     lastTargetLabel?: string;
     acpSessionId?: string | null;
@@ -75,61 +97,61 @@ export class AssistantSessionStore {
 
   private loadFromDisk(): void {
     mkdirSync(this.threadsDir, { recursive: true });
+    const indexed = loadThreadsIndexSafe(this.threadsIndexPath);
+    if (indexed) {
+      this.threads = indexed.threads;
+      this.activeThreadId = indexed.activeThreadId;
+      this.activeThread = this.readThreadFile(this.activeThreadId);
+    } else {
+      const fresh = this.createThreadObject();
+      this.activeThread = fresh;
+      this.activeThreadId = fresh.id;
+      this.threads = [{ id: fresh.id, title: fresh.title, createdAt: fresh.createdAt, updatedAt: fresh.updatedAt, messageCount: 0 }];
+      atomicWriteJson(resolveStrictThreadFilePath(this.sessionDir, this.threadsDir, fresh.id), fresh);
+      this.saveThreadsIndex();
+    }
 
+    const validThreadIdSet = new Set(this.threads.map((t) => t.id));
     if (existsSync(this.checkpointsPath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(this.checkpointsPath, "utf8")) as Partial<CheckpointsFile>;
-        if (Array.isArray(parsed.items)) {
-          this.checkpoints = parsed.items.slice(-MAX_ROLLING_CHECKPOINTS);
-        }
-      } catch {
-        this.checkpoints = [];
-      }
+      const loaded = loadVerifiedCheckpointsFile({
+        filePath: this.checkpointsPath,
+        expectedBookRoot: this.bookRoot,
+        fromIsolatedLedger: this.isolatedCheckpoints,
+        integrityKey: this.integrityKey,
+        maxItems: MAX_ROLLING_CHECKPOINTS
+      });
+      this.checkpoints = loaded.items;
+      if (loaded.changed) this.saveCheckpoints();
+    } else if (this.isolatedCheckpoints) {
+      // Never migrate manuscript checkpoints or unindexed thread IDs from untrusted CLI cwd
+      const migrated = loadVerifiedCheckpointsFile({
+        filePath: join(this.sessionDir, "checkpoints.json"),
+        expectedBookRoot: this.bookRoot,
+        fromIsolatedLedger: false,
+        integrityKey: this.integrityKey,
+        maxItems: MAX_ROLLING_CHECKPOINTS,
+        allowedThreadIds: validThreadIdSet
+      });
+      this.checkpoints = migrated.items;
+      if (this.checkpoints.length > 0) this.saveCheckpoints();
     }
-
-    if (existsSync(this.threadsIndexPath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(this.threadsIndexPath, "utf8")) as Partial<ThreadsIndexFile>;
-        if (Array.isArray(parsed.threads) && parsed.threads.length > 0) {
-          this.threads = parsed.threads;
-          const candidateId = parsed.activeThreadId ?? parsed.threads[0].id;
-          this.activeThreadId = this.threads.some((t) => t.id === candidateId)
-            ? candidateId
-            : this.threads[0].id;
-          this.activeThread = this.readThreadFile(this.activeThreadId);
-          return;
-        }
-      } catch {
-        // recreate fresh index below
-      }
-    }
-
-    const fresh = this.createThreadObject();
-    this.activeThread = fresh;
-    this.activeThreadId = fresh.id;
-    this.threads = [
-      {
-        id: fresh.id,
-        title: fresh.title,
-        createdAt: fresh.createdAt,
-        updatedAt: fresh.updatedAt,
-        messageCount: 0
-      }
-    ];
-    atomicWriteJson(join(this.threadsDir, `${fresh.id}.json`), fresh);
-    this.saveThreadsIndex();
   }
 
   private readThreadFile(threadId: string): AssistantThreadDetail {
-    const file = join(this.threadsDir, `${threadId}.json`);
+    const safeId = assertSafeThreadId(threadId);
+    const file = resolveStrictThreadFilePath(this.sessionDir, this.threadsDir, safeId);
     if (existsSync(file)) {
       try {
         const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<AssistantThreadDetail>;
         return {
-          id: parsed.id ?? threadId,
+          id: safeId,
           title: parsed.title ?? "新对话",
           createdAt: parsed.createdAt ?? new Date().toISOString(),
           updatedAt: parsed.updatedAt ?? new Date().toISOString(),
+          modeId:
+            typeof parsed.modeId === "string" && parsed.modeId.trim()
+              ? parsed.modeId.trim()
+              : DEFAULT_ASSISTANT_MODE_ID,
           ...(parsed.modelId ? { modelId: parsed.modelId } : {}),
           ...(parsed.lastTargetSignature ? { lastTargetSignature: parsed.lastTargetSignature } : {}),
           ...(parsed.lastTargetLabel ? { lastTargetLabel: parsed.lastTargetLabel } : {}),
@@ -141,7 +163,7 @@ export class AssistantSessionStore {
         // fallback create new
       }
     }
-    const created = this.createThreadObject({ id: threadId });
+    const created = this.createThreadObject({ id: safeId });
     this.saveThread(created);
     return created;
   }
@@ -155,12 +177,10 @@ export class AssistantSessionStore {
     atomicWriteJson(this.threadsIndexPath, data);
   }
 
-  private saveCheckpoints(): void {
-    if (this.checkpoints.length > MAX_ROLLING_CHECKPOINTS) {
-      this.checkpoints = this.checkpoints.slice(-MAX_ROLLING_CHECKPOINTS);
-    }
-    const data: CheckpointsFile = { version: 1, items: this.checkpoints };
-    atomicWriteJson(this.checkpointsPath, data);
+  private saveCheckpoints(nextItems?: AssistantCheckpoint[]): void {
+    const list = (nextItems ?? this.checkpoints).slice(-MAX_ROLLING_CHECKPOINTS);
+    writeSignedCheckpointsFile(this.checkpointsPath, list, this.bookRoot, this.integrityKey);
+    this.checkpoints = list;
   }
 
   getThreads(): AssistantThreadSummary[] {
@@ -176,22 +196,25 @@ export class AssistantSessionStore {
   }
 
   saveThread(thread: AssistantThreadDetail = this.activeThread): void {
+    const safeId = assertSafeThreadId(thread.id);
+    thread.id = safeId;
     thread.updatedAt = new Date().toISOString();
-    const meta = this.threads.find((t) => t.id === thread.id);
+    const meta = this.threads.find((t) => t.id === safeId);
     if (meta) {
       meta.title = thread.title;
       meta.updatedAt = thread.updatedAt;
       meta.messageCount = thread.messages.length;
       meta.modelId = thread.modelId;
     }
-    atomicWriteJson(join(this.threadsDir, `${thread.id}.json`), thread);
+    atomicWriteJson(resolveStrictThreadFilePath(this.sessionDir, this.threadsDir, safeId), thread);
     this.saveThreadsIndex();
   }
 
-  createThread(opts: { title?: string; modelId?: string } = {}): AssistantThreadDetail {
+  createThread(opts: { title?: string; modelId?: string; modeId?: string } = {}): AssistantThreadDetail {
     const created = this.createThreadObject({
       title: opts.title,
-      modelId: opts.modelId ?? this.activeThread.modelId
+      modelId: opts.modelId ?? this.activeThread.modelId,
+      modeId: opts.modeId ?? DEFAULT_ASSISTANT_MODE_ID
     });
     this.threads.unshift({
       id: created.id,
@@ -236,12 +259,13 @@ export class AssistantSessionStore {
   }
 
   deleteThread(threadId: string): AssistantThreadDetail {
-    const idx = this.threads.findIndex((t) => t.id === threadId);
+    const safeId = assertSafeThreadId(threadId);
+    const idx = this.threads.findIndex((t) => t.id === safeId);
     if (idx === -1) {
       throw new SandboxError("THREAD_NOT_FOUND", `找不到指定的对话线程: ${threadId}`);
     }
     this.threads.splice(idx, 1);
-    rmSync(join(this.threadsDir, `${threadId}.json`), { force: true });
+    rmSync(resolveStrictThreadFilePath(this.sessionDir, this.threadsDir, safeId), { force: true });
 
     if (this.threads.length === 0) {
       return this.createThread();
@@ -254,45 +278,65 @@ export class AssistantSessionStore {
     return this.activeThread;
   }
 
-  recordCheckpoint(diff: FileWriteSnapshot, summary = ""): {
-    checkpoint: AssistantCheckpoint;
-    fileChange: AssistantFileChange;
-  } {
+  stagePendingCheckpoint(
+    meta: { relPath: string; existedBefore: boolean; beforeContent: string; afterContent: string },
+    summary = ""
+  ): { changeId: string } {
     const changeId = randomUUID();
-    const now = new Date().toISOString();
-    const finalSummary =
-      summary.trim() || (diff.existedBefore ? `更新 ${diff.relPath}` : `新建 ${diff.relPath}`);
-
-    const checkpoint: AssistantCheckpoint = {
+    const staged = buildCheckpointRecord({
       changeId,
       threadId: this.activeThreadId,
-      relPath: diff.relPath,
-      existedBefore: diff.existedBefore,
-      beforeContent: diff.beforeContent,
-      afterContent: diff.afterContent,
-      addedLines: diff.addedLines,
-      removedLines: diff.removedLines,
-      diffLines: diff.diffLines,
-      undone: false,
-      summary: finalSummary,
-      createdAt: now
-    };
+      bookRoot: this.bookRoot,
+      ...meta,
+      summary,
+      pending: true
+    });
+    // Persist to disk FIRST; only publish into in-memory ledger after disk write succeeds
+    this.saveCheckpoints([...this.checkpoints, staged]);
+    return { changeId };
+  }
 
-    this.checkpoints.push(checkpoint);
-    this.saveCheckpoints();
+  abortPendingCheckpoint(changeId: string): void {
+    const next = this.checkpoints.filter((c) => !(c.changeId === changeId && c.pending));
+    if (next.length !== this.checkpoints.length) this.saveCheckpoints(next);
+  }
 
-    const fileChange: AssistantFileChange = {
+  recordCheckpoint(
+    diff: FileWriteSnapshot,
+    summary = "",
+    stagedChangeId?: string
+  ): { checkpoint: AssistantCheckpoint; fileChange: AssistantFileChange } {
+    const existingIdx = stagedChangeId
+      ? this.checkpoints.findIndex((c) => c.changeId === stagedChangeId)
+      : -1;
+    const changeId = existingIdx >= 0 ? stagedChangeId! : randomUUID();
+    const checkpoint = buildCheckpointRecord({
       changeId,
-      relPath: diff.relPath,
-      existedBefore: diff.existedBefore,
-      addedLines: diff.addedLines,
-      removedLines: diff.removedLines,
-      diffLines: diff.diffLines,
-      undone: false,
-      summary: finalSummary
-    };
+      threadId: this.activeThreadId,
+      bookRoot: this.bookRoot,
+      ...diff,
+      summary,
+      createdAt: existingIdx >= 0 ? this.checkpoints[existingIdx].createdAt : undefined
+    });
 
-    return { checkpoint, fileChange };
+    const next = [...this.checkpoints];
+    if (existingIdx >= 0) next[existingIdx] = checkpoint;
+    else next.push(checkpoint);
+    this.saveCheckpoints(next);
+
+    return {
+      checkpoint,
+      fileChange: {
+        changeId,
+        relPath: diff.relPath,
+        existedBefore: diff.existedBefore,
+        addedLines: diff.addedLines,
+        removedLines: diff.removedLines,
+        diffLines: diff.diffLines,
+        undone: false,
+        summary: checkpoint.summary
+      }
+    };
   }
 
   /**
@@ -344,11 +388,32 @@ export class AssistantSessionStore {
     if (toUndo.length === 0) {
       throw new SandboxError("CHECKPOINT_ALREADY_UNDONE", "该修改快照已被撤回");
     }
+    if (toUndo.some((cp) => cp.pending)) {
+      throw new SandboxError(
+        "CHECKPOINT_CONFLICT",
+        "存在未完成确认或对账冲突的修改快照，请通过时光机人工核对后恢复"
+      );
+    }
 
-    const plannedRestores = planCheckpointUndoRestores(toUndo, adapter);
+    const touchesManuscript = toUndo.some((cp) => isManuscriptRelPath(cp.relPath));
+    if (
+      touchesManuscript &&
+      !toUndo.every((cp) =>
+        isTrustedManuscriptCheckpoint(cp, adapter.bookRoot, this.isolatedCheckpoints)
+      )
+    ) {
+      throw new SandboxError(
+        "UNTRUSTED_CHECKPOINT",
+        "检测到来源不可信或归属不匹配的正文修改记录，已中止自动撤回"
+      );
+    }
+
+    const plannedRestores = planCheckpointUndoRestores(toUndo, adapter, {
+      allowManuscriptWrite: touchesManuscript
+    });
 
     for (const restore of plannedRestores) {
-      adapter.restoreSnapshot(restore);
+      adapter.restoreSnapshot(restore, { allowManuscriptWrite: touchesManuscript });
     }
 
     for (const cp of toUndo) {
@@ -357,31 +422,17 @@ export class AssistantSessionStore {
     this.saveCheckpoints();
 
     const undoneSet = new Set(toUndo.map((c) => c.changeId));
+    const knownThreadIds = new Set(this.threads.map((t) => t.id));
     const touchedThreads = new Set([
       this.activeThreadId,
-      ...toUndo.map((c) => c.threadId).filter(Boolean)
+      ...toUndo.map((c) => c.threadId).filter((tid) => isSafeThreadId(tid) && knownThreadIds.has(tid))
     ]);
 
     for (const tid of touchedThreads) {
       const thread = tid === this.activeThreadId ? this.activeThread : this.readThreadFile(tid);
-      let modified = false;
-      for (const msg of thread.messages) {
-        if (!Array.isArray(msg.fileChanges)) continue;
-        for (const fc of msg.fileChanges) {
-          if (undoneSet.has(fc.changeId) && !fc.undone) {
-            fc.undone = true;
-            modified = true;
-          }
-        }
-      }
-      if (modified) {
-        this.saveThread(thread);
-      }
+      if (markThreadFileChangesUndone(thread, undoneSet)) this.saveThread(thread);
     }
 
-    return {
-      undoneIds: Array.from(undoneSet),
-      relPath: target.relPath
-    };
+    return { undoneIds: Array.from(undoneSet), relPath: target.relPath };
   }
 }

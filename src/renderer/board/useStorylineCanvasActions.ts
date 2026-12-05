@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type {
   BookCard,
   BookCardColor,
@@ -70,6 +70,10 @@ export function useStorylineCanvasActions({
   const setPromptDialog = useWorkspaceStore((s) => s.setPromptDialog);
   const patchBoard = useBoardStore((s) => s.patchBoard);
   const summariesByRelPath = useBoardStore((s) => s.summariesByRelPath);
+  const selectedPlacementIdsRef = useRef(selectedPlacementIds);
+  selectedPlacementIdsRef.current = selectedPlacementIds;
+  const editingPlacementIdRef = useRef(editingPlacementId);
+  editingPlacementIdRef.current = editingPlacementId;
 
   const isSameLoadedBook = useCallback(
     () => isSameLoadedBookRoot(activeBook.bookRoot),
@@ -177,7 +181,7 @@ export function useStorylineCanvasActions({
 
   const handleRemovePlacement = useCallback(
     (placementId: string) => {
-      if (editingPlacementId === placementId) setEditingPlacementId(null);
+      if (editingPlacementIdRef.current === placementId) setEditingPlacementId(null);
       setInlineEditPlacementId?.(null);
       setSelectedPlacementIds((prev) => prev.filter((id) => id !== placementId));
       void patchBoard([{ op: "deletePlacement", pageId: page.id, id: placementId }], (prev) =>
@@ -188,14 +192,14 @@ export function useStorylineCanvasActions({
         }))
       );
     },
-    [editingPlacementId, page.id, patchBoard, setEditingPlacementId, setInlineEditPlacementId, setSelectedPlacementIds]
+    [page.id, patchBoard, setEditingPlacementId, setInlineEditPlacementId, setSelectedPlacementIds]
   );
 
   const handleRemoveSelectedPlacements = useCallback(
     (ids?: readonly string[]) => {
-      const targetIds = new Set(ids ?? selectedPlacementIds);
+      const targetIds = new Set(ids ?? selectedPlacementIdsRef.current);
       if (targetIds.size === 0) return;
-      if (editingPlacementId && targetIds.has(editingPlacementId)) {
+      if (editingPlacementIdRef.current && targetIds.has(editingPlacementIdRef.current)) {
         setEditingPlacementId(null);
       }
       setInlineEditPlacementId?.(null);
@@ -214,7 +218,7 @@ export function useStorylineCanvasActions({
       );
       flashStatus(`已从画布移除 ${targetIds.size} 张卡片（卡片盒原件保留）`);
     },
-    [editingPlacementId, flashStatus, page, patchBoard, selectedPlacementIds, setEditingPlacementId, setInlineEditPlacementId, setSelectedPlacementIds]
+    [flashStatus, page, patchBoard, setEditingPlacementId, setInlineEditPlacementId, setSelectedPlacementIds]
   );
 
   const handleDeleteCardFromBox = useCallback(
@@ -229,7 +233,7 @@ export function useStorylineCanvasActions({
           void (async () => {
             const ok = await useCardStore.getState().deleteCard(card.id);
             if (!ok || !isSameLoadedBook()) return;
-            if (editingPlacementId === placementId) setEditingPlacementId(null);
+            if (editingPlacementIdRef.current === placementId) setEditingPlacementId(null);
             const latestPage =
               useBoardStore.getState().board?.pages.find((p) => p.id === page.id) ?? page;
             const removedIds = new Set(
@@ -257,7 +261,7 @@ export function useStorylineCanvasActions({
         }
       });
     },
-    [editingPlacementId, flashStatus, isSameLoadedBook, page, patchBoard, setEditingPlacementId, setPromptDialog, setSelectedPlacementIds]
+    [flashStatus, isSameLoadedBook, page, patchBoard, setEditingPlacementId, setPromptDialog, setSelectedPlacementIds]
   );
 
   const handleResizeNodeLive = useCallback(

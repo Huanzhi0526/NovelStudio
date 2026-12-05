@@ -6,6 +6,10 @@ import type { KbCitation } from "./kb-types";
 import type { ReferenceSearchResult } from "./m5-types";
 import type { ExpansionTriggerSyntax, LineDiffOp, ToolStepLike } from "./types";
 import type {
+  AssistantManuscriptPermissionState,
+  AssistantModeSpec
+} from "./assistant-mode-types";
+import type {
   AiChannelTarget,
   CliProtocol,
   HarnessId,
@@ -14,6 +18,7 @@ import type {
 } from "./agent-channel-types";
 
 export * from "./agent-channel-types";
+export * from "./assistant-mode-types";
 
 export interface AssistantActiveDocument {
   relPath: string;
@@ -32,6 +37,9 @@ export interface SkillPackageInfo {
   enabledGlobally: boolean;
   enabledForBook: boolean | null;
   effectiveEnabled: boolean;
+  builtInPreset?: boolean;
+  customizedFromPreset?: boolean;
+  presetModeId?: string;
 }
 
 export interface SkillsOverviewState {
@@ -97,6 +105,7 @@ export interface AssistantThreadDetail {
   createdAt: string;
   updatedAt: string;
   modelId?: string;
+  modeId?: string;
   lastTargetSignature?: string;
   lastTargetLabel?: string;
   acpSessionId: string | null;
@@ -107,6 +116,9 @@ export interface AssistantThreadDetail {
 export interface AssistantCheckpoint {
   changeId: string;
   threadId: string;
+  bookRoot?: string;
+  origin?: "controlled-tool";
+  pending?: boolean;
   relPath: string;
   existedBefore: boolean;
   beforeContent: string;
@@ -160,6 +172,9 @@ export interface AssistantRuntimeState {
   currentTargetLabel?: string;
   activeCliProtocol?: CliProtocol;
   activeKbCount?: number;
+  activeModeId?: string;
+  modes?: AssistantModeSpec[];
+  manuscriptEditPermission?: AssistantManuscriptPermissionState;
   lastError: { code?: string; message: string } | null;
   pendingScopeSync: boolean;
 }
@@ -236,6 +251,7 @@ export interface AssistantSendPayload extends AssistantBookScopePayload {
   }>;
   activeDocument?: AssistantActiveDocument;
   kbPriorityEnabled?: boolean;
+  modeId?: string;
   modelId?: string;
   requestId?: string;
 }
@@ -246,5 +262,6 @@ export interface ExpansionGlobalPreferences {
   quickMode: boolean;
   defaultLength: ExpansionTargetLength;
   autoIncludeMaterials: boolean;
+  stylePrompt?: string;
   selectionQuickActions?: SelectionQuickAction[];
 }
