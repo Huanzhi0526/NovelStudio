@@ -4,7 +4,7 @@
 
 ## 当前状态快照（2026-12-05）
 
-- **当前版本**：**`v0.8.0`**（研发、安全加固与 GPT Sol 独立复审 `PASS` 已完成，进入 Stage 4 跨平台发版上线）
+- **当前版本**：**`v0.8.0` 已正式发布**，注解标签对象 `b6a3fc3` 指向提交 `b22fd60`。三端 CI、四目标打包及 11 项线上资产验收均已通过。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.8.0) · [完整变更](https://github.com/Huanzhi0526/NovelStudio/compare/v0.7.1...v0.8.0) · [CI #47509541532](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47509541532) · [Release #47509544114](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47509544114)
 - **核心工程基线**：
   - 许可证合规：`npm run check-licenses`（692 包，0 违规）
   - 测试与类型：`npm run typecheck` 0 错；Vitest **57 套 / 296 项用例**全绿
@@ -36,7 +36,6 @@
 
 ## 已知观察项与下一阶段入口
 
-- **待发版收尾（Stage 4）**：推送 `main` 与 `v0.8.0` 注解标签，由 GPT Sol 完成三端 CI、四目标打包、GitHub Release 资产双哈希校验，并将最终线上链接与 SHA-256 表回填至 [`docs/releases/v0.8.0.md`](docs/releases/v0.8.0.md) 与本文件顶部快照。
 - **后续迭代观察项**：
   1. 收集 `v0.8.0` 真实创作试用反馈（5 大创作模式与 4 套内置技能的实战效果、受控正文改写协作流畅度、手风琴目录树与扩写常驻文风体验），归档至 `docs/feedback/v0.8.0.md`。
 
