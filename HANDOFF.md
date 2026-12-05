@@ -3,6 +3,8 @@
 > 记录各 Milestone 进展、核心技术决策、验证结果与下一步待办。
 
 ## 当前所处阶段
+- **`v0.7.1`（全面防屎山模块化重构、体积瘦身、性能与安全隔离加固版）已完成本地全量开发、GPT Sol 跨模型最终验收（`PASS`）与本地门禁，即将进入 Stage 4 跨平台打包与发版**：
+  - 关联文档：[v0.7.0 工程体检清单](docs/feedback/v0.7.0.md) · [v0.7.1 优化与重构方案](docs/plans/v0.7.1.md) · [v0.7.1 发布记录](docs/releases/v0.7.1.md)
 - **`v0.7.0` 已于 2026-12-04 正式发布**，注解标签指向 `099822384ea868d26def0d8b50bc5747de7c06b6`。三端 CI、四目标打包和发布任务通过，11 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.7.0) · [CI #47175771880](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175771880) · [Release #47175779582](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47175779582) · [发布记录](docs/releases/v0.7.0.md)
 - **`v0.6.0` 已于 2026-12-03 正式发布**，注解标签指向 `564cea0c4db9cb9503bda8e415c3e44d76591024`。三端 CI、四目标打包和发布任务通过，10 项资产均已核验。 [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.6.0) · [CI #47081047416](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081047416) · [Release #47081053953](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47081053953) · [发布记录](docs/releases/v0.6.0.md)
 - `v0.6.0` 需求、方案与架构决策见 [v0.5.0 使用反馈](docs/feedback/v0.5.0.md) · [v0.6.0 开发方案](docs/plans/v0.6.0.md) · [ADR 0006](docs/adr/0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md)。
@@ -10,6 +12,18 @@
 - **`v0.4.0` 已于 2026-12-02 正式发布**，三端 CI、四目标打包和发布任务通过，10 项资产的字节大小和 SHA-256 已确认。[GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.4.0) · [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835844897) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/46835850960) · [发布记录](docs/releases/v0.4.0.md)
 - 历史需求与架构决策见 [v0.4.0 使用反馈](docs/feedback/v0.4.0.md) · [v0.5.0 开发方案](docs/plans/v0.5.0.md) · [ADR 0005（书架主页、一等公民卡片盒、白板 v3 与右侧多功能侧栏）](docs/adr/0005-bookshelf-home-first-class-cards-and-right-utility-rail.md)。
 - **发版方式**：更新 `package.json` / `package-lock.json` / `src/shared/brand.ts` 的 `version` 后推送 `main` 与 `vX.Y.Z` 标签。GitHub Actions 强制校验标签与 `package.json` 版本一致，在对应架构 runner 上执行四目标打包，以 `--strict` 校验并生成 `release-meta.json` 与 `latest.yml` / `latest-linux.yml` 及 `.blockmap` 完整性。
+
+## v0.7.1 里程碑交付记录（2026-12-05）
+
+### v0.7.1 Stage 1（M1 瘦身与懒加载 / M2 缺陷清零 / M3 性能优化 / M4 全仓模块化拆分）
+- **M1 打包体积瘦身与首屏懒加载**：移除死组件 `BasicMarkdownPane.tsx`，完成 `lucide-react` → `@phosphor-icons/react` 全量替换并移除未用依赖（`lucide-react`、`@dnd-kit/core`、`@lezer/markdown`）；将 `package.json` 的 `dependencies` 收敛为 4 个主进程运行时外部依赖（`chardet`、`chokidar`、`electron-updater`、`jszip`），并排除主进程冗余外置依赖；按需懒加载重型视图/弹窗及 `dockview/dist/styles/dockview.css`（161.37 KB），修正 `electron.vite.config.ts` 中 `vendor-graph` 分包规则避免 `vendor-xyflow` 误牵连图谱依赖。实测 `app.asar` 由 **`144 MB` 降至 `35 MB`（-75.7%）**，渲染端首屏入口 JS 压缩至 **`6.54 KB`**。
+- **M2–M3 核心缺陷修复与运行态优化**：修复旧版 `.canvas` 迁移预算截断与原地修复重导入、外部知识库 HTTP/SQLite 边界、Claude CLI 混合流式去重与词边界保真、等长编辑下首现双链高亮失效，以及主进程/编辑器滚动防抖与草稿 O(1) 哈希查询优化。
+- **M4 全仓防屎山模块化拆分与架构门禁**：将主进程装配拆至 `src/main/bootstrap/` 与 `src/main/utils/`，将 `src/preload/` 按 5 个领域拆分，并将全仓超长 TS/TSX 与 7 份巨石 CSS 拆分至 **`<= 450` 行**；通过 `bookshelf-roots.ts` 与 `registerWorkspaceTabOpener` 彻底消除最后 2 条运行时循环依赖（**`0` 条循环依赖**）；升级 `tests/repo-hygiene.test.ts` 纳入单文件 `<= 460` 行上限、运行时外部依赖白名单与全量 `ipcMain.handle` 递归 `assertTrustedIpcSender` 静态校验。
+
+### v0.7.1 Stage 2 & Stage 3：GPT Sol 独立安全与系统验收（最终结论 `PASS`）
+- **副窗口统一角色与单书边界闭环**：在 `MainWindowManager` 与 `workspace-request-helpers.ts` 落地主窗 / 文件副窗 / 白板副窗统一鉴权；未登记窗口默认 fail-closed 拒绝；副窗口快照、重命名与 `workspace:changed` 广播严格按绑定 `bookRoot` 裁剪（保留白板副窗自身的 `.novel-studio/cards.json` 实时事件并屏蔽兄弟书与 `.git/config`）；所有副窗口边界核验采用 `samePathString` 直接比对已存储规范化路径（防止祖先目录符号链接重定向绕过）。
+- **防范围扩张与高权限隔离**：`remapPopoutFileBindings`、`remapPopoutBoardBinding` 与 `window:openPopout` 创建/复用路径严格继承并复验授权 `bookRoot`（按 `makePopoutFileKey` 隔离且复核 `matchesFilePopoutBinding`），即使多书库出现顶层 `正文/` 也不会将子书副窗扩大至整个书库或复用主窗宽作用域副窗；`assistant:*`、`skills:list`、`workspace:listTemplates` 与 `kb:progress` 限定主窗口；扩写 `requestId` 归一化防跨窗碰撞且 `expansion:chunk` 仅发往发起窗口；`DraftRecoveryStore.listForWorkspace(..., { onlyRelPath })` 改为 O(1) 哈希直查杜绝读取兄弟草稿。
+- **全量回归与门禁验证**：新增 `tests/v071-refactor-and-fixes.test.ts` 与 `tests/v071-review-fixes.test.ts`，本地门禁与 GPT Sol 独立复核全绿（`check-licenses` 692 包 0 违规、`typecheck` 0 errors、`vitest` **53/53 套件 277/277 用例全绿**、`electron-vite build` 与 `npm run package:dir` 通过、`app.asar` 35 MB、运行时循环依赖 0）。
 
 ## v0.7.0 里程碑交付记录（2026-12-04）
 

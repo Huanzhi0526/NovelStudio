@@ -94,7 +94,7 @@ npm run package:mac     # macOS arm64 / x64 DMG 镜像
 - **三级安全自动更新**：内置多源安全更新底座（支持「智能加速 / 自有官网主源 / 仅 GitHub 官方源」三策略与自定义 HTTPS 地址），启动 2.5 秒后静默检查并在书架主页顶部展示可折叠更新横幅；内置连接超时与低速熔断自动切源，所有通过镜像下载的安装包必须通过权威清单 SHA-512 本地流式校验后方可安装（未核验镜像仅引导至 GitHub Releases 手动下载），重启安装前自动检查并保存全部窗口未保存草稿。
   - **Windows（NSIS 安装包）与 Linux（AppImage）**：经权威清单 `release-meta.json` / `latest.yml` / `latest-linux.yml` 核验后，支持高速节点下载与本地 SHA-512 校验，应用内静默覆盖安装并自动重启。
   - **macOS（无签名开源 DMG）与 Linux `.deb`**：应用内检测新版本并展示更新日志，一键打开对应高速下载通道或 GitHub Release 下载页覆盖安装（保留全部本地书库与配置）。
-- **触发新版发布**：更新 `package.json`（及 `package-lock.json`、`src/shared/brand.ts`）中的 `version` 并推送 `vX.Y.Z` 标签（如 `git tag -a v0.7.0 -m "Release v0.7.0 (Centaurea)" && git push origin v0.7.0`）。GitHub Actions 强制校验标签与包版本一致，并在 Windows x64、Linux x64、macOS arm64 和 macOS x64 上执行完整门禁、构建安装包、以 `--strict` 模式生成并核验 `release-meta.json` 与 `latest*.yml` 后自动发布 GitHub Release。
+- **触发新版发布**：更新 `package.json`（及 `package-lock.json`、`src/shared/brand.ts`）中的 `version` 并推送 `vX.Y.Z` 标签（如 `git tag -a v0.7.1 -m "Release v0.7.1 (Centaurea)" && git push origin v0.7.1`）。GitHub Actions 强制校验标签与包版本一致，并在 Windows x64、Linux x64、macOS arm64 和 macOS x64 上执行完整门禁、构建安装包、以 `--strict` 模式生成并核验 `release-meta.json` 与 `latest*.yml` 后自动发布 GitHub Release。
 
 ---
 
@@ -114,9 +114,9 @@ novel-studio-app/
 ├── src/
 │   ├── shared/              # 零 Node/DOM 依赖的三端共享契约、品牌常量、卡片与白板 v3 契约、首现双链 Trie 匹配器及纯文本算法
 │   ├── main/                # Electron 主进程（单例锁/看门狗）、SecretVault、书架聚合、沙盒 FS、独立卡片与伏笔存储、通用 API 连接池、Pi/CLI 引擎、31 工具 MCP 与知识库/参考书架
-│   ├── preload/             # contextIsolation: true 的安全 IPC 桥（window.novelApi）
-│   └── renderer/            # React 19 书架主页与多书标签写作工作台、无源码感 CM6 编辑器、一等卡片盒与悬浮便签、统一白板引擎、Codex 风右侧助手与去默认风公共控件库
-└── tests/                   # 51 套 Vitest 自动化测试套件（257 用例，os.tmpdir() 隔离 + 三级安全更新、白板原位直编与多目录导出、回收站删书与按书 KB、国产 CLI、单例周期、自动双链、仓库卫生、解耦架构、全量 IPC 鉴权与跨模型安全回归门禁）
+│   ├── preload/             # contextIsolation + sandbox: true 的领域拆分安全 IPC 桥（window.novelApi）
+│   └── renderer/            # React 19 书架主页与按需懒加载多书标签写作工作台、无源码感 CM6 编辑器、一等卡片盒与悬浮便签、统一白板引擎、Codex 风右侧助手与去默认风公共控件库
+└── tests/                   # 53 套 Vitest 自动化测试套件（277 用例，os.tmpdir() 隔离 + v0.7.1 架构与安全隔离回归门禁、三级安全更新、白板原位直编与多目录导出、回收站删书与按书 KB、国产 CLI、单例周期、自动双链、仓库卫生/行数上限/依赖边界与全量 IPC 鉴权门禁）
 ```
 
 ---

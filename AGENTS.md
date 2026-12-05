@@ -15,9 +15,9 @@
 4. **MIT 协议纯净门禁**：严禁引入任何 `GPL`、`AGPL`、`LGPL`（静态/强传染）、`FCL`、`SSPL`、`BUSL` 或 `UNLICENSED`/`UNKNOWN` 依赖；每次新增依赖后必须通过 `npm run check-licenses`。
 5. **全跨平台零硬编码**：严禁出现仅限 Windows 的硬编码（如 `powershell.exe`、`reg.exe`、硬编码 `.exe` 后缀或反斜杠路径假设）；默认在 Linux 原生开发、测试与打包，同时兼顾 Windows 与 macOS。
 6. **零原生 C++ 编译依赖（`node:sqlite`）**：外部本地知识库 FTS5、传统参考书架与正文本地时光机统一使用 Node 22 / Electron 35 原生内置的 `node:sqlite`（`DatabaseSync`），严禁引入需 `node-gyp` / Python 编译的 `better-sqlite3` 等原生模块，保障三端纯 JS 打包稳定性。
-7. **轻量化纯 JS 打包与产物隔离**：主进程内置纯 TS **Pi Harness**（`@earendil-works/pi-agent-core` + `@earendil-works/pi-ai`），不再捆绑大体积外部 CLI 二进制（`electron-builder.yml` 保持零 `resources/bin` 依赖并排除已打包入 `out/main` 的冗余大型 SDK）；`release/` 与临时打包产物严禁进入 Git 跟踪。
-8. **品牌解耦、升级兼容与防屎山约束**：应用名称（`矢车菊` / `Centaurea`）、ID、更新源与稳定 `userData` 目录名（`APP_USER_DATA_DIR_NAME = "Novel Studio"`，保障跨版升级零数据丢失）统一定义在 `src/shared/brand.ts`；编辑器核心（`src/renderer/editor/`）与可插拔特性（`src/renderer/features/{expansion,foreshadow,entity-links}/`）严守单向插件解耦边界（由 `tests/repo-hygiene.test.ts` 静态门禁守护）；职责单一、类型严格（`strict: true`），单源码文件原则上控制在 `200 ~ 450` 行以内，杜绝巨石组件与上帝类。
-9. **视觉 Token、公共控件与 IPC 鉴权约定**：除 `src/renderer/styles/tokens.css` 外严禁在其他样式或 TSX 中硬编码主题色值；表单下拉/开关/勾选/拖拽导入区统一复用 `src/renderer/components/ui/`（`FlatSelect`/`SwitchToggle`/`MinimalCheck`/`DropZoneBox`，全局零原生 `<select>`），弹窗外壳统一复用 `ModalShell.tsx`，平台快捷键格式化复用 `shortcut-label.ts`；所有 `ipcMain.handle` 强制通过 `assertTrustedIpcSender`，书架/技能导入/外部连接器变更等高权限操作额外强制 `requireMainWindow: true`（缺失或非主窗时 fail-closed），跨窗口 `board:changed`/`cards:changed` 严格按 `bookRoot` 隔离广播。
+7. **轻量化纯 JS 打包与产物隔离**：主进程内置纯 TS **Pi Harness**（`@earendil-works/pi-agent-core` + `@earendil-works/pi-ai`），不再捆绑大体积外部 CLI 二进制；`package.json` 的 `dependencies` 严格仅保留 4 个主进程运行时外部依赖（`chardet`、`chokidar`、`electron-updater`、`jszip`），其余渲染端与已打包依赖一律置于 `devDependencies`（由 `tests/repo-hygiene.test.ts` 门禁守护）；`release/` 与临时打包产物严禁进入 Git 跟踪。
+8. **品牌解耦、升级兼容与防屎山约束**：应用名称（`矢车菊` / `Centaurea`）、ID、更新源与稳定 `userData` 目录名（`APP_USER_DATA_DIR_NAME = "Novel Studio"`，保障跨版升级零数据丢失）统一定义在 `src/shared/brand.ts`；编辑器核心（`src/renderer/editor/`）与可插拔特性（`src/renderer/features/{expansion,foreshadow,entity-links}/`）严守单向插件解耦边界；全仓 `.ts`/`.tsx`/`.css` 源码文件（`tokens.css` 与字体映射除外）严守 `<= 450` 行目标（`tests/repo-hygiene.test.ts` 强制门禁 `<= 460` 行）与零运行时循环依赖，杜绝巨石组件与上帝类。
+9. **视觉 Token、公共控件与 IPC 鉴权约定**：除 `src/renderer/styles/tokens.css` 外严禁在其他样式或 TSX 中硬编码主题色值；表单下拉/开关/勾选/拖拽导入区统一复用 `src/renderer/components/ui/`（`FlatSelect`/`SwitchToggle`/`MinimalCheck`/`DropZoneBox`，全局零原生 `<select>`），弹窗外壳统一复用 `ModalShell.tsx`，平台快捷键格式化复用 `shortcut-label.ts`；所有 `ipcMain.handle` 必须直接调用 `assertTrustedIpcSender`（由 `tests/repo-hygiene.test.ts` 递归扫描全仓校验），高权限与全局管理入口强制 `requireMainWindow: true`（缺失或非主窗时 fail-closed）；副窗口按存储的规范化 `bookRoot` 精确隔离（直接字符串比对 `samePathString` 防祖先符号链接漂移，重命名与 `window:openPopout` 严禁扩大作品范围），跨窗口事件广播严格按 `bookRoot` 或发起窗口隔离。
 
 ## 3. 目录与模块职责
 ```text
@@ -40,16 +40,18 @@ novel-studio-app/
 │   ├── main/
 │   │   ├── agent/           # 主进程内置 PiAssistantRunner、动态探测外部/自定义 CLI 驱动（cli-drivers/ 含 CodeBuddy & Qoder + acp-client + 8 档思考强度归一化 + 扩写全权限拒绝）、>=1 轮切模型即时交接（assistant-handoff.ts）、31 工具 HTTP MCP Server（含 5 项 card_* 工具）、Checkpoint、SkillsManager（安全暂存替换 + unsafeOriginalName 校验）
 │   │   ├── book/            # 沙盒 FS、单书索引与首现自动出入链（book-index.ts）、码字统计、伏笔旁路存储、独立卡片存储与排他建档多目录导出（card-store.ts）、白板 v1/v2→v3 与旧版 .canvas 有界幂等迁移（board-migration.ts）、新书主线白板引导模板（board-starter-template.ts）、大纲预设扫描（outline-scanner.ts）、关系图谱、时光机、顺序感知导出器与流式 ZIP 预算守卫
-│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/editor/foreshadow/cards/board/settings/assistant/m5/kb/kb-connector/session/updater，全量 assertTrustedIpcSender + 高权限 requireMainWindow + 副窗口单书 KB 精确隔离 + 串行切库/按根校验/回收站分级删书核验）
-│   │   ├── llm/             # 通用 API 连接池与实时 `/v1/models` 拉取（api-connection-manager.ts / api-connection-http.ts）、Pi 模型工厂（支持显式 off 关停/xhigh/max/Claude 自适应思考）、无状态 StatelessExpansionRunner 与 SSE 解析
+│   │   ├── bootstrap/       # 主进程装配与窗口生命周期管理（window-manager.ts / window-security-helpers.ts / ipc-wiring.ts / app-ipc.ts / workspace-sync-hooks.ts，统一主窗与文件/白板副窗角色隔离、防重命名/复用越权扩张）
+│   │   ├── ipc/             # 按领域拆分的 IPC 处理器（workspace/file-crud/bookshelf/editor/foreshadow/cards/board/settings/skills/assistant/m5/kb/kb-connector/session/updater，全量 assertTrustedIpcSender + 副窗口单书与单文件精确隔离 + 串行切库/按根校验/回收站分级删书核验）
+│   │   ├── llm/             # 通用 API 连接池与实时 `/v1/models` 拉取（api-connection-manager.ts / api-connection-http.ts / api-connection-prober.ts）、Pi 模型工厂（支持显式 off 关停/xhigh/max/Claude 自适应思考）、无状态 StatelessExpansionRunner 与 SSE 解析
 │   │   ├── reference/       # 全局只读资源池：外部「知识库」连接器（kb-connector-store.ts / kb-readonly-primitives.ts / kb-external-mcp.ts / kb-agent-onboarding.ts）+ 本地「参考书架」全文索引（kb-* + FTS5，新库默认 enabledByDefault=false 按书显式勾选）
-│   │   ├── updater/         # 三级多源安全自动更新服务（update-source-resolver.ts / verified-asset-downloader.ts / app-updater.ts：权威清单 SHA-512 锚定、逐跳防 SSRF 重定向与 DNS 校验、低速熔断切换节点、未核验镜像禁静默安装、NSIS/AppImage 安全覆盖重启）
-│   │   ├── window/          # 三端无原生菜单栏与一体化自定义顶栏 overlay 协调（window-chrome.ts）
-│   │   ├── workspace/       # 书架聚合/8 款海报默认封面校验/回收站分级防误删删书（bookshelf-catalog.ts）、双模式书库管理、跨文件搜索、chokidar 监听、旧版多书草稿/会话无损迁单书（draft-recovery-store.ts / workspace-session-store.ts）与设置迁移持久化
+│   │   ├── updater/         # 三级多源安全自动更新服务（update-source-resolver.ts / verified-asset-downloader.ts / verified-installer-launcher.ts / app-updater.ts：权威清单 SHA-512 锚定、逐跳防 SSRF 重定向与 DNS 校验、低速熔断切换节点、未核验镜像禁静默安装、NSIS/AppImage 安全覆盖重启）
+│   │   ├── utils/           # 主进程公共路径规范化与非漂移字符串比较工具（path-utils.ts：`canonicalizePath` / `sameCanonicalPath` / `samePathString`）
+│   │   ├── window/          # 三端无原生菜单栏与一体化自定义顶栏 overlay 协调（window-chrome.ts）及三态关闭协调器（close-coordinator.ts）
+│   │   ├── workspace/       # 书架聚合/8 款海报默认封面校验/回收站分级防误删删书（bookshelf-catalog.ts / bookshelf-roots.ts）、双模式书库管理、跨文件搜索、chokidar 监听、旧版多书草稿/会话无损迁单书（draft-recovery-store.ts / workspace-session-store.ts）与设置迁移持久化
 │   │   ├── single-instance.ts # 进程单例唤醒锁、窗口显示看门狗、辅助 SQLite 容错隔离与硬退出看门狗
 │   │   ├── secret-vault.ts  # safeStorage / AES-256-GCM 跨平台加密密钥库
-│   │   └── index.ts         # Electron 主进程入口（锁定 userData 为 Novel Studio）、单例锁与有界退出清理、按 bookRoot 隔离事件广播、双存储独立 KB 迁移、窗口关闭三态协调与外链拦截
-│   ├── preload/             # contextIsolation + sandbox: true 的安全 IPC 桥（window.novelApi + webUtils + clipboard）
+│   │   └── index.ts         # Electron 主进程精简入口（锁定 userData 为 Novel Studio、单例锁与 bootstrap 装配）
+│   ├── preload/             # contextIsolation + sandbox: true 的领域拆分安全 IPC 桥（index.ts + workspace/book/agent/kb/events-bridge.ts）
 │   └── renderer/
 │       ├── assets/          # 内置 8 款现代海报风默认封面 WebP 资产（default-covers/poster-01..08.webp）
 │       ├── assistant/       # Codex 风格右侧创作助手（极简扁平输入卡、单书知识库快捷勾选角标、无边框文档流消息、单行折叠思考/工具轨迹、/、@、Alt+L 胶囊、知识库优先开关与来源胶囊、charDiff 审阅、权威切模型交接提示条）
@@ -60,11 +62,11 @@ novel-studio-app/
 │       ├── editor/          # 无源码感 CM6 核心编辑器（顶部独立文档标题栏同步文件名 DocumentTitleHeader、永久隐藏 #/YAML、空行首行缩进光标对齐、行内高亮呼吸感内边距、四档字号与按字号折叠、6 色标记、默认思源黑体与留白稿纸横线、紧凑纵向右键菜单、出入链双栏面板 BacklinksPanel、EditorFeaturePlugin 插槽协议）
 │       ├── features/        # 可插拔独立特性模块（expansion 原位扩写 / foreshadow 伏笔标记与列表 / entity-links 全文首现自动双链与词条悬停卡片）
 │       ├── home/            # 启动「书架主页（BookshelfHomeView）」、顶部自动更新横幅（HomeUpdateBanner）、回收站分级删书确认弹窗（DeleteBookConfirmModal）、8 款海报默认封面与新建/导入弹窗
-│       ├── layout/          # 单层一体化顶栏（[书架]|[多书标签] 切换与防挤出限位）、Dockview 四区外壳（纯单书目录树、放大关闭钮、精简副栏对照）、最右侧多功能垂直窄轨、可拖拽调高底部白板抽屉与命令面板
+│       ├── layout/          # 单层一体化顶栏（[书架]|[多书标签] 切换与防挤出限位）、按需懒加载 Dockview 四区外壳（纯单书目录树、放大关闭钮、精简副栏对照）、最右侧多功能垂直窄轨、可拖拽调高底部白板抽屉与命令面板
 │       ├── settings/        # 7 标签完整设置中心（外观与通用 / 编辑器与扩写 / AI 模型与 CLI / 技能包 / 知识库资源池 / 参考书架 / 关于与更新下载源）与导出预览弹窗
 │       ├── stores/          # Zustand 状态仓库（workspace 串行切库与提交锁 / editor-prefs 按规范 bookRoot 隔离缓存 / card / board / assistant / settings / foreshadow / draft / updater）
-│       └── styles/          # 捆绑 OFL 1.1 中文字体（思源黑体/思源宋体/霞鹜文楷/Inter）、6 套精选一体式 Design Tokens 与模块样式
-└── tests/                   # 51 套 Vitest 自动化测试（257 用例，os.tmpdir() 隔离 + 三级安全更新/白板原位直编/回收站删书与按书 KB/国产 CLI/进程单例/自动双链/仓库卫生/解耦架构/IPC 鉴权/跨模型审阅安全回归门禁）
+│       └── styles/          # 捆绑 OFL 1.1 中文字体（思源黑体/思源宋体/霞鹜文楷/Inter）、6 套精选一体式 Design Tokens 与按模块拆分的 8 组子样式目录（workbench/editor/board/cards/assistant/settings/home/kb）
+└── tests/                   # 53 套 Vitest 自动化测试（277 用例，os.tmpdir() 隔离 + v0.7.1 架构与安全隔离回归门禁、三级安全更新、白板原位直编、回收站删书与按书 KB、国产 CLI、进程单例、自动双链、仓库卫生/行数上限/依赖边界/全量 IPC 鉴权门禁）
 ```
 
 ## 4. 文档存放与版本迭代流转规范
