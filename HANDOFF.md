@@ -2,9 +2,9 @@
 
 > **滚动维护规则**：本文件仅保留**当前状态快照、最近 2 个版本的精炼交接记录、已知问题/下阶段入口与版本索引表**（控制在 `<= 160` 行 / `<= 18 KB`）。每次发版时将更早版本迁入 [`docs/history/`](docs/history/) 归档（`v0.1.0 – v0.6.0` 见 [`handoff-v0.1-v0.6.md`](docs/history/handoff-v0.1-v0.6.md)，`v0.7.0` 见 [`handoff-v0.7.0.md`](docs/history/handoff-v0.7.0.md)，`v0.7.1` 见 [`handoff-v0.7.1.md`](docs/history/handoff-v0.7.1.md)）。
 
-## 当前状态快照（2026-12-06）
+## 当前状态快照（2026-12-09）
 
-- **当前阶段**：**`v0.9.0` 已正式发布并通过跨平台验证**。三端 CI、四目标打包、严格发布和全部 11 项线上资产复核均通过。ECS 镜像同步与 HTTPS 验收待主管执行。 [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47539270467) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47539270352) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.9.0)
+- **当前阶段**：**`v0.9.0` 已正式发布并完成线上 ECS 镜像核验；`v1.0.0` 正式版反馈归档与开发方案已完成 `/grill-me` 对齐立项**（见 [`docs/feedback/v0.9.0.md`](docs/feedback/v0.9.0.md) · [`docs/plans/v1.0.0.md`](docs/plans/v1.0.0.md) · [`ADR 0011`](docs/adr/0011-tiered-acp-permission-policy-cjk-markdown-and-official-update-short-circuit.md)），待进入 `v1.0.0` 施工阶段。 [CI](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47539270467) · [Release 工作流](https://github.com/Huanzhi0526/NovelStudio/actions/runs/47539270352) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v0.9.0)
 - **核心工程基线**：
   - 许可证合规：`npm run check-licenses`（692 包，0 违规）
   - 测试与类型：`npm run typecheck` 0 错；Vitest **62 套 / 330 项用例**全绿
@@ -37,8 +37,12 @@
 
 ## 已知观察项与下一阶段入口
 
+- **下一阶段入口（`v1.0.0` 正式版收官，蓝图已锁定）**：
+  - **反馈档案**：[`docs/feedback/v0.9.0.md`](docs/feedback/v0.9.0.md)（7 项实测反馈与 4 张界面截图场景）
+  - **执行方案**：[`docs/plans/v1.0.0.md`](docs/plans/v1.0.0.md) · [`ADR 0011`](docs/adr/0011-tiered-acp-permission-policy-cjk-markdown-and-official-update-short-circuit.md)
+  - **五大待施工里程碑**：① 外部 ACP 三档工具权限策略（默认 `balanced` 创作省心模式）与二合一零膨胀权限胶囊浮层；② 助手（`remark-cjk-friendly`）与 CM6 编辑器双端 CJK 标点加粗/斜体兼容；③ 书架删书移除手输书名确认、正文章节统一无前导零命名（按分卷从 `第1章 新章节` 起算）与中文卷号自然序全局修复；④ `huanzhi.me` 国内更新检查短路防卡顿、设置页官网直达 UI 与 ECS 官网动态公告收口；⑤ 侧栏分隔蓝线与收起胶囊防穿模及 `v1.0.0` 正式版全仓边界除虫。
 - **后续演进观察项**：
-  1. `v0.8.0 → v0.9.0` 首次升级尚无本地基准缓存包，将自动执行一次全量校验下载并落盘 `current.blockmap` 基准；自 `v0.9.0 → v0.9.1+` 起正式触发 `.blockmap` 块级差分增量更新。
+  1. `v0.8.0 → v0.9.0` 首次升级尚无本地基准缓存包，将自动执行一次全量校验下载并落盘 `current.blockmap` 基准；自 `v0.9.0 → v1.0.0` 起正式触发 `.blockmap` 块级差分增量更新。
   2. CodeBuddy CLI 当前维持 `正文/` 只读边界；若上游未来提供可验证的进程级原生写/Shell 禁用参数（类比 Codex `--sandbox read-only` / Claude `--disallowedTools`），可再评估纳入隔离改写白名单。
 
 ---

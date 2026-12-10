@@ -46,5 +46,6 @@
 | [`0006`](./0006-multi-book-tabs-unified-whiteboard-and-auto-bidirectional-links.md) | 顶栏多书标签单书隔离工作台、看板/白板合一、独立文档标题栏与无侵入首现自动双链 | Extended by [`0007`](./0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) | `v0.6.0` |
 | [`0007`](./0007-tiered-update-acceleration-inline-card-editing-and-book-scoped-kb.md) | 三级多源安全更新底座、白板原位双层直编、单书显式挂载知识库与全覆盖设置中心 | Accepted | `v0.7.0` |
 | [`0008`](./0008-modular-architecture-slim-runtime-and-popout-isolation.md) | 全仓防屎山模块化拆分、运行时依赖边界瘦身与三角色副窗口隔离模型 | Accepted | `v0.7.1` |
-| [`0009`](./0009-assistant-creation-modes-preset-skills-and-opt-in-manuscript-edit.md) | 创作助手多模式预设与可替换内置技能架构、受控可选正文改写权限及默认书库惰性初始化 | Extended by [`0010`](./0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md) | `v0.8.0` |
-| [`0010`](./0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md) | 区分文体无源码感结构块渲染、专职 CodeBuddy 驱动隔离与官网差分增量更新架构 | Accepted | `v0.9.0` |
+| [`0009`](./0009-assistant-creation-modes-preset-skills-and-opt-in-manuscript-edit.md) | 创作助手多模式预设与可替换内置技能架构、受控可选正文改写权限及默认书库惰性初始化 | Extended by [`0010`](./0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md), [`0011`](./0011-tiered-acp-permission-policy-cjk-markdown-and-official-update-short-circuit.md) | `v0.8.0` |
+| [`0010`](./0010-genre-split-live-preview-codebuddy-driver-and-differential-update.md) | 区分文体无源码感结构块渲染、专职 CodeBuddy 驱动隔离与官网差分增量更新架构 | Extended by [`0011`](./0011-tiered-acp-permission-policy-cjk-markdown-and-official-update-short-circuit.md) | `v0.9.0` |
+| [`0011`](./0011-tiered-acp-permission-policy-cjk-markdown-and-official-update-short-circuit.md) | 外部 ACP 三档工具权限核验模型、CJK 标点强调语法双端兼容与官网主源低延迟更新短路架构 | Accepted | `v1.0.0` |
