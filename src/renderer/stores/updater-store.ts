@@ -15,6 +15,7 @@ export interface UpdaterStoreState {
   downloadUpdate(): Promise<void>;
   installUpdate(): Promise<void>;
   openReleasePage(): Promise<void>;
+  openOfficialWebsite(): Promise<void>;
   openDownloadUrl(): Promise<void>;
   dismissUpdateBanner(version: string): void;
   clearActionError(): void;
@@ -121,6 +122,16 @@ export const useUpdaterStore = create<UpdaterStoreState>((set) => ({
     if (!api) return;
     set({ actionError: null });
     const res = await api.updater.openReleasePage();
+    if (!res.ok) {
+      set({ actionError: res.error });
+    }
+  },
+
+  openOfficialWebsite: async () => {
+    const api = window.novelApi;
+    if (!api) return;
+    set({ actionError: null });
+    const res = await api.updater.openWebsite();
     if (!res.ok) {
       set({ actionError: res.error });
     }

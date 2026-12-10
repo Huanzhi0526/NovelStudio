@@ -35,6 +35,10 @@ export interface PendingPermissionEntry {
   prompt: AssistantPermissionPrompt;
   options: AssistantPermissionOption[];
   resolve: (outcome: AcpPermissionOutcome) => void;
+  approvalKey?: string | null;
+  policyEpoch?: number;
+  turnRequestId?: string | null;
+  capturedMode?: import("../../shared/types").AcpToolPermissionMode;
 }
 
 export interface BookEntry {
@@ -51,6 +55,7 @@ export interface BookEntry {
   acpLaunchFingerprint: string | null;
   acpMcpGrantToken?: string | null;
   acpMcpGrantRevoke?: (() => void) | null;
+  acpPolicyEpoch?: number;
   busy: boolean;
   mutating: boolean;
   requestId: string | null;
@@ -66,6 +71,7 @@ export interface BookEntry {
   liveFileChanges: AssistantFileChange[];
   liveKbCitations: KbCitation[];
   pendingPermissions: Map<string, PendingPermissionEntry>;
+  sessionApprovedToolKeys?: Set<string>;
   lastError: { code?: string; message: string } | null;
   pendingScopeSync: boolean;
   sessionManuscriptWriteAllowed?: boolean;

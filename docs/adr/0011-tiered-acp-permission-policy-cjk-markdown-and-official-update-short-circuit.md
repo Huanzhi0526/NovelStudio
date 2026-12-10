@@ -28,10 +28,10 @@
 
 1. **三档外部 ACP 工具权限模型与二合一权限胶囊（延伸 `ADR 0009` / `ADR 0010`）**：
    - 在 `AppSettings` 中新增 `acpToolPermissionMode: "balanced" | "autonomous" | "strict"`（默认 `"balanced"`）：
-     - **第一层不可逾越防线（全档位强制）**：`checkAcpManuscriptGuard` 始终最先执行，任何外部 CLI 原生文件写、改名、删除或 Shell 命令一旦触碰 `正文/`（含符号链接祖先解析）无条件自动拒绝；本机 `novel_studio` HTTP MCP Server 继续独立执行 Bearer 鉴权、单书 `realpath` 沙盒、SQLite `readOnly: true` 与 `allowManuscriptWrite` 校验。
-     - **`balanced`（创作省心模式，默认）**：自动放行 ① 经工具名归一化匹配 `BOOK_MCP_TOOLS` 且参数键完全落入对应 MCP Tool `inputSchema` 白名单（无原生 `command`/`cmd`/`script`/`shell` 注入字段）的受控 `novel_studio` MCP 调用；② `!hasMutatingOrShellRawInput` 且命中只读文件/目录查阅、`.agents/skills/` 或受设置开关允许的公开联网搜索调用。仅当外部 CLI 请求原生终端执行或未知本地文件写入时弹出 `PermissionPromptCard`（提供「允许一次」「本会话始终允许同类工具」「拒绝」）。
-     - **`autonomous`（全自动免打扰）**：在通过 `checkAcpManuscriptGuard`（严禁原生触碰 `正文/`）及工作区外系统敏感路径保护后，自动选定 `allow_once` 放行，全程零技术权限弹窗。
-     - **`strict`（严格逐次确认）**：除已验证的 `.agents/skills/` 只读读取外均弹窗确认，但同样支持「本会话始终允许同类工具」避免单轮重复轰炸。
+     - **第一层不可逾越防线（全档位强制）**：`checkAcpManuscriptGuard` 与敏感路径写拦截始终最先执行，任何外部 CLI 原生文件写、改名、删除或 Shell 命令一旦触碰或包含 `正文/` 或系统凭据/敏感目录（含父容器目录与符号链接祖先解析）无条件自动拒绝；本机 `novel_studio` HTTP MCP Server 继续独立执行 Bearer 鉴权、单书 `realpath` 沙盒、SQLite `readOnly: true` 与 `allowManuscriptWrite` 校验。
+     - **`balanced`（创作省心模式，默认）**：在不触碰 `正文/` 与系统敏感目录的前提下，自动放行 ① 活跃 HTTP MCP 服务已绑定、无冲突 `serverName`、无原生 `locations`/写 `kind`、经严格命名空间匹配 `BOOK_MCP_TOOLS` 且通过完整递归 JSON Schema 与开放对象禁 Shell 键核验的**只读** `novel_studio` MCP 调用；② `!hasMutatingOrShellRawInput` 且限定在允许根目录内的只读查阅、`.agents/skills/` 或受开关允许的公开联网搜索。其余写入或原生终端弹出 `PermissionPromptCard`（可验证的非终端非破坏性工具支持「本会话始终允许」，作用域严格绑定策略纪元与规范目标路径，恒仅向驱动下发 `allow_once` 绝不回落 `allow_always`）。
+     - **`autonomous`（全自动免打扰）**：在严守 `正文/` 只读与敏感目录硬拦截前提下，仅按白名单自动放行已分类的受控 MCP、只读/联网查阅与书内非正文结构化写入（不透明/标题式终端与未分类调用仍询问）。
+     - **`strict`（严格逐次确认）**：除已验证的 `.agents/skills/` 只读读取外均弹窗确认，可验证非终端工具同样支持「本会话始终允许」，切模式/切线/换通道同步即时失效纪元、取消挂起弹窗并清空记忆。
    - **零胶囊膨胀交互**：输入框上方保持胶囊总数不变，将原单开关式的「正文只读 / 允许改正文」胶囊升级为 `AssistantPermissionPopover` 二合一轻量浮层（上半区管理正文只读/本会话可改/本书可改；下半区仅当当前助手通道为 `external-cli` 且走 ACP 协议时展示三档工具权限快捷切换，并与「设置 → AI 引擎」双向同步）。
 2. **双端 CJK 标点强调语法兼容（延伸 `ADR 0003` / `ADR 0010`）**：
    - 渲染端 `devDependencies` 引入 MIT 许可的 `remark-cjk-friendly` 与 `remark-cjk-friendly-gfm-strikethrough` 接入 `AssistantMarkdown.tsx`（通过 `npm run check-licenses` 门禁，主进程 `dependencies` 保持 4 项不变），并对流式输出末尾尚未闭合的孤立 `**` 做安全渲染保护；

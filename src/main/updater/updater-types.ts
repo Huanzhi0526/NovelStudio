@@ -10,6 +10,7 @@ export const DEFAULT_STARTUP_CHECK_DELAY_MS = 2500;
 export const MAX_RELEASE_NOTES_CHARS = 12_000;
 export const PROGRESS_EMIT_INTERVAL_MS = 120;
 export const METADATA_TIMEOUT_MS = 6_000;
+export const QUICK_SUPERSEDE_TIMEOUT_MS = 2_500;
 
 export interface NativeUpdateInfoLike {
   version: string;

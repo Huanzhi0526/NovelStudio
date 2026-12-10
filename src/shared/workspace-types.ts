@@ -1,4 +1,5 @@
 import type {
+  AcpToolPermissionMode,
   AiChannelTarget,
   ApiConnectionConfig,
   CustomCliConfig,
@@ -113,6 +114,7 @@ export interface AppSettings {
   expansionModelByChannel?: Record<string, string>;
   customClis?: CustomCliConfig[];
   webSearchEnabled: boolean;
+  acpToolPermissionMode?: AcpToolPermissionMode;
   autoCheckUpdates?: boolean;
   updateChannelMode?: UpdateChannelMode;
   customUpdateBaseUrl?: string;

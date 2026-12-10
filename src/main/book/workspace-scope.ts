@@ -9,6 +9,7 @@ import {
   DEFAULT_MEMORY_TEMPLATE,
   MANUSCRIPT_DIR_NAME
 } from "../../shared/brand";
+import { compareNaturalZhNames } from "../../shared/natural-zh-sort";
 import type { BookContextInfo, WorkspaceMode } from "../../shared/types";
 import { createDefaultBookPrefs } from "./book-config-schema";
 import { seedStarterWhiteboardIfEmpty } from "./board-starter-template";
@@ -105,7 +106,7 @@ export function listWorkspaceBooks(workspaceRoot: string): {
   }
 
   const entries = readdirSync(realRoot, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name, "zh-CN", { numeric: true })
+    compareNaturalZhNames(a.name, b.name)
   );
   const books: BookContextInfo[] = [];
 

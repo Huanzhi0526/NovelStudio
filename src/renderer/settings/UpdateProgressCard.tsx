@@ -5,6 +5,7 @@ import {
   CheckCircle,
   CircleNotch,
   DownloadSimple,
+  Globe,
   ShieldWarning,
   Sparkle,
   WarningCircle
@@ -25,6 +26,7 @@ export interface UpdateProgressCardProps {
   onDownloadUpdate: () => void;
   onInstallUpdate: () => void;
   onOpenReleasePage: () => void;
+  onOpenOfficialWebsite: () => void;
   onOpenDownloadUrl: () => void;
   onSetAutoCheckUpdates: (checked: boolean) => void;
 }
@@ -40,6 +42,7 @@ export function UpdateProgressCard({
   onDownloadUpdate,
   onInstallUpdate,
   onOpenReleasePage,
+  onOpenOfficialWebsite,
   onOpenDownloadUrl,
   onSetAutoCheckUpdates
 }: UpdateProgressCardProps) {
@@ -61,7 +64,15 @@ export function UpdateProgressCard({
             {checkedAtLabel ? `（上次检查：${checkedAtLabel}）` : ""}
           </p>
         </div>
-        <div style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
+        <div
+          style={{
+            display: "inline-flex",
+            gap: 6,
+            flex: "0 1 auto",
+            flexWrap: "wrap",
+            justifyContent: "flex-end"
+          }}
+        >
           <button
             type="button"
             className="ns-btn ns-btn-compact"
@@ -74,6 +85,14 @@ export function UpdateProgressCard({
               <ArrowsClockwise size={12} />
             )}
             <span>{status === "checking" ? "正在检查…" : "检查更新"}</span>
+          </button>
+          <button
+            type="button"
+            className="ns-btn ns-btn-compact"
+            onClick={onOpenOfficialWebsite}
+          >
+            <Globe size={12} />
+            <span>访问官网</span>
           </button>
           <button
             type="button"

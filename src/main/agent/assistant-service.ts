@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import type {
-  AssistantBookScopePayload,
+import {
+  normalizeAcpToolPermissionMode,
+  type AssistantBookScopePayload,
   AssistantFileChange,
   AssistantManuscriptPermissionScope,
   AssistantModeSavePayload,
@@ -17,6 +18,7 @@ import type {
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
 import { normalizePathKey } from "../utils/path-utils";
+import { resolvePendingPermissionResponse } from "./acp-permission-policy";
 import { handleAssistantSlashCommand } from "./assistant-commands";
 import { AssistantModeStore } from "./assistant-mode-store";
 import {
@@ -31,12 +33,14 @@ import {
 import {
   applyEntryManuscriptPermission,
   buildEntryToolExecutionContext,
+  clearEntryPendingPermissions,
   clearEntryTurnGuard,
   closeEntryAcpClient,
   disposeAllBookEntries,
   ensureEntryMcpServer,
   initEntryTurnGuard,
   resetBookEntriesSessionPermissions,
+  resetEntrySessionScope,
   type EntryToolContextOverrides
 } from "./assistant-cli-turn";
 import { executeAssistantTurn } from "./assistant-turn-runner";
@@ -68,9 +72,13 @@ export class AssistantService {
   private activeBookKey: string = GLOBAL_BOOK_KEY;
   private configNotifyInFlight: Promise<void> | null = null;
   private configNotifyPending = false;
+  private lastPermissionMode: string;
 
   constructor(options: AssistantServiceExtendedOptions) {
     this.opts = options;
+    this.lastPermissionMode = normalizeAcpToolPermissionMode(
+      options.settingsStore.load().acpToolPermissionMode
+    );
     this.sessionsRoot = join(resolve(options.userDataDir), "assistant-sessions");
     const secretVault = options.providerManager?.getSecretVault?.() ?? null;
     this.integrityKey = resolveIntegrityKey(secretVault);
@@ -140,7 +148,7 @@ export class AssistantService {
     if (entry.busy || entry.mutating) throw new Error(busyErrorMessage);
     entry.mutating = true;
     try {
-      await this.closeEntryAcp(entry);
+      await closeEntryAcpClient(entry);
       mutate(entry);
       const state = this.buildRuntimeState(entry);
       this.emit({ bookKey: entry.bookKey, type: "snapshot", state });
@@ -153,7 +161,7 @@ export class AssistantService {
   newThread(scope?: AssistantBookScopePayload, title?: string): Promise<AssistantRuntimeState> {
     return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再新建会话", (entry) => {
       entry.store.createThread({ title });
-      entry.sessionManuscriptWriteAllowed = false;
+      resetEntrySessionScope(entry);
       entry.lastError = null;
     });
   }
@@ -204,7 +212,7 @@ export class AssistantService {
     return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再切换会话", (entry) => {
       const prevId = entry.store.getActiveThread().id;
       entry.store.selectThread(threadId);
-      if (entry.store.getActiveThread().id !== prevId) entry.sessionManuscriptWriteAllowed = false;
+      if (entry.store.getActiveThread().id !== prevId) resetEntrySessionScope(entry);
       entry.lastError = null;
     });
   }
@@ -219,7 +227,7 @@ export class AssistantService {
     return this.runIdleThreadMutation(scope, "当前正在生成回复，请等待或停止后再删除会话", (entry) => {
       const prevId = entry.store.getActiveThread().id;
       entry.store.deleteThread(threadId);
-      if (entry.store.getActiveThread().id !== prevId) entry.sessionManuscriptWriteAllowed = false;
+      if (entry.store.getActiveThread().id !== prevId) resetEntrySessionScope(entry);
     });
   }
   countLaterChanges(scope: AssistantBookScopePayload | undefined, changeId: string): number {
@@ -252,30 +260,19 @@ export class AssistantService {
     if (entry.acpClient && entry.acpSessionId) {
       entry.acpClient.cancel(entry.acpSessionId);
     }
-    for (const p of entry.pendingPermissions.values()) {
-      p.resolve({ outcome: "cancelled" });
-    }
-    entry.pendingPermissions.clear();
+    clearEntryPendingPermissions(entry, (ev) => this.emit(ev));
     return { stopped: true };
   }
 
   respondPermission(
     scope: AssistantBookScopePayload | undefined,
     id: string,
-    optionId: string
+    optionId: string,
+    rememberForSession = false
   ): { ok: boolean } {
-    const entry = this.resolveEntry(scope);
-    const item = entry.pendingPermissions.get(id);
-    if (!item) return { ok: false };
-    const matched = item.options.find((o) => o.optionId === optionId);
-    item.resolve(matched ? { outcome: "selected", optionId: matched.optionId } : { outcome: "cancelled" });
-    entry.pendingPermissions.delete(id);
-    this.emit({
-      bookKey: entry.bookKey,
-      type: "permission",
-      permissions: Array.from(entry.pendingPermissions.values()).map((p) => p.prompt)
-    });
-    return { ok: true };
+    const liveMode = normalizeAcpToolPermissionMode(this.opts.settingsStore.load().acpToolPermissionMode);
+    if (liveMode !== this.lastPermissionMode) this.syncPermissionPolicyEpochsNow();
+    return resolvePendingPermissionResponse(this.resolveEntry(scope), id, optionId, Boolean(rememberForSession), (ev) => this.emit(ev), liveMode);
   }
 
   private recordWriteCheckpoint(
@@ -319,10 +316,6 @@ export class AssistantService {
     });
   }
 
-  private closeEntryAcp(entry: BookEntry): Promise<void> {
-    return closeEntryAcpClient(entry);
-  }
-
   async send(payload: AssistantSendPayload): Promise<AssistantRuntimeState> {
     const entry = this.resolveEntry(payload);
     this.activeBookKey = entry.bookKey;
@@ -343,9 +336,9 @@ export class AssistantService {
     let slashCompleted = false;
     try {
       if (payload.threadId && payload.threadId !== entry.store.getActiveThread().id) {
-        await this.closeEntryAcp(entry);
+        await closeEntryAcpClient(entry);
         entry.store.selectThread(payload.threadId);
-        entry.sessionManuscriptWriteAllowed = false;
+        resetEntrySessionScope(entry);
       }
 
       if (cleanText.startsWith("/")) {
@@ -359,11 +352,11 @@ export class AssistantService {
             resolveHarness: () => this.resolveActiveHarness(),
             createToolContext: (e) => this.createToolContext(e),
             buildRuntimeState: (e) => ({ ...this.buildRuntimeState(e), busy: false, requestId: null }),
-            closeEntryAcp: (e) => this.closeEntryAcp(e),
+            closeEntryAcp: (e) => closeEntryAcpClient(e),
             newThread: async (e) => {
-              await this.closeEntryAcp(e);
+              await closeEntryAcpClient(e);
               e.store.createThread();
-              e.sessionManuscriptWriteAllowed = false;
+              resetEntrySessionScope(e);
               const st = { ...this.buildRuntimeState(e), busy: false, requestId: null };
               this.emit({ bookKey: e.bookKey, type: "snapshot", state: st });
               return st;
@@ -400,17 +393,27 @@ export class AssistantService {
       controller,
       emit: (ev) => this.emit(ev),
       buildRuntimeState: (e) => this.buildRuntimeState(e),
-      closeEntryAcp: (e) => this.closeEntryAcp(e),
+      closeEntryAcp: (e) => closeEntryAcpClient(e),
       ensureMcpServer: (e) => this.ensureMcpServer(e),
       createToolContext: (e, overrides) => this.createToolContext(e, overrides)
     });
   }
 
-  /**
-   * Closes idle ACP processes (so updated provider keys / harness selection take effect immediately)
-   * and re-emits the current book's runtime snapshot to keep the UI model/harness badge in sync.
-   */
+  private syncPermissionPolicyEpochsNow(): void {
+    const permMode = normalizeAcpToolPermissionMode(this.opts.settingsStore.load().acpToolPermissionMode);
+    const changed = permMode !== this.lastPermissionMode;
+    this.lastPermissionMode = permMode;
+    if (permMode === "strict" || changed) {
+      for (const entry of this.entries.values()) {
+        entry.acpPolicyEpoch = (entry.acpPolicyEpoch ?? 0) + 1;
+        entry.sessionApprovedToolKeys?.clear();
+        clearEntryPendingPermissions(entry, (ev) => this.emit(ev));
+      }
+    }
+  }
+
   async notifyConfigChanged(): Promise<void> {
+    this.syncPermissionPolicyEpochsNow();
     if (this.configNotifyInFlight) {
       this.configNotifyPending = true;
       return this.configNotifyInFlight;
@@ -418,22 +421,16 @@ export class AssistantService {
     const run = async (): Promise<void> => {
       do {
         this.configNotifyPending = false;
-        const closeTasks: Array<Promise<void>> = [];
-        for (const entry of this.entries.values()) {
-          if (!entry.busy && entry.acpClient) {
-            closeTasks.push(this.closeEntryAcp(entry));
-          }
-        }
+        this.syncPermissionPolicyEpochsNow();
+        const closeTasks = Array.from(this.entries.values())
+          .filter((entry) => !entry.busy && entry.acpClient)
+          .map((entry) => closeEntryAcpClient(entry));
         await Promise.allSettled(closeTasks);
         const active = this.getEntryByKey(this.activeBookKey);
-        if (active) {
-          this.emit({ bookKey: active.bookKey, type: "snapshot", state: this.buildRuntimeState(active) });
-        }
+        if (active) this.emit({ bookKey: active.bookKey, type: "snapshot", state: this.buildRuntimeState(active) });
       } while (this.configNotifyPending);
     };
-    this.configNotifyInFlight = run().finally(() => {
-      this.configNotifyInFlight = null;
-    });
+    this.configNotifyInFlight = run().finally(() => { this.configNotifyInFlight = null; });
     return this.configNotifyInFlight;
   }
 

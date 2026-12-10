@@ -1,27 +1,27 @@
-import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type {
-  AssistantPermissionOption,
-  AssistantPermissionPrompt,
-  AssistantStreamEvent,
-  AssistantToolStep,
-  ResolvedHarnessId
+import {
+  DEFAULT_ACP_TOOL_PERMISSION_MODE,
+  type AssistantStreamEvent,
+  type AssistantToolStep,
+  type ResolvedHarnessId
 } from "../../shared/types";
 import type { ProviderManager } from "../llm/provider-presets";
+import type { KbConnectorStore } from "../reference/kb-connector-store";
+import type { KnowledgeBaseStore } from "../reference/kb-mount-manager";
+import type { AppSettingsStore } from "../workspace/app-settings-store";
 import {
   AcpClient,
   type AcpPermissionOutcome,
   type AcpPermissionParams,
   type AcpSessionUpdate
 } from "./acp-client";
+import {
+  evaluateAcpPermission as evaluateAcpPermissionWithPolicy,
+  type AcpPermissionPolicyContext
+} from "./acp-permission-policy";
 import type { BookEntry } from "./assistant-types";
 import type { HarnessRegistry } from "./harness-registry";
-import {
-  checkAcpManuscriptGuard,
-  hasMutatingOrShellRawInput
-} from "./cli-drivers/acp-permission-guard";
-import { isSkillToolCallAutoApproved } from "./skills-manager";
 
 export interface AcpTurnCallbacks {
   ensureMcpServer: (entry: BookEntry) => Promise<{ url: string; token: string }>;
@@ -29,61 +29,42 @@ export interface AcpTurnCallbacks {
   emit: (event: AssistantStreamEvent) => void;
   harnessRegistry: HarnessRegistry;
   providerManager: ProviderManager;
+  settingsStore?: AppSettingsStore;
+  userDataDir?: string;
+  kbStore?: KnowledgeBaseStore | null;
+  kbConnectorStore?: KbConnectorStore | null;
+}
+
+export function collectAllowedReadRoots(
+  entry: BookEntry,
+  kbStore?: KnowledgeBaseStore | null,
+  kbConnectorStore?: KbConnectorStore | null
+): string[] {
+  const roots: string[] = [];
+  if (kbStore) {
+    for (const m of kbStore.listMounts(entry.bookKey)) {
+      if (m.effectiveEnabled && m.rootPath) roots.push(m.rootPath);
+    }
+  }
+  if (kbConnectorStore) {
+    for (const c of kbConnectorStore.listConnectors(entry.bookKey)) {
+      if (c.effectiveEnabled && c.kind === "local-data" && c.rootPath) roots.push(c.rootPath);
+    }
+  }
+  return roots;
 }
 
 /**
- * Evaluates an ACP `session/request_permission` prompt.
- * - Unconditionally blocks any operation touching `正文/`.
- * - NEVER auto-approves based on self-reported MCP tool names (controlled Novel Studio
- *   tools authenticate directly against the local HTTP MCP server).
- * - Only auto-approves verified read-only `.agents/skills/` reads with zero mutating/shell payload.
- * - Routes all other requests to explicit user approval.
+ * Evaluates an ACP `session/request_permission` prompt via the tiered policy evaluator.
+ * Fails closed to `"strict"` if invoked without a policy context or `settingsStore`.
  */
 export function evaluateAcpPermission(
   entry: BookEntry,
   params: AcpPermissionParams,
-  emit: (event: AssistantStreamEvent) => void
+  emit: (event: AssistantStreamEvent) => void,
+  policyCtx?: AcpPermissionPolicyContext
 ): Promise<AcpPermissionOutcome> {
-  const manuscriptGuard = checkAcpManuscriptGuard(params, entry.bookRoot);
-  if (manuscriptGuard.blocked) {
-    return Promise.resolve(manuscriptGuard.outcome ?? { outcome: "cancelled" });
-  }
-
-  const toolName = (params.toolCall?.name ?? "").trim();
-  const allowOpt = params.options?.find((o) => o.kind === "allow_once");
-
-  if (
-    allowOpt &&
-    !hasMutatingOrShellRawInput(params.toolCall?.rawInput) &&
-    isSkillToolCallAutoApproved(entry.store.sessionDir, params.toolCall)
-  ) {
-    return Promise.resolve({ outcome: "selected", optionId: allowOpt.optionId });
-  }
-
-  return new Promise((resolve) => {
-    const id = randomUUID();
-    const options: AssistantPermissionOption[] = (params.options ?? []).map((o) => ({
-      optionId: o.optionId,
-      name: o.name,
-      kind: o.kind
-    }));
-    const prompt: AssistantPermissionPrompt = {
-      id,
-      title: params.toolCall?.title || toolName || "工具执行权限请求",
-      toolName: toolName || undefined,
-      targetPath: params.toolCall?.locations?.[0]?.path,
-      inputPreview: params.toolCall?.rawInput
-        ? JSON.stringify(params.toolCall.rawInput).slice(0, 260)
-        : undefined,
-      options
-    };
-    entry.pendingPermissions.set(id, { prompt, options, resolve });
-    emit({
-      bookKey: entry.bookKey,
-      type: "permission",
-      permissions: Array.from(entry.pendingPermissions.values()).map((p) => p.prompt)
-    });
-  });
+  return evaluateAcpPermissionWithPolicy(entry, params, emit, policyCtx ?? { mode: "strict" });
 }
 
 export function handleAcpSessionUpdate(
@@ -169,14 +150,24 @@ export async function runAcpAssistantTurn(
   const thread = entry.store.getActiveThread();
   if (!entry.acpClient || !entry.acpClient.isRunning || entry.acpHarnessId !== resolved) {
     await cb.closeEntryAcp(entry);
-    const client = new AcpClient({
+    const client: AcpClient = new AcpClient({
       command: launchSpec.command,
       args: launchSpec.args,
       cwd: entry.store.sessionDir,
       env: launchSpec.envVars,
       stripEnvPrefixes: launchSpec.stripEnvPrefixes,
       onUpdate: (_sid, upd) => handleAcpSessionUpdate(entry, upd, cb.emit),
-      onPermissionRequest: (params) => evaluateAcpPermission(entry, params, cb.emit)
+      onPermissionRequest: (params) =>
+        evaluateAcpPermission(entry, params, cb.emit, {
+          settingsStore: cb.settingsStore,
+          ...(cb.settingsStore ? {} : { mode: DEFAULT_ACP_TOOL_PERMISSION_MODE }),
+          userDataDir: cb.userDataDir,
+          allowedReadRoots: collectAllowedReadRoots(entry, cb.kbStore, cb.kbConnectorStore),
+          mcpServerActive: Boolean(entry.mcpServer && (entry.acpMcpGrantToken || entry.activeTurnToken || mcpInfo.token)),
+          executionIsolated: false,
+          isCallStillActive: () =>
+            Boolean(entry.busy && !entry.turnController?.signal.aborted && entry.acpClient === client)
+        })
     });
 
     try {

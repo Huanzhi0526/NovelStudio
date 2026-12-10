@@ -23,6 +23,9 @@ export interface DeleteBookValidationOptions {
   expectedTitle?: string;
   requireTitleConfirmation?: boolean;
   protectedPaths?: readonly string[];
+  /** Optional pre-queued canonical root & `(dev:ino)` identity to guard against TOCTOU replacement. */
+  expectedRealBookRoot?: string;
+  expectedDirIdentity?: string;
 }
 
 function assertNotProtectedDeleteTarget(
@@ -211,6 +214,12 @@ export async function deleteBook(
     bookRoot,
     options
   );
+  if (
+    (options?.expectedRealBookRoot && !sameCanonicalPath(realBookRoot, options.expectedRealBookRoot)) ||
+    (options?.expectedDirIdentity && dirIdentity !== options.expectedDirIdentity)
+  ) {
+    throw new SandboxError("DIR_IDENTITY_CHANGED", "目标目录身份在删除前发生变化，已中止操作");
+  }
   const trashFn = trashItemImpl ?? defaultTrashItem;
 
   const reStat = lstatSync(resolvedInputPath);

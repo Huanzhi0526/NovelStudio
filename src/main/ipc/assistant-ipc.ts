@@ -160,11 +160,35 @@ export function registerAssistantIpcHandlers(
     "assistant:respondPermission",
     (
       event,
-      payload: AssistantBookScopePayload & { id: string; optionId: string }
+      payload: AssistantBookScopePayload & {
+        id: string;
+        optionId: string;
+        rememberForSession?: boolean;
+      }
     ): Promise<IpcResult<{ ok: boolean }>> =>
       wrapIpc(() => {
         assertTrustedIpcSender(event, mainOnly());
-        return assistantService.respondPermission(payload, payload.id, payload.optionId);
+        if (
+          !payload ||
+          typeof payload !== "object" ||
+          typeof payload.id !== "string" ||
+          !payload.id.trim() ||
+          typeof payload.optionId !== "string"
+        ) {
+          throw new Error("权限响应参数无效");
+        }
+        if (
+          payload.rememberForSession !== undefined &&
+          typeof payload.rememberForSession !== "boolean"
+        ) {
+          throw new Error("会话权限记忆参数无效");
+        }
+        return assistantService.respondPermission(
+          payload,
+          payload.id,
+          payload.optionId,
+          Boolean(payload.rememberForSession)
+        );
       })
   );
 

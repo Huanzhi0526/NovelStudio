@@ -174,6 +174,7 @@ export interface WorkspaceBridgeSlice {
     download(): Promise<IpcResult<UpdateStateSnapshot>>;
     install(): Promise<IpcResult<{ started: boolean }>>;
     openReleasePage(): Promise<IpcResult<{ url: string }>>;
+    openWebsite(): Promise<IpcResult<{ url: string }>>;
     openDownloadUrl(): Promise<IpcResult<{ url: string }>>;
   };
 }
@@ -255,6 +256,7 @@ export function createWorkspaceBridge(): WorkspaceBridgeSlice {
       download: () => ipcRenderer.invoke("updater:download"),
       install: () => ipcRenderer.invoke("updater:install"),
       openReleasePage: () => ipcRenderer.invoke("updater:openReleasePage"),
+      openWebsite: () => ipcRenderer.invoke("updater:openWebsite"),
       openDownloadUrl: () => ipcRenderer.invoke("updater:openDownloadUrl")
     }
   };

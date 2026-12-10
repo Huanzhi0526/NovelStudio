@@ -128,7 +128,11 @@ export interface AgentBridgeSlice {
       payload: AssistantBookScopePayload & { changeId: string; includeLater: boolean }
     ): Promise<IpcResult<AssistantRuntimeState>>;
     respondPermission(
-      payload: AssistantBookScopePayload & { id: string; optionId: string }
+      payload: AssistantBookScopePayload & {
+        id: string;
+        optionId: string;
+        rememberForSession?: boolean;
+      }
     ): Promise<IpcResult<{ ok: boolean }>>;
     setMode(
       payload: AssistantBookScopePayload & { modeId: string }

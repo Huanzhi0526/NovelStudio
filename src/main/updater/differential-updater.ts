@@ -38,9 +38,10 @@ import {
 } from "./pinned-https-transport";
 import {
   fetchWithSafeRedirects,
+  isAuthoritativeOfficialBaseUrl,
   isSafeArtifactFilename,
   normalizeUpdateChannelMode,
-  resolveBuiltInOfficialBaseUrl,
+  resolveAuthoritativeOfficialBaseUrl,
   validateHttpsUpdateUrl,
   type DnsLookupImpl
 } from "./update-source-resolver";
@@ -81,13 +82,17 @@ export interface DifferentialDownloadOptions {
 export function resolveDifferentialFeedCandidate(
   prefs: UpdateSourcePreferences,
   version?: string,
-  authoritativeSourceKind?: "official-custom" | "github-direct"
+  authoritativeSourceKind?: "official-custom" | "github-direct",
+  verifiedSourceBaseUrl?: string
 ): DifferentialFeedCandidate | null {
   const channelMode = normalizeUpdateChannelMode(prefs.updateChannelMode);
   if (channelMode !== "github-direct" && authoritativeSourceKind !== "github-direct") {
-    const builtInOfficial = resolveBuiltInOfficialBaseUrl();
-    if (builtInOfficial) {
-      const valid = validateHttpsUpdateUrl(builtInOfficial, { trailingSlash: false, fieldLabel: "官网主源" });
+    const officialCandidate =
+      verifiedSourceBaseUrl && isAuthoritativeOfficialBaseUrl(verifiedSourceBaseUrl)
+        ? verifiedSourceBaseUrl
+        : resolveAuthoritativeOfficialBaseUrl(prefs);
+    if (officialCandidate) {
+      const valid = validateHttpsUpdateUrl(officialCandidate, { trailingSlash: false, fieldLabel: "官网主源" });
       if (valid.ok && valid.normalized) return { url: valid.normalized, label: "官网主源" };
     }
     if (channelMode === "official-custom") return null;
@@ -160,7 +165,12 @@ export async function seedDifferentialCacheAfterFullDownload(params: {
   if (params.skipRemoteSidecar) return;
   const bm = params.verifiedAsset.blockmap;
   if (!bm || bm.embedded) return;
-  const feed = resolveDifferentialFeedCandidate(params.prefs, params.verifiedAsset.version, params.verifiedAsset.sourceKind);
+  const feed = resolveDifferentialFeedCandidate(
+    params.prefs,
+    params.verifiedAsset.version,
+    params.verifiedAsset.sourceKind,
+    params.verifiedAsset.sourceBaseUrl
+  );
   if (!feed) return;
   try {
     const bmUrl = `${feed.url}/${encodeURIComponent(bm.file)}`;
@@ -229,7 +239,12 @@ export async function runDifferentialWithFallbackFlow(
   options: DifferentialDownloadOptions
 ): Promise<UpdateStateSnapshot> {
   const { verifiedAsset } = options;
-  const feed = resolveDifferentialFeedCandidate(options.prefs, verifiedAsset.version, verifiedAsset.sourceKind);
+  const feed = resolveDifferentialFeedCandidate(
+    options.prefs,
+    verifiedAsset.version,
+    verifiedAsset.sourceKind,
+    verifiedAsset.sourceBaseUrl
+  );
   const localBase =
     options.supportMode === "native" && verifiedAsset.blockmap && feed && isSafeArtifactFilename(verifiedAsset.file)
       ? resolveLocalDifferentialBase({ userDataDir: options.userDataDir, platform: options.platform, env: options.env })

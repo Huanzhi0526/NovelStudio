@@ -3,12 +3,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { AGENTS_FILENAME, CREATION_LOG_FILENAME } from "../../shared/brand";
 import type {
   AssistantActiveDocument,
-  AssistantManuscriptPermissionScope,
   AssistantRuntimeState,
   BookContextInfo
 } from "../../shared/types";
 import { useAssistantDraftStore } from "../stores/assistant-draft-store";
-import { useAssistantStore } from "../stores/assistant-store";
 import { normalizeBookCacheKey, useEditorPrefsStore } from "../stores/editor-prefs-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
@@ -23,7 +21,6 @@ import {
 import { ComposerContextRow } from "./ComposerContextRow";
 import { ComposerMentionPopup } from "./ComposerMentionPopup";
 import { ComposerTargetControlsBar } from "./ComposerTargetControlsBar";
-import { ManuscriptPermissionModal } from "./ManuscriptPermissionModal";
 
 export interface AssistantComposerProps {
   runtime: AssistantRuntimeState | null;
@@ -83,7 +80,6 @@ export function AssistantComposer({
   const [compactHandoffKey, setCompactHandoffKey] = useState<string | null>(null);
   const [kbPopoverOpen, setKbPopoverOpen] = useState(false);
   const [kbCountOverride, setKbCountOverride] = useState<number | null>(null);
-  const [permissionModalOpen, setPermissionModalOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const kbMountAnchorRef = useRef<HTMLButtonElement | null>(null);
   const submittingRef = useRef(false);
@@ -94,7 +90,6 @@ export function AssistantComposer({
 
   useEffect(() => {
     setKbPopoverOpen(false);
-    setPermissionModalOpen(false);
   }, [activeBook?.bookRoot]);
 
   const displayKbCount = kbCountOverride ?? activeKbCount;
@@ -267,30 +262,6 @@ export function AssistantComposer({
     }
   };
 
-  const handleRevokeManuscriptPermission = async () => {
-    if (runtime?.busy) return;
-    const ok = await useAssistantStore.getState().setManuscriptPermission(false);
-    if (ok) {
-      useWorkspaceStore.getState().flashStatus("已收回创作助手的正文编辑权限");
-    }
-  };
-
-  const handleConfirmManuscriptPermission = async (
-    permissionScope: AssistantManuscriptPermissionScope
-  ) => {
-    const ok = await useAssistantStore.getState().setManuscriptPermission(true, permissionScope);
-    if (ok) {
-      setPermissionModalOpen(false);
-      useWorkspaceStore
-        .getState()
-        .flashStatus(
-          permissionScope === "book"
-            ? "已为本书开启创作助手编辑正文权限"
-            : "已为本次会话开启创作助手编辑正文权限"
-        );
-    }
-  };
-
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (popupKind && activeListLen > 0) {
       if (e.key === "ArrowDown") {
@@ -363,13 +334,10 @@ export function AssistantComposer({
         />
 
         <ComposerContextRow
+          runtime={runtime}
           modes={runtime?.modes ?? []}
           activeModeId={runtime?.activeModeId}
           busy={Boolean(runtime?.busy)}
-          manuscriptEditEnabled={Boolean(runtime?.manuscriptEditPermission?.enabled)}
-          manuscriptPermissionScopeLabel={
-            runtime?.manuscriptEditPermission?.bookAllowed ? "本书已记住" : "本会话有效"
-          }
           kbPriorityEnabled={kbPriorityEnabled}
           displayKbCount={displayKbCount}
           kbPopoverOpen={kbPopoverOpen}
@@ -382,8 +350,6 @@ export function AssistantComposer({
           activeDocDirty={activeDocDirty}
           attachments={attachments}
           selectionQuickActions={selectionQuickActions}
-          onOpenManuscriptPermissionModal={() => setPermissionModalOpen(true)}
-          onRevokeManuscriptPermission={() => void handleRevokeManuscriptPermission()}
           onToggleKbPriority={() => void setKbPriorityEnabled(!kbPriorityEnabled)}
           onToggleKbPopover={() => setKbPopoverOpen((v) => !v)}
           onCloseKbPopover={() => setKbPopoverOpen(false)}
@@ -417,13 +383,6 @@ export function AssistantComposer({
           onSubmit={() => void handleSubmit()}
         />
       </div>
-
-      <ManuscriptPermissionModal
-        open={permissionModalOpen}
-        bookTitle={activeBook?.title ?? runtime?.bookTitle ?? ""}
-        onClose={() => setPermissionModalOpen(false)}
-        onConfirm={handleConfirmManuscriptPermission}
-      />
     </div>
   );
 }

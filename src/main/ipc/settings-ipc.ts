@@ -70,7 +70,7 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
   ipcMain.handle(
     "settings:updateApp",
     (event, patch: Partial<AppSettings>): Promise<IpcResult<AppSettings>> =>
-      wrapIpc(() => {
+      wrapIpc(async () => {
         const mutatesPrivilegedGlobal = Boolean(
           patch &&
             typeof patch === "object" &&
@@ -79,7 +79,8 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
               patch.customMirrorPrefix !== undefined ||
               patch.activeProviderId !== undefined ||
               patch.providerConfigs !== undefined ||
-              patch.activeHarnessId !== undefined)
+              patch.activeHarnessId !== undefined ||
+              patch.acpToolPermissionMode !== undefined)
         );
         assertTrustedIpcSender(
           event,
@@ -89,12 +90,27 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
         );
         const safePatch: Partial<AppSettings> = {};
         let updaterConfigTouched = false;
+        let assistantPolicyTouched = false;
         if (patch && typeof patch === "object") {
           if (patch.theme !== undefined) safePatch.theme = patch.theme;
           if (patch.activeProviderId !== undefined) safePatch.activeProviderId = patch.activeProviderId;
           if (patch.providerConfigs !== undefined) safePatch.providerConfigs = patch.providerConfigs;
           if (patch.activeHarnessId !== undefined) safePatch.activeHarnessId = patch.activeHarnessId;
-          if (patch.webSearchEnabled !== undefined) safePatch.webSearchEnabled = patch.webSearchEnabled;
+          if (patch.webSearchEnabled !== undefined) {
+            safePatch.webSearchEnabled = patch.webSearchEnabled;
+            assistantPolicyTouched = true;
+          }
+          if (patch.acpToolPermissionMode !== undefined) {
+            if (
+              patch.acpToolPermissionMode !== "balanced" &&
+              patch.acpToolPermissionMode !== "autonomous" &&
+              patch.acpToolPermissionMode !== "strict"
+            ) {
+              throw new Error("无效的外部 AI 工具调用权限档位");
+            }
+            safePatch.acpToolPermissionMode = patch.acpToolPermissionMode;
+            assistantPolicyTouched = true;
+          }
           if (typeof patch.autoCheckUpdates === "boolean") {
             safePatch.autoCheckUpdates = patch.autoCheckUpdates;
           }
@@ -152,6 +168,9 @@ export function registerSettingsIpcHandlers(deps: SettingsIpcDeps): void {
         }
         if (updaterConfigTouched) {
           deps.onUpdaterConfigChanged?.(updated);
+        }
+        if (assistantPolicyTouched) {
+          await deps.onConfigChanged?.();
         }
         return updated;
       })

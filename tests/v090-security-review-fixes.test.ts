@@ -277,7 +277,7 @@ describe("v0.9.0 GPT Sol security review regressions (P0 / P1 / P2)", () => {
     expect(parseWindowsCmdShimTarget(goodCmd)).toBe(join(shimDir, "pkg", "real-cli"));
   });
 
-  it("P1-7: allows official-custom fallback download from GitHub and lets stale primary yield to newer GitHub manifest", async () => {
+  it("P1-7: in auto mode lets stale primary yield to newer GitHub manifest and download verified asset from GitHub", async () => {
     const userDataDir = makeTempDir("ns-off-cust-");
     const payload = Buffer.from("github-v090-installer");
     const staleManifest = {
@@ -301,13 +301,13 @@ describe("v0.9.0 GPT Sol security review regressions (P0 / P1 / P2)", () => {
 
     const fetchMock = vi.fn(async (url: string | URL | Request) => {
       const u = String(url);
-      if (u.startsWith("https://huanzhi.me/")) {
+      if (u.startsWith("https://huanzhi.me/") && u.endsWith("/release-meta.json")) {
         return new Response(JSON.stringify(staleManifest), { status: 200 });
       }
-      if (u.includes("github.com") && u.endsWith("/release-meta.json")) {
+      if (u.startsWith("https://github.com/") && u.endsWith("/release-meta.json")) {
         return new Response(JSON.stringify(newerGithubManifest), { status: 200 });
       }
-      if (u.includes("github.com") && u.endsWith("/Centaurea-0.9.0-win-x64.exe")) {
+      if (u.startsWith("https://github.com/") && u.endsWith("/Centaurea-0.9.0-win-x64.exe")) {
         return new Response(payload, { status: 200, headers: { "content-length": String(payload.byteLength) } });
       }
       return new Response("not found", { status: 404 });
@@ -320,7 +320,7 @@ describe("v0.9.0 GPT Sol security review regressions (P0 / P1 / P2)", () => {
       arch: "x64",
       hasAppUpdateConfig: true,
       userDataDir,
-      getSourcePreferences: () => ({ updateChannelMode: "official-custom" }),
+      getSourcePreferences: () => ({ updateChannelMode: "auto" }),
       fetchImpl: fetchMock
     });
 

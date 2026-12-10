@@ -45,17 +45,20 @@ describe("doc-templates & extension stripping", () => {
   });
 
   it("suggests non-colliding stems and filenames cleanly", () => {
-    expect(suggestNextDocStem("chapter", [])).toBe("新章节");
-    expect(suggestNextDocStem("chapter", ["新章节.md"])).toBe("新章节 2");
+    expect(suggestNextDocStem("chapter", [])).toBe("第1章 新章节");
+    expect(suggestNextDocStem("chapter", ["第1章 新章节.md"])).toBe("第2章 新章节");
+    expect(suggestNextDocStem("chapter", ["新章节.md"])).toBe("第1章 新章节");
     expect(suggestNextDocStem("chapter", ["01 雾中来信.md", "02 灯塔回信.md"])).toBe("03 新章节");
     expect(suggestNextDocStem("chapter", ["第01章 开篇.md", "第02章 遇险.md"])).toBe(
       "第03章 新章节"
     );
     expect(suggestNextDocStem("canvas", ["白板.canvas"])).toBe("白板 2");
 
-    expect(suggestNextDocName("chapter", [])).toBe("新章节.md");
-    expect(suggestNextDocName("chapter", ["新章节.md"])).toBe("新章节 2.md");
-    expect(suggestNextDocName("chapter", ["新章节.md", "新章节 2.md"])).toBe("新章节 3.md");
+    expect(suggestNextDocName("chapter", [])).toBe("第1章 新章节.md");
+    expect(suggestNextDocName("chapter", ["第1章 新章节.md"])).toBe("第2章 新章节.md");
+    expect(suggestNextDocName("chapter", ["第1章 新章节.md", "第2章 新章节.md"])).toBe(
+      "第3章 新章节.md"
+    );
     expect(suggestNextDocName("chapter", ["01 雾中来信.md", "02 灯塔回信.md"])).toBe("03 新章节.md");
     expect(suggestNextDocName("chapter", ["第01章 开篇.md", "第02章 遇险.md"])).toBe(
       "第03章 新章节.md"

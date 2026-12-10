@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowCounterClockwise, Trash, Warning } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Trash } from "@phosphor-icons/react";
 import type { BookshelfBookEntry, DeleteBookshelfBookResult } from "../../shared/types";
 import { PathToken } from "../components/ui";
 import { ModalShell } from "../layout/ModalShell";
@@ -19,22 +19,18 @@ export function DeleteBookConfirmModal({
   onClose,
   onDeleted
 }: DeleteBookConfirmModalProps) {
-  const [confirmTitle, setConfirmTitle] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setConfirmTitle("");
     setSubmitting(false);
     setError(null);
   }, [open, entry?.bookRoot]);
 
   if (!entry) return null;
 
-  const requiresTitleMatch = entry.wordCount > 0;
-  const titleMatched = confirmTitle.trim() === entry.title;
-  const canConfirm = !submitting && (!requiresTitleMatch || titleMatched);
+  const canConfirm = !submitting;
 
   const handleConfirmDelete = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -45,8 +41,7 @@ export function DeleteBookConfirmModal({
     setSubmitting(true);
     setError(null);
     const res = await api.bookshelf.deleteBook({
-      bookRoot: entry.bookRoot,
-      expectedTitle: requiresTitleMatch ? confirmTitle.trim() : entry.title
+      bookRoot: entry.bookRoot
     });
     setSubmitting(false);
 
@@ -66,7 +61,7 @@ export function DeleteBookConfirmModal({
       onClose={() => {
         if (!submitting) onClose();
       }}
-      title={requiresTitleMatch ? "确认删除作品" : "移入系统回收站"}
+      title="确认删除作品"
       subtitle={`将《${entry.title}》整书文件夹移入操作系统回收站 / 废纸篓`}
       icon={<Trash size={17} weight="duotone" style={{ color: "var(--color-danger)" }} />}
       size="sm"
@@ -120,36 +115,6 @@ export function DeleteBookConfirmModal({
             文件将移入操作系统回收站 / 废纸篓，不会直接永久抹除，误删可从系统回收站找回。
           </span>
         </div>
-
-        {requiresTitleMatch ? (
-          <div className="ns-delete-book-guard-box">
-            <div className="ns-delete-book-guard-warn">
-              <Warning size={16} weight="fill" />
-              <span>
-                该作品已包含 {entry.wordCount.toLocaleString("zh-CN")} 字正文（共{" "}
-                {entry.chapterCount} 章）。为防止误删原稿，请输入完整书名以确认移入回收站。
-              </span>
-            </div>
-            <label className="ns-home-form-field">
-              <span className="ns-field-label">请输入书名「{entry.title}」确认</span>
-              <input
-                type="text"
-                className="ns-input"
-                placeholder={entry.title}
-                value={confirmTitle}
-                onChange={(e) => {
-                  setConfirmTitle(e.target.value);
-                  if (error) setError(null);
-                }}
-                disabled={submitting}
-              />
-            </label>
-          </div>
-        ) : (
-          <p className="ns-delete-book-hint">
-            当前作品正文净字数为 0（空稿或新建测试作品），确认后将整书目录安全移入系统回收站。
-          </p>
-        )}
 
         {entry.source === "standalone" && (
           <p className="ns-delete-book-hint">

@@ -8,7 +8,12 @@ import {
   ShieldCheck,
   WarningCircle
 } from "@phosphor-icons/react";
-import { APP_EN_NAME, APP_NAME, APP_VERSION_FALLBACK } from "../../shared/brand";
+import {
+  APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL,
+  APP_EN_NAME,
+  APP_NAME,
+  APP_VERSION_FALLBACK
+} from "../../shared/brand";
 import type { UpdateChannelMode } from "../../shared/types";
 import { FlatSelect } from "../components/ui";
 import { useSettingsStore } from "../stores/settings-store";
@@ -34,6 +39,7 @@ export function AboutUpdateTab() {
   const downloadUpdate = useUpdaterStore((s) => s.downloadUpdate);
   const installUpdate = useUpdaterStore((s) => s.installUpdate);
   const openReleasePage = useUpdaterStore((s) => s.openReleasePage);
+  const openOfficialWebsite = useUpdaterStore((s) => s.openOfficialWebsite);
   const openDownloadUrl = useUpdaterStore((s) => s.openDownloadUrl);
 
   const savedChannelMode: UpdateChannelMode =
@@ -191,6 +197,11 @@ export function AboutUpdateTab() {
           </button>
         </div>
 
+        <div className="ns-updater-note">
+          内置官方主源：<strong>{APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL}</strong>
+          {updateState?.supportMode === "native" ? "（支持增量更新，仅下载变化部分）" : ""}
+        </div>
+
         <div className="ns-field">
           <label className="ns-field-label" htmlFor="ns-update-channel-select">
             下载通道模式
@@ -209,7 +220,7 @@ export function AboutUpdateTab() {
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="ns-field">
               <label className="ns-field-label" htmlFor="ns-custom-update-base-url">
-                自有官网更新源（HTTPS，预留）
+                自定义更新源覆盖（可选，留空默认使用官网 huanzhi.me）
               </label>
               <input
                 id="ns-custom-update-base-url"
@@ -220,7 +231,7 @@ export function AboutUpdateTab() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void handleSaveCustomUrls();
                 }}
-                placeholder="https://dl.example.com/releases（需托管 release-meta.json 与安装包）"
+                placeholder={`留空即默认连接 ${APP_DEFAULT_OFFICIAL_UPDATE_BASE_URL}`}
               />
             </div>
 
@@ -276,6 +287,7 @@ export function AboutUpdateTab() {
         onDownloadUpdate={() => void downloadUpdate()}
         onInstallUpdate={() => void installUpdate()}
         onOpenReleasePage={() => void openReleasePage()}
+        onOpenOfficialWebsite={() => void openOfficialWebsite()}
         onOpenDownloadUrl={() => void openDownloadUrl()}
         onSetAutoCheckUpdates={(checked) => void setAutoCheckUpdates(checked)}
       />

@@ -130,6 +130,7 @@ export function BoardPageTabs({ activePageId, onSelectPage }: BoardPageTabsProps
               onChange={(e) => setDraftName(e.target.value)}
               onBlur={() => commitRename(page)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
                   e.preventDefault();
                   commitRename(page);

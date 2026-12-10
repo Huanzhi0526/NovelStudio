@@ -66,6 +66,13 @@ export function registerUpdaterIpcHandlers(
     })
   );
 
+  ipcMain.handle("updater:openWebsite", (event): Promise<IpcResult<{ url: string }>> =>
+    wrapIpc(() => {
+      assertTrustedIpcSender(event);
+      return updaterService.openOfficialWebsite();
+    })
+  );
+
   ipcMain.handle("updater:openDownloadUrl", (event): Promise<IpcResult<{ url: string }>> =>
     wrapIpc(() => {
       assertTrustedIpcSender(event);

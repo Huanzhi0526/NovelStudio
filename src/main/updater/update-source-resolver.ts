@@ -15,42 +15,23 @@ import type {
   UpdateTrustLevel
 } from "../../shared/types";
 import {
-  assertPublicHostnameResolvesSafely,
-  assertValidHttpsUpdateUrl,
-  fetchWithSafeRedirects,
-  isAllowedPublicIp,
   isAuthoritativeRedirectHost,
-  isDisallowedUpdateHostname,
   isSafeArtifactFilename,
   isValidSha512Base64,
-  MAX_SAFE_REDIRECT_HOPS,
   MAX_UPDATE_INSTALLER_BYTES,
   parseSafeBlockmapMeta,
   sanitizeCustomUpdateUrl,
-  validateHttpsUpdateUrl,
-  validateRuntimeTransferUrl,
-  type DnsLookupImpl,
-  type UrlValidationResult
+  validateHttpsUpdateUrl
 } from "./update-url-security";
 
 export {
-  assertPublicHostnameResolvesSafely,
-  assertValidHttpsUpdateUrl,
-  fetchWithSafeRedirects,
-  isAllowedPublicIp,
-  isAuthoritativeRedirectHost,
-  isDisallowedUpdateHostname,
-  isSafeArtifactFilename,
-  isValidSha512Base64,
-  MAX_SAFE_REDIRECT_HOPS,
-  MAX_UPDATE_INSTALLER_BYTES,
-  parseSafeBlockmapMeta,
-  sanitizeCustomUpdateUrl,
-  validateHttpsUpdateUrl,
-  validateRuntimeTransferUrl,
-  type DnsLookupImpl,
-  type UrlValidationResult
-};
+  assertPublicHostnameResolvesSafely, assertValidHttpsUpdateUrl, fetchWithSafeRedirects,
+  isAllowedPublicIp, isAuthoritativeRedirectHost, isDisallowedUpdateHostname,
+  isSafeArtifactFilename, isValidSha512Base64, MAX_SAFE_REDIRECT_HOPS,
+  MAX_UPDATE_INSTALLER_BYTES, parseSafeBlockmapMeta, sanitizeCustomUpdateUrl,
+  validateHttpsUpdateUrl, validateRuntimeTransferUrl,
+  type DnsLookupImpl, type UrlValidationResult
+} from "./update-url-security";
 
 export type ReleaseAssetPlatformKey =
   | "win32-x64-nsis"
@@ -154,8 +135,27 @@ function resolveUserCustomBaseUrl(prefs: UpdateSourcePreferences): string | unde
   return sanitizeCustomUpdateUrl(prefs.customUpdateBaseUrl, { trailingSlash: false });
 }
 
-function resolveEffectiveOfficialBaseUrl(prefs: UpdateSourcePreferences): string | undefined {
+export function resolveEffectiveOfficialBaseUrl(prefs: UpdateSourcePreferences): string | undefined {
   return resolveUserCustomBaseUrl(prefs) ?? resolveBuiltInOfficialBaseUrl();
+}
+
+export function resolveAuthoritativeOfficialBaseUrl(prefs: UpdateSourcePreferences): string | undefined {
+  const effective = resolveEffectiveOfficialBaseUrl(prefs);
+  return effective && isAuthoritativeOfficialBaseUrl(effective) ? effective : resolveBuiltInOfficialBaseUrl();
+}
+
+export function isAuthoritativeOfficialBaseUrl(rawUrl: string | undefined): boolean {
+  const clean = sanitizeCustomUpdateUrl(rawUrl, { trailingSlash: false });
+  const builtIn = clean ? resolveBuiltInOfficialBaseUrl() : undefined;
+  if (!clean || !builtIn) return false;
+  try {
+    const parsed = new URL(clean);
+    const builtInHost = new URL(builtIn).hostname.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+    return parsed.protocol === "https:" && isAuthoritativeRedirectHost(host) && (host === builtInHost || host === `www.${builtInHost}`);
+  } catch {
+    return false;
+  }
 }
 
 function resolveMirrorPrefixes(prefs: UpdateSourcePreferences): Array<{ prefix: string; label: string }> {
@@ -189,6 +189,19 @@ function buildGithubAssetDownloadUrl(fileName: string, version?: string): string
   return `${APP_LATEST_RELEASE_DOWNLOAD_BASE_URL}/${safeFile}`;
 }
 
+function pushOfficialMetadataCandidates(
+  target: MetadataSourceCandidate[],
+  baseUrl: string,
+  ymlName: string | null,
+  trustLevel: UpdateTrustLevel,
+  label: string
+): void {
+  target.push({ url: `${baseUrl}/release-meta.json`, label, kind: "official-custom", trustLevel, format: "release-meta" });
+  if (ymlName) {
+    target.push({ url: `${baseUrl}/${ymlName}`, label, kind: "official-custom", trustLevel, format: "latest-yml" });
+  }
+}
+
 export function buildMetadataCheckPlan(
   prefs: UpdateSourcePreferences,
   platform: NodeJS.Platform
@@ -200,27 +213,28 @@ export function buildMetadataCheckPlan(
   const channelMode = normalizeUpdateChannelMode(prefs.updateChannelMode);
   const builtInOfficialBase = resolveBuiltInOfficialBaseUrl();
   const userCustomBase = resolveUserCustomBaseUrl(prefs);
+  const effectiveOfficialBase = resolveEffectiveOfficialBaseUrl(prefs);
   const ymlName = resolvePlatformLatestYamlName(platform);
   const authoritative: MetadataSourceCandidate[] = [];
   const mirrors: MetadataSourceCandidate[] = [];
 
-  if (channelMode !== "github-direct" && builtInOfficialBase) {
-    authoritative.push({
-      url: `${builtInOfficialBase}/release-meta.json`,
-      label: "官网主源",
-      kind: "official-custom",
-      trustLevel: "authoritative",
-      format: "release-meta"
-    });
-    if (ymlName) {
-      authoritative.push({
-        url: `${builtInOfficialBase}/${ymlName}`,
-        label: "官网主源",
-        kind: "official-custom",
-        trustLevel: "authoritative",
-        format: "latest-yml"
-      });
+  if (channelMode === "official-custom") {
+    if (effectiveOfficialBase) {
+      const isAuthoritativeOfficial = isAuthoritativeOfficialBaseUrl(effectiveOfficialBase);
+      pushOfficialMetadataCandidates(
+        authoritative,
+        effectiveOfficialBase,
+        ymlName,
+        isAuthoritativeOfficial ? "authoritative" : "mirror-unverified",
+        isAuthoritativeOfficial ? "官网主源" : "自定义官网源（未核验）"
+      );
     }
+    return { channelMode, authoritative, mirrors };
+  }
+
+  const authoritativeOfficialBase = resolveAuthoritativeOfficialBaseUrl(prefs);
+  if (channelMode !== "github-direct" && authoritativeOfficialBase) {
+    pushOfficialMetadataCandidates(authoritative, authoritativeOfficialBase, ymlName, "authoritative", "官网主源");
   }
 
   authoritative.push({
@@ -282,54 +296,64 @@ export function buildAssetDownloadCandidates(options: {
   fileName: string;
   version?: string;
   authoritativeSourceKind?: "official-custom" | "github-direct";
+  authoritativeSourceBaseUrl?: string;
 }): ResolvedSourceCandidate[] {
   if (!isSafeArtifactFilename(options.fileName)) {
     throw new Error(`非法安装包文件名: ${options.fileName}`);
   }
   const channelMode = normalizeUpdateChannelMode(options.prefs.updateChannelMode);
   const userCustomBase = resolveUserCustomBaseUrl(options.prefs);
-  const officialBase = resolveEffectiveOfficialBaseUrl(options.prefs);
+  const effectiveOfficialBase = resolveEffectiveOfficialBaseUrl(options.prefs);
+  const verifiedPublisherBase =
+    options.authoritativeSourceBaseUrl && isAuthoritativeOfficialBaseUrl(options.authoritativeSourceBaseUrl)
+      ? options.authoritativeSourceBaseUrl
+      : undefined;
+  const encodedFile = encodeURIComponent(options.fileName.trim());
   const githubAssetUrl = buildGithubAssetDownloadUrl(options.fileName, options.version);
   const candidates: ResolvedSourceCandidate[] = [];
-  const preferGithubFirst =
-    options.authoritativeSourceKind === "github-direct" && !userCustomBase;
+  const seenUrls = new Set<string>();
+  const pushUnique = (c: ResolvedSourceCandidate) => {
+    if (seenUrls.has(c.url)) return;
+    seenUrls.add(c.url);
+    candidates.push(c);
+  };
+  const preferGithubFirst = options.authoritativeSourceKind === "github-direct" && !userCustomBase;
 
-  if (channelMode !== "github-direct" && officialBase && !preferGithubFirst) {
-    candidates.push({
-      url: `${officialBase}/${encodeURIComponent(options.fileName.trim())}`,
-      label: "官网主源",
-      kind: "official-custom",
-      trustLevel: "authoritative"
-    });
-  }
-
-  if (channelMode === "auto") {
-    for (const mirror of resolveMirrorPrefixes(options.prefs)) {
-      candidates.push({
-        url: `${mirror.prefix}${githubAssetUrl}`,
-        label: mirror.label,
-        kind: "mirror",
-        trustLevel: "authoritative"
+  if (channelMode !== "github-direct" && !preferGithubFirst) {
+    if (verifiedPublisherBase) {
+      pushUnique({ url: `${verifiedPublisherBase}/${encodedFile}`, label: "官网主源", kind: "official-custom", trustLevel: "authoritative" });
+    }
+    if (effectiveOfficialBase) {
+      const isOfficialHost = isAuthoritativeOfficialBaseUrl(effectiveOfficialBase);
+      pushUnique({
+        url: `${effectiveOfficialBase}/${encodedFile}`,
+        label: isOfficialHost || !verifiedPublisherBase ? "官网主源" : "自定义下载源",
+        kind: "official-custom",
+        trustLevel: isOfficialHost ? "authoritative" : "mirror-unverified"
       });
     }
   }
 
-  if (channelMode !== "official-custom" || options.authoritativeSourceKind === "github-direct") {
-    candidates.push({
-      url: githubAssetUrl,
-      label: "GitHub 官方源",
-      kind: "github-direct",
-      trustLevel: "authoritative"
-    });
+  if (channelMode === "auto") {
+    for (const mirror of resolveMirrorPrefixes(options.prefs)) {
+      pushUnique({ url: `${mirror.prefix}${githubAssetUrl}`, label: mirror.label, kind: "mirror", trustLevel: "authoritative" });
+    }
   }
 
-  if (channelMode !== "github-direct" && officialBase && preferGithubFirst) {
-    candidates.push({
-      url: `${officialBase}/${encodeURIComponent(options.fileName.trim())}`,
-      label: "官网主源",
-      kind: "official-custom",
-      trustLevel: "authoritative"
-    });
+  if (channelMode !== "official-custom" || options.authoritativeSourceKind === "github-direct") {
+    pushUnique({ url: githubAssetUrl, label: "GitHub 官方源", kind: "github-direct", trustLevel: "authoritative" });
+  }
+
+  if (channelMode !== "github-direct" && preferGithubFirst) {
+    const fallbackOfficial = verifiedPublisherBase ?? effectiveOfficialBase;
+    if (fallbackOfficial) {
+      pushUnique({
+        url: `${fallbackOfficial}/${encodedFile}`,
+        label: "官网主源",
+        kind: "official-custom",
+        trustLevel: isAuthoritativeOfficialBaseUrl(fallbackOfficial) ? "authoritative" : "mirror-unverified"
+      });
+    }
   }
 
   return candidates;
@@ -411,13 +435,7 @@ export function resolveBestDownloadUrl(options: {
 }
 
 export function formatChannelModeLabel(mode: UpdateChannelMode): string {
-  switch (mode) {
-    case "official-custom":
-      return "自有官网主源";
-    case "github-direct":
-      return "仅 GitHub 官方源";
-    case "auto":
-    default:
-      return "智能加速（官网 → 国内镜像 → GitHub）";
-  }
+  if (mode === "official-custom") return "仅官网主源（huanzhi.me）";
+  if (mode === "github-direct") return "仅 GitHub 官方源";
+  return "智能加速（官网 → 国内镜像 → GitHub）";
 }

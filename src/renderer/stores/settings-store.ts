@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type {
+  AcpToolPermissionMode,
   ActiveHarnessConfig,
   AiChannelSlot,
   AiChannelTarget,
@@ -81,10 +82,11 @@ export interface SettingsStoreState {
   probeCli(cliId: string): Promise<CliProbeResult | null>;
   saveCustomCli(config: CustomCliConfig): Promise<boolean>;
   deleteCustomCli(cliId: string): Promise<boolean>;
-  setWebSearchEnabled(enabled: boolean): Promise<void>;
-  setAutoCheckUpdates(enabled: boolean): Promise<void>;
-  setAutoSaveEnabled(enabled: boolean): Promise<void>;
-  setKbPriorityEnabled(enabled: boolean): Promise<void>;
+  setWebSearchEnabled(enabled: boolean): Promise<boolean>;
+  setAcpToolPermissionMode(mode: AcpToolPermissionMode): Promise<boolean>;
+  setAutoCheckUpdates(enabled: boolean): Promise<boolean>;
+  setAutoSaveEnabled(enabled: boolean): Promise<boolean>;
+  setKbPriorityEnabled(enabled: boolean): Promise<boolean>;
   loadSkills(bookKey?: string): Promise<void>;
   importSkillFolder(bookKey?: string): Promise<void>;
   importSkillZip(bookKey?: string): Promise<void>;
@@ -115,14 +117,16 @@ async function refreshMountedAssistantState(): Promise<void> {
 }
 
 export const useSettingsStore = create<SettingsStoreState>((set, get) => {
-  const updateAppToggle = async (patch: Partial<AppSettings>) => {
+  const updateAppToggle = async (patch: Partial<AppSettings>): Promise<boolean> => {
     const api = window.novelApi;
-    if (!api) return;
+    if (!api) return false;
     const res = await api.settings.updateApp(patch);
     if (res.ok) {
       set({ appSettings: res.data });
       syncAppSettingsToWorkspace(res.data);
+      return true;
     }
+    return false;
   };
 
   return {
@@ -220,6 +224,15 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     ...createSettingsChannelActions(set, get, syncAppSettingsToWorkspace),
 
     setWebSearchEnabled: (enabled) => updateAppToggle({ webSearchEnabled: enabled }),
+    setAcpToolPermissionMode: async (mode) => {
+      const ok = await updateAppToggle({ acpToolPermissionMode: mode });
+      if (ok) {
+        useAssistantStore.setState((s) =>
+          s.runtime ? { runtime: { ...s.runtime, acpToolPermissionMode: mode } } : {}
+        );
+      }
+      return ok;
+    },
     setAutoCheckUpdates: (enabled) => updateAppToggle({ autoCheckUpdates: enabled }),
     setAutoSaveEnabled: (enabled) => updateAppToggle({ autoSaveEnabled: enabled }),
     setKbPriorityEnabled: (enabled) => updateAppToggle({ kbPriorityEnabled: enabled }),

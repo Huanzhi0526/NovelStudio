@@ -120,6 +120,7 @@ export function SidebarSearchPanel({ hideHeaderInput = false }: SidebarSearchPan
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
                   void runSearch(searchQuery);
                 }

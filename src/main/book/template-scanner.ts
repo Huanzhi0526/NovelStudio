@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { compareNaturalZhNames } from "../../shared/natural-zh-sort";
 import type { WorkspaceTemplateItem } from "../../shared/types";
 import { isStrictlyInside } from "./book-sandbox-fs";
 
@@ -52,7 +53,7 @@ function scanTemplateDir(
       let entries;
       try {
         entries = readdirSync(curAbs, { withFileTypes: true }).sort((a, b) =>
-          a.name.localeCompare(b.name, "zh-CN", { numeric: true })
+          compareNaturalZhNames(a.name, b.name)
         );
       } catch {
         return;

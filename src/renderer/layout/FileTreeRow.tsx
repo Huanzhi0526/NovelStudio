@@ -325,6 +325,7 @@ export function FileTreeRow({ node, style, dragHandle }: NodeRendererProps<FileT
           }}
           onBlur={(e) => commitRename(e.currentTarget.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") {
               e.preventDefault();
               commitRename(e.currentTarget.value);

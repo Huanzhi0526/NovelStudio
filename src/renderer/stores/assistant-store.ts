@@ -40,7 +40,7 @@ export interface AssistantStoreState {
   deleteThread(threadId: string): Promise<void>;
   countLaterChanges(changeId: string): Promise<number>;
   undoCheckpoint(changeId: string, includeLater: boolean): Promise<boolean>;
-  respondPermission(id: string, optionId: string): Promise<void>;
+  respondPermission(id: string, optionId: string, rememberForSession?: boolean): Promise<void>;
   setMode(modeId: string): Promise<boolean>;
   setManuscriptPermission(
     enabled: boolean,
@@ -276,13 +276,14 @@ export const useAssistantStore = create<AssistantStoreState>((set, get) => ({
     return true;
   },
 
-  respondPermission: async (id, optionId) => {
+  respondPermission: async (id, optionId, rememberForSession) => {
     const api = getApi();
     if (!api) return;
     await api.assistant.respondPermission({
       ...scopeFromRuntime(get().runtime),
       id,
-      optionId
+      optionId,
+      ...(rememberForSession !== undefined ? { rememberForSession } : {})
     });
   },
 

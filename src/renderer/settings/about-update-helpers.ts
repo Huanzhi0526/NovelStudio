@@ -14,8 +14,8 @@ export const CHANNEL_MODE_OPTIONS: readonly FlatSelectOption[] = [
   },
   {
     value: "official-custom",
-    label: "自有官网主源",
-    description: "仅从已配置的 HTTPS 自有官网更新目录检查并下载安装包"
+    label: "仅官网主源（huanzhi.me）",
+    description: "仅连接内置官网主源 huanzhi.me 或已填写的自定义官网地址，不请求 GitHub，国内检查更新最快"
   }
 ];
 
@@ -59,7 +59,7 @@ export function formatPlatformLabel(platform?: NodeJS.Platform, arch?: string): 
 export function getChannelModeDisplayName(mode?: UpdateChannelMode): string {
   switch (mode) {
     case "official-custom":
-      return "自有官网主源";
+      return "仅官网主源（huanzhi.me）";
     case "github-direct":
       return "仅 GitHub 官方源";
     case "auto":

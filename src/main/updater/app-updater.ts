@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APP_RELEASES_URL } from "../../shared/brand";
+import { APP_RELEASES_URL, APP_WEBSITE_URL } from "../../shared/brand";
 import type { UpdateChannelMode, UpdateSourcePreferences, UpdateStateSnapshot } from "../../shared/types";
 import { runDifferentialWithFallbackFlow } from "./differential-updater";
 import { bindNativeAutoUpdaterEvents, loadElectronAutoUpdater, runInjectedNativeCheckFlow } from "./native-updater-bridge";
@@ -32,6 +32,7 @@ export class AppUpdaterService {
   private nativeUpdaterChecked = false;
   private checkingPromise: Promise<UpdateStateSnapshot> | null = null;
   private downloadingPromise: Promise<UpdateStateSnapshot> | null = null;
+  private activeCheckController: AbortController | null = null;
   private activeDownloadController: AbortController | null = null;
   private sourceEpoch = 0;
   private activeCheckSilent = false;
@@ -109,6 +110,10 @@ export class AppUpdaterService {
     if (this.installing) return this.emitState({ channelMode });
 
     this.checkingPromise = null;
+    if (this.activeCheckController) {
+      this.activeCheckController.abort(new Error("更新源配置已变更，已取消旧检查"));
+      this.activeCheckController = null;
+    }
     if (this.activeDownloadController) {
       this.activeDownloadController.abort(new Error("更新源配置已变更，已取消旧下载"));
       this.activeDownloadController = null;
@@ -164,6 +169,10 @@ export class AppUpdaterService {
     if (this.startupTimer) {
       clearTimeout(this.startupTimer);
       this.startupTimer = null;
+    }
+    if (this.activeCheckController) {
+      this.activeCheckController.abort(new Error("应用退出，已取消更新检查"));
+      this.activeCheckController = null;
     }
     if (this.activeDownloadController) {
       this.activeDownloadController.abort(new Error("应用退出，已取消更新下载"));
@@ -244,22 +253,31 @@ export class AppUpdaterService {
         });
       }
 
-      return runTieredSourceCheckFlow({
-        silent,
-        prefs,
-        currentVersion: this.state.currentVersion,
-        platform: this.platform,
-        arch: this.arch,
-        env: this.env,
-        fetchImpl: this.fetchImpl,
-        lookupImpl: this.options.lookupImpl,
-        verifyDns: this.verifyDns,
-        isStale: () => checkEpoch !== this.sourceEpoch,
-        getState: () => this.getState(),
-        emitState: (patch) => this.emitState(patch),
-        setPendingAsset: (asset) => { this.pendingVerifiedAsset = asset; },
-        clearVerifiedInstallerPath: () => { this.verifiedInstallerPath = null; }
-      });
+      const checkController = new AbortController();
+      this.activeCheckController = checkController;
+      try {
+        return await runTieredSourceCheckFlow({
+          silent,
+          prefs,
+          currentVersion: this.state.currentVersion,
+          platform: this.platform,
+          arch: this.arch,
+          env: this.env,
+          fetchImpl: this.fetchImpl,
+          lookupImpl: this.options.lookupImpl,
+          verifyDns: this.verifyDns,
+          signal: checkController.signal,
+          isStale: () => checkEpoch !== this.sourceEpoch,
+          getState: () => this.getState(),
+          emitState: (patch) => this.emitState(patch),
+          setPendingAsset: (asset) => { this.pendingVerifiedAsset = asset; },
+          clearVerifiedInstallerPath: () => { this.verifiedInstallerPath = null; }
+        });
+      } finally {
+        if (this.activeCheckController === checkController) {
+          this.activeCheckController = null;
+        }
+      }
     };
 
     const checkPromise = run().finally(() => {
@@ -401,6 +419,11 @@ export class AppUpdaterService {
     const safeUrl = sanitizeReleaseUrl(this.state.releaseUrl);
     await this.options.openExternalUrl?.(safeUrl);
     return { url: safeUrl };
+  }
+
+  async openOfficialWebsite(): Promise<{ url: string }> {
+    await this.options.openExternalUrl?.(APP_WEBSITE_URL);
+    return { url: APP_WEBSITE_URL };
   }
 
   async openDownloadUrl(): Promise<{ url: string }> {

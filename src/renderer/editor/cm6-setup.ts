@@ -4,6 +4,7 @@ import { bracketMatching } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Annotation, Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, highlightSpecialChars, keymap } from "@codemirror/view";
+import { cjkEmphasisMarkdownExtension } from "./extensions/cjk-emphasis-extension";
 import { colorMarkExtension } from "./extensions/color-mark";
 import { createNovelEditorTheme } from "./extensions/editor-theme";
 import { headingFoldExtension } from "./extensions/heading-fold";
@@ -61,7 +62,7 @@ export function createNovelEditorState(params: {
       history(),
       compartments.writerKeymap.of(writerKeymapExtension(params.livePreview)),
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
-      markdown({ base: markdownLanguage }),
+      markdown({ base: markdownLanguage, extensions: [cjkEmphasisMarkdownExtension] }),
       EditorView.lineWrapping,
       highlightSpecialChars(),
       bracketMatching(),

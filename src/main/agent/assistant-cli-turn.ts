@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import {
   CLI_DEFAULT_MODEL_ID,
-  type AiChannelTarget,
   type AssistantFileChange,
   type AssistantManuscriptPermissionScope,
   type AssistantStreamEvent,
@@ -10,11 +9,15 @@ import {
   type ResolvedHarnessId
 } from "../../shared/types";
 import { SandboxError } from "../book/book-sandbox-fs";
-import { evaluateAcpPermission } from "./assistant-acp-runner";
+import {
+  collectAllowedReadRoots,
+  evaluateAcpPermission
+} from "./assistant-acp-runner";
 import { recordEntryKbCitation } from "./assistant-context";
 import { ensureEntryMcpServer, issueExternalCliMcpGrant } from "./assistant-mcp-grant";
 import type { AssistantModeStore } from "./assistant-mode-store";
 import {
+  isManuscriptWriteChannelIsolated,
   syncBoardOrCardsOnFileChange,
   type AssistantServiceExtendedOptions
 } from "./assistant-target-resolver";
@@ -25,22 +28,31 @@ import type { ManuscriptPermissionStore } from "./manuscript-permission-store";
 import type { McpHttpServer } from "./mcp-server";
 import type { ToolExecutionContext } from "./mcp-tools";
 
-export { ensureEntryMcpServer };
+export { ensureEntryMcpServer, isManuscriptWriteChannelIsolated };
 
-/**
- * Only channels with verified process-level filesystem/shell isolation (in-process Pi Harness,
- * Claude CLI with `--disallowedTools Write,Edit,MultiEdit,NotebookEdit,Bash`, or Codex CLI
- * with `--sandbox read-only`) may exercise controlled MCP manuscript writes.
- * CodeBuddy CLI runs over `--acp` without verified OS/CLI-level native tool disablement,
- * so it remains manuscript read-only under Rule #1.
- */
-export function isManuscriptWriteChannelIsolated(target: AiChannelTarget): boolean {
-  if (target.kind === "builtin-pi") return true;
-  if (target.kind === "external-cli") {
-    const cliId = target.cliInstanceId?.trim();
-    return cliId === "claude" || cliId === "codex";
+export function clearEntryPendingPermissions(
+  entry: BookEntry,
+  emit?: (event: AssistantStreamEvent) => void
+): void {
+  const hadPending = entry.pendingPermissions.size > 0;
+  for (const p of entry.pendingPermissions.values()) {
+    p.resolve({ outcome: "cancelled" });
   }
-  return false;
+  entry.pendingPermissions.clear();
+  if (hadPending && emit) {
+    emit({ bookKey: entry.bookKey, type: "permission", permissions: [] });
+  }
+}
+
+export function resetEntrySessionScope(
+  entry: BookEntry,
+  emit?: (event: AssistantStreamEvent) => void
+): void {
+  entry.sessionManuscriptWriteAllowed = false;
+  entry.activeTurnAllowManuscriptWrite = false;
+  entry.acpPolicyEpoch = (entry.acpPolicyEpoch ?? 0) + 1;
+  entry.sessionApprovedToolKeys?.clear();
+  clearEntryPendingPermissions(entry, emit);
 }
 
 export interface EntryToolContextOverrides {
@@ -139,6 +151,9 @@ export async function closeEntryAcpClient(entry: BookEntry): Promise<void> {
   entry.acpMcpGrantRevoke?.();
   entry.acpMcpGrantRevoke = null;
   entry.acpMcpGrantToken = null;
+  entry.acpPolicyEpoch = (entry.acpPolicyEpoch ?? 0) + 1;
+  entry.sessionApprovedToolKeys?.clear();
+  clearEntryPendingPermissions(entry);
   if (!entry.acpClient) return;
   const client = entry.acpClient;
   entry.acpClient = null;
@@ -155,8 +170,7 @@ export async function resetBookEntriesSessionPermissions(
   const tasks: Array<Promise<void>> = [];
   for (const [mapKey, entry] of entries.entries()) {
     if (targetMapKey && mapKey !== targetMapKey) continue;
-    entry.sessionManuscriptWriteAllowed = false;
-    entry.activeTurnAllowManuscriptWrite = false;
+    resetEntrySessionScope(entry);
     entry.mcpServer?.revokeAllGrants();
     if (entry.busy) {
       entry.turnController?.abort(new Error("工作区或会话已切换，已中止当前回合"));
@@ -170,8 +184,7 @@ export async function disposeAllBookEntries(entries: Map<string, BookEntry>): Pr
   const tasks: Array<Promise<void>> = [];
   for (const entry of entries.values()) {
     entry.turnController?.abort(new Error("应用正在退出"));
-    for (const p of entry.pendingPermissions.values()) p.resolve({ outcome: "cancelled" });
-    entry.pendingPermissions.clear();
+    resetEntrySessionScope(entry);
     if (entry.acpClient) tasks.push(entry.acpClient.close());
     if (entry.mcpServer) tasks.push(entry.mcpServer.close());
   }
@@ -218,9 +231,7 @@ export function applyEntryManuscriptPermission(
   }
   if (enabled) {
     entry.sessionManuscriptWriteAllowed = true;
-    if (scope === "book") {
-      permissionStore?.setBookAllowed(entry.bookRoot, true);
-    }
+    permissionStore?.setBookAllowed(entry.bookRoot, scope === "book");
     return;
   }
   entry.sessionManuscriptWriteAllowed = false;
@@ -395,9 +406,25 @@ export async function executeExternalCliTurn(params: {
       entry.acpSessionId = null;
       entry.acpHarnessId = null;
       entry.acpLaunchFingerprint = null;
+      entry.acpPolicyEpoch = (entry.acpPolicyEpoch ?? 0) + 1;
+      entry.sessionApprovedToolKeys?.clear();
+      clearEntryPendingPermissions(entry, emit);
     },
     ...streamCallbacks,
-    onPermissionRequest: (permParams) => evaluateAcpPermission(entry, permParams, emit),
+    onPermissionRequest: (permParams) =>
+      evaluateAcpPermission(entry, permParams, emit, {
+        settingsStore: opts.settingsStore,
+        userDataDir: opts.userDataDir,
+        allowedReadRoots: collectAllowedReadRoots(entry, opts.kbStore, opts.kbConnectorStore),
+        mcpServerActive: Boolean(entry.mcpServer && (entry.acpMcpGrantToken || entry.activeTurnToken || effectiveMcpToken)),
+        executionIsolated: false,
+        isCallStillActive: () =>
+          Boolean(
+            entry.busy &&
+              !entry.turnController?.signal.aborted &&
+              (!entry.acpSessionId || !permParams.sessionId || entry.acpSessionId === permParams.sessionId)
+          )
+      }),
     opencodeEnvVars
   };
   try {

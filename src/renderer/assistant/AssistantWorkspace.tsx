@@ -124,7 +124,9 @@ export function AssistantWorkspace({ activeBook }: AssistantWorkspaceProps) {
         <MessageTimeline
           runtime={runtime}
           onSelectStarterPrompt={(text) => setDraftPrompt(text)}
-          onRespondPermission={(id, optionId) => void respondPermission(id, optionId)}
+          onRespondPermission={(id, optionId, rememberForSession) =>
+            void respondPermission(id, optionId, rememberForSession)
+          }
         />
       ) : (
         <div className="ns-sidebar-empty">正在初始化创作助手…</div>

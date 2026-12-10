@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, renameSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { BOOK_CONFIG_DIR, MANUSCRIPT_DIR_NAME, ORDER_CONFIG_FILENAME } from "../../shared/brand";
+import { inferChapterDirectoryStyle } from "../../shared/doc-templates";
+import { compareNaturalZhNames } from "../../shared/natural-zh-sort";
 import type { BookOrderConfig, NormalizeChapterItem, NormalizeChaptersResult } from "../../shared/types";
 import { createEmptyOrder, validateOrderConfig } from "./book-config-schema";
 import {
@@ -128,7 +130,7 @@ export function sortEntriesWithOrder<T extends DirEntrySortable>(
       const prioB = DEFAULT_BOOK_ROOT_FOLDER_PRIORITY[b.name] ?? 50;
       if (prioA !== prioB) return prioA - prioB;
     }
-    return a.name.localeCompare(b.name, "zh-CN", { numeric: true });
+    return compareNaturalZhNames(a.name, b.name);
   });
 }
 
@@ -314,7 +316,12 @@ export function normalizeChapterPrefixes(
     return { dirRelPath: dirKey, renamed: [] };
   }
 
-  const padWidth = Math.max(2, String(orderedMd.length).length);
+  const style = inferChapterDirectoryStyle(
+    orderedMd.map((item) => item.name),
+    String(orderedMd.length).length
+  );
+  const padWidth = style.padWidth;
+  const sepChar = style.separator;
   const plan: Array<{ oldName: string; newName: string; tmpName: string }> = [];
   const usedTargets = new Set<string>();
 
@@ -322,11 +329,13 @@ export function normalizeChapterPrefixes(
     const oldName = orderedMd[i].name;
     const stem = basename(oldName, ".md");
     const stripped = stem.replace(CHAPTER_PREFIX_RE, "").trim();
-    const numStr = String(i + 1).padStart(padWidth, "0");
-    let candidateName = stripped ? `第${numStr}章_${stripped}.md` : `第${numStr}章.md`;
+    const numStr = padWidth > 1 ? String(i + 1).padStart(padWidth, "0") : String(i + 1);
+    let candidateName = stripped ? `第${numStr}章${sepChar}${stripped}.md` : `第${numStr}章.md`;
 
     if (usedTargets.has(candidateName)) {
-      candidateName = stripped ? `第${numStr}章_${stripped}_${i + 1}.md` : `第${numStr}章_${i + 1}.md`;
+      candidateName = stripped
+        ? `第${numStr}章${sepChar}${stripped}${sepChar}${i + 1}.md`
+        : `第${numStr}章${sepChar}${i + 1}.md`;
     }
     if (otherNames.has(candidateName)) {
       throw new SandboxError("RENAME_CONFLICT", `目标文件名已存在且非当前章节文件: ${candidateName}`);

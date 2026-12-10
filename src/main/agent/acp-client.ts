@@ -339,7 +339,9 @@ export class AcpClient {
 
     if (method === "session/request_permission" && id !== undefined && id !== null) {
       const params = (msg.params ?? {}) as AcpPermissionParams;
-      if (!this.options.onPermissionRequest) {
+      const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
+      const hasActiveSession = Boolean(sessionId && this.sessionBuffers.has(sessionId));
+      if (!this.options.onPermissionRequest || !hasActiveSession) {
         if (this.child === child) {
           this.transport.writeJsonLine(child, this.childExited, {
             jsonrpc: "2.0",

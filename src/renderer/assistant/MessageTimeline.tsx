@@ -25,7 +25,7 @@ import { ThinkingBlock } from "./ThinkingBlock";
 export interface MessageTimelineProps {
   runtime: AssistantRuntimeState;
   onSelectStarterPrompt: (text: string) => void;
-  onRespondPermission: (id: string, optionId: string) => void;
+  onRespondPermission: (id: string, optionId: string, rememberForSession?: boolean) => void;
 }
 
 const STARTER_PROMPTS = [

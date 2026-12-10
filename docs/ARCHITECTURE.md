@@ -46,20 +46,20 @@ flowchart LR
 
 ### 目录职责与依赖方向
 
-- **`src/shared/`**：零 Node / DOM 依赖的纯 TypeScript 契约与算法（品牌与存储路径常量 `brand.ts`、前后端共享类型、首现自动双链 Trie 匹配器 `entity-matcher.ts`、扩写括号解析 `expansion-selection.ts`、Markdown 清洗与净字数统计 `markdown-clean.ts`、字符级 Diff `diff.ts`、快捷键文案 `shortcut-label.ts`）。
+- **`src/shared/`**：零 Node / DOM 依赖的纯 TypeScript 契约与算法（品牌与官网常量 `brand.ts`、前后端共享类型与外部工具权限文案 `acp-permission-labels.ts`、首现自动双链 Trie 匹配器 `entity-matcher.ts`、扩写括号解析 `expansion-selection.ts`、全序中文卷/章自然排序 `natural-zh-sort.ts`、章节命名与样式推导 `doc-templates.ts`、线性流式 Markdown 稳态化 `cjk-markdown-helpers.ts`、Markdown 清洗与净字数统计 `markdown-clean.ts`、字符级 Diff `diff.ts`、快捷键文案 `shortcut-label.ts`）。
 - **`src/main/`**：
   - `bootstrap/`：窗口生命周期与三角色隔离管理（`window-manager.ts`、`window-security-helpers.ts`）、领域 IPC 装配（`ipc-wiring.ts`、`app-ipc.ts`）、跨模块同步钩子（`workspace-sync-hooks.ts`）与 KB 迁移（`kb-scope-migration.ts`）。
   - `ipc/`：按领域拆分的 15 组 IPC 处理器与统一错误封装（`ipc-wrap.ts`）、信任发送者门禁（`ipc-guard.ts`）、文件/副窗访问校验（`workspace-request-helpers.ts`）。
   - `book/`：单书沙盒文件系统（`book-sandbox-fs.ts`、`vault-book-adapter.ts`）、事务化预计算重命名与全书双链/配置同步（`vault-rename-plan.ts`、`vault-rename-ops.ts`）、目录与文件读写（`workspace-fs.ts`、`workspace-file-io.ts`、`workspace-snapshot.ts`）、索引与图谱（`book-index.ts`、`entity-graph.ts`）、伏笔/卡片/白板持久化与旧版 `.canvas` 迁移、本地时光机（`time-machine.ts`）、多格式导出（`book-exporter.ts`）。
   - `workspace/`：书架聚合、未绑主书库时默认书库（`<Documents>/矢车菊书库`）惰性排他初始化与回收站删书（`bookshelf-catalog.ts`、`bookshelf-roots.ts`、`default-vault-path.ts`）、应用设置与迁移（`app-settings-store.ts`）、崩溃草稿恢复（`draft-recovery-store.ts`）、会话恢复（`workspace-session-store.ts`）、`chokidar` 文件监听（`file-watcher.ts`）。
-  - `agent/` & `llm/`：内置纯 TS **Pi Harness**（`pi-assistant-runner.ts`、`pi-model-factory.ts`）、多协议外部 CLI 驱动（`cli-drivers/` 含 Codex/Claude/Gemini/OpenCode/Antigravity/专职 `CodeBuddyCliDriver`/Qoder + ACP 及统一边界校验的 Windows `.cmd` 垫片解析）、33 工具本地回环回合级 Bearer 鉴权 HTTP MCP Server（含 `book_rename_file` 与 `skill_read`）、5 套内置首轮契约创作模式 + 自定义模式（`assistant-mode-store.ts`）、4 套 v2 脱敏开源内置技能预设与带崩溃恢复日志的迁移器（`builtin-skills/`、`skills-manager.ts`、`skills-fs-ops.ts`）、`SecretVault` HMAC 密封的隔离授权存储（`manuscript-permission-store.ts`）与隔离 Checkpoint 事务撤回引擎（`checkpoint-undo-engine.ts`、`assistant-checkpoints/`）、通用 API 连接池与无状态原位扩写引擎。
+  - `agent/` & `llm/`：内置纯 TS **Pi Harness**（`pi-assistant-runner.ts`、`pi-model-factory.ts`）、多协议外部 CLI 驱动（`cli-drivers/` 含 Codex/Claude/Gemini/OpenCode/Antigravity/专职 `CodeBuddyCliDriver`/Qoder + ACP 及 Windows `.cmd` 垫片解析）、三档外部 ACP 载荷级权限引擎（`acp-permission-policy.ts`、`acp-mcp-schema-validator.ts`、`cli-drivers/acp-permission-guard.ts`、`cli-drivers/acp-sensitive-paths.ts`）、33 工具本地回环回合级 Bearer 鉴权 HTTP MCP Server（含 `book_rename_file` 与 `skill_read`）、5 套内置首轮契约创作模式 + 自定义模式（`assistant-mode-store.ts`）、4 套 v2 脱敏内置技能预设与带崩溃恢复日志的迁移器、`SecretVault` HMAC 密封的隔离授权存储与隔离 Checkpoint 事务撤回引擎、通用 API 连接池与无状态原位扩写引擎。
   - `reference/`：双轨只读参考资料——外部「知识库连接器」（本地目录/SQLite/只读 MCP/HTTP API + 自动识库建档）与本地「参考书架」（TXT/EPUB/DOCX/MD 分块 + `node:sqlite` FTS5 繁简检索）。
-  - `updater/`：三级多源安全更新底座（`https://huanzhi.me/releases/latest` 权威主源 → 国内镜像加速池 → GitHub 官方源）、纯 Node Pinned-DNS `.blockmap` HTTP `206 Range` 差分更新引擎（`blockmap-engine.ts`、`differential-updater.ts`、`pinned-https-transport.ts`）与双次权威 SHA-512 校验。
+  - `updater/`：三级多源安全更新底座（`https://huanzhi.me/releases/latest` 权威主源 → 国内镜像加速池 → GitHub 官方源）、`official-custom` 零 GitHub 隔离与 `auto` 2.5s 短超时复核（`metadata-fetcher.ts`、`update-source-resolver.ts`）、纯 Node Pinned-DNS `.blockmap` HTTP `206 Range` 差分更新引擎（`blockmap-engine.ts`、`differential-updater.ts`、`pinned-https-transport.ts`）、官网直达入口（`updater:openWebsite`）与双次权威 SHA-512 校验。
   - `utils/`：主进程公共原子写入（`atomic-fs.ts`）与规范化路径/非漂移字符串比较（`path-utils.ts`）。
 - **`src/preload/`**：`sandbox: true` 下拆分为 `workspace` / `book` / `agent` / `kb` / `events` 5 个领域桥接模块，汇总暴露 `window.novelApi`。
 - **`src/renderer/`**：
   - 按需懒加载重型模块（Dockview 布局及 161 KB 样式表、白板引擎、关系图谱、设置中心、弹窗与副窗口入口），首屏入口 JS 保持在 ~6.5 KB。
-  - `editor/` 与 `features/{expansion,foreshadow,entity-links}/` 严守**单向插件解耦**：核心编辑器通过 `EditorFeaturePlugin` 协议接入外围特性，按 `isManuscriptProsePath` 自动分流 `manuscript`（稿纸+缩进）与 `structured`（清爽排版+`live-preview-tables.ts` GFM 表格/列表渲染）双文体，绝不反向依赖 `features/*`。
+  - `editor/` 与 `features/{expansion,foreshadow,entity-links}/` 严守**单向插件解耦**：核心编辑器通过 `EditorFeaturePlugin` 协议接入外围特性，按 `isManuscriptProsePath` 自动分流 `manuscript`（稿纸+缩进）与 `structured`（清爽排版+`live-preview-tables.ts` GFM 表格/列表渲染）双文体，通过 `cjk-emphasis-extension.ts` 保留 Lezer 原生嵌套配对并补齐 CJK 标点强调/删除线，绝不反向依赖 `features/*`；创作助手通过 `AssistantPermissionPopover`（二合一浮层）与 `assistant-markdown-plugins.ts`（`remark-cjk-friendly` 家族）提供零冗余胶囊权限控制与 CJK Markdown 渲染。
   - `styles/` 采用 6 套经 APCA 对比度校准的一体式 Design Tokens（`tokens.css`）+ 8 组按模块拆分的子样式目录（`workbench`/`editor`/`board`/`cards`/`assistant`/`settings`/`home`/`kb`）。
 
 ## 2. 数据持久化布局

@@ -1,6 +1,7 @@
 import { memo, useDeferredValue } from "react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { stabilizeStreamingMarkdown } from "../../shared/cjk-markdown-helpers";
+import { ASSISTANT_REMARK_PLUGINS } from "./assistant-markdown-plugins";
 
 export interface AssistantMarkdownProps {
   content: string;
@@ -12,12 +13,12 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   streaming = false
 }: AssistantMarkdownProps) {
   const deferredContent = useDeferredValue(content);
-  const textToRender = streaming ? deferredContent : content;
+  const textToRender = streaming ? stabilizeStreamingMarkdown(deferredContent) : content;
 
   return (
     <div className={`ns-md ${streaming ? "is-streaming" : ""}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={ASSISTANT_REMARK_PLUGINS}
         components={{
           a: ({ href, children, ...props }) => (
             <a href={href} target="_blank" rel="noreferrer" {...props}>

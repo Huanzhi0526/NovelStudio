@@ -143,6 +143,16 @@ export interface AssistantCheckpoint {
   createdAt: string;
 }
 
+export type AcpToolPermissionMode = "balanced" | "autonomous" | "strict";
+
+export const DEFAULT_ACP_TOOL_PERMISSION_MODE: AcpToolPermissionMode = "balanced";
+
+export function normalizeAcpToolPermissionMode(raw: unknown): AcpToolPermissionMode {
+  return raw === "autonomous" || raw === "strict" || raw === "balanced"
+    ? raw
+    : DEFAULT_ACP_TOOL_PERMISSION_MODE;
+}
+
 export interface AssistantPermissionOption {
   optionId: string;
   name: string;
@@ -155,6 +165,8 @@ export interface AssistantPermissionPrompt {
   toolName?: string;
   targetPath?: string;
   inputPreview?: string;
+  /** Whether this permission request can safely be memorized for the current session. */
+  canRememberForSession?: boolean;
   options: AssistantPermissionOption[];
 }
 
@@ -187,6 +199,8 @@ export interface AssistantRuntimeState {
   activeModeId?: string;
   modes?: AssistantModeSpec[];
   manuscriptEditPermission?: AssistantManuscriptPermissionState;
+  acpToolPermissionMode?: AcpToolPermissionMode;
+  manuscriptWriteChannelSupported?: boolean;
   lastError: { code?: string; message: string } | null;
   pendingScopeSync: boolean;
 }

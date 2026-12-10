@@ -1,4 +1,5 @@
 import { DEFAULT_MATERIAL_FOLDERS, MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { compareNaturalZhNames } from "../../shared/natural-zh-sort";
 import type {
   BookCard,
   BookCardUpsertInput,
@@ -299,7 +300,7 @@ export function collectExportableBookDirectories(
     dirs.add("大纲");
   }
 
-  return Array.from(dirs).sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
+  return Array.from(dirs).sort((a, b) => compareNaturalZhNames(a, b));
 }
 
 export function pickDefaultExportDirectory(dirs: readonly string[]): string {

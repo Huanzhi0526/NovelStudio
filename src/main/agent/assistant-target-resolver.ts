@@ -11,6 +11,7 @@ import {
   CLI_DEFAULT_MODEL_ID,
   DEFAULT_ASSISTANT_MODE_ID,
   getDefaultModelForProvider,
+  normalizeAcpToolPermissionMode,
   type AiChannelTarget,
   type AppSettings,
   type AssistantBookScopePayload,
@@ -139,6 +140,7 @@ export function resolveOrCreateBookEntry(params: {
     liveFileChanges: [],
     liveKbCitations: [],
     pendingPermissions: new Map(),
+    sessionApprovedToolKeys: new Set(),
     lastError: null,
     pendingScopeSync: false,
     sessionManuscriptWriteAllowed: false
@@ -303,6 +305,15 @@ export function resolveCompactConnection(
     : opts.providerManager.resolveConnection();
 }
 
+export function isManuscriptWriteChannelIsolated(target: AiChannelTarget): boolean {
+  if (target.kind === "builtin-pi") return true;
+  if (target.kind === "external-cli") {
+    const cliId = target.cliInstanceId?.trim();
+    return cliId === "claude" || cliId === "codex";
+  }
+  return false;
+}
+
 export function buildBookRuntimeState(
   entry: BookEntry,
   opts: AssistantServiceExtendedOptions,
@@ -369,6 +380,8 @@ export function buildBookRuntimeState(
     activeModeId,
     ...(modes ? { modes } : {}),
     manuscriptEditPermission,
+    acpToolPermissionMode: normalizeAcpToolPermissionMode(settings.acpToolPermissionMode),
+    manuscriptWriteChannelSupported: isManuscriptWriteChannelIsolated(info.target),
     lastError: entry.lastError,
     pendingScopeSync: entry.pendingScopeSync
   };

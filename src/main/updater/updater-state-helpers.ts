@@ -12,6 +12,7 @@ import {
   buildAssetDownloadCandidates,
   isValidSha512Base64,
   normalizeUpdateChannelMode,
+  resolveAuthoritativeOfficialBaseUrl,
   resolveBestDownloadUrl,
   resolveBuiltInOfficialBaseUrl,
   resolveManifestAsset,
@@ -75,7 +76,9 @@ export function buildMetadataTransition(options: {
   const sourceKind = candidate.kind === "official-custom" ? "official-custom" : "github-direct";
   const sourceBaseUrl =
     sourceKind === "official-custom"
-      ? resolveBuiltInOfficialBaseUrl()
+      ? candidate.trustLevel === "authoritative"
+        ? resolveAuthoritativeOfficialBaseUrl(prefs)
+        : resolveBuiltInOfficialBaseUrl()
       : `${APP_RELEASES_URL}/download/v${encodeURIComponent(outcome.version)}`;
   const pendingVerifiedAsset: PendingVerifiedAsset | null =
     candidate.trustLevel === "authoritative" &&
@@ -135,6 +138,7 @@ export async function runTieredSourceCheckFlow(options: {
   fetchImpl: typeof fetch;
   lookupImpl?: DnsLookupImpl;
   verifyDns: boolean;
+  signal?: AbortSignal;
   isStale: () => boolean;
   getState: () => UpdateStateSnapshot;
   emitState: (patch: Partial<UpdateStateSnapshot>) => UpdateStateSnapshot;
@@ -153,7 +157,7 @@ export async function runTieredSourceCheckFlow(options: {
     return options.emitState({
       status: "error",
       channelMode,
-      errorMessage: "已选择「自有官网主源」，请先在设置中填写有效的 HTTPS 官网更新源地址。",
+      errorMessage: "已选择「仅官网主源（huanzhi.me）」，请先在设置中填写有效的 HTTPS 官网更新源地址。",
       checkedAt: new Date().toISOString()
     });
   }
@@ -166,7 +170,8 @@ export async function runTieredSourceCheckFlow(options: {
       env: options.env,
       fetchImpl: options.fetchImpl,
       lookupImpl: options.lookupImpl,
-      verifyDns: options.verifyDns
+      verifyDns: options.verifyDns,
+      signal: options.signal
     },
     prefs: options.prefs,
     channelMode,
@@ -225,6 +230,7 @@ export async function runVerifiedDownloadFlow(options: {
   fetchImpl: typeof fetch;
   lookupImpl?: DnsLookupImpl;
   verifyDns: boolean;
+  signal?: AbortSignal;
   isStale: () => boolean;
   getState: () => UpdateStateSnapshot;
   emitState: (patch: Partial<UpdateStateSnapshot>) => UpdateStateSnapshot;
@@ -239,7 +245,8 @@ export async function runVerifiedDownloadFlow(options: {
     prefs,
     fileName: verifiedAsset.file,
     version: verifiedAsset.version,
-    authoritativeSourceKind: verifiedAsset.sourceKind
+    authoritativeSourceKind: verifiedAsset.sourceKind,
+    authoritativeSourceBaseUrl: verifiedAsset.sourceBaseUrl
   });
   if (candidates.length === 0) {
     return options.emitState({

@@ -1,5 +1,5 @@
-import { existsSync, rmSync } from "node:fs";
-import { BOARD_CONFIG_FILENAME, CARDS_CONFIG_FILENAME } from "../../shared/brand";
+import { existsSync, realpathSync, rmSync } from "node:fs";
+import { BOARD_CONFIG_FILENAME, BOOK_CONFIG_DIR, CARDS_CONFIG_FILENAME } from "../../shared/brand";
 import type {
   BookCard,
   BookVisualBoard,
@@ -9,9 +9,8 @@ import type {
 } from "../../shared/types";
 import { DEFAULT_MAIN_PAGE_ID } from "./board-migration";
 import { validateBoardV3 } from "./book-config-schema";
-import { resolveBookConfigFile } from "./book-sandbox-fs";
+import { resolveBookConfigFile, writeBookConfigJson } from "./book-sandbox-fs";
 import { validateCardCollection } from "./card-store";
-import { VaultBookAdapter } from "./vault-book-adapter";
 
 export const STARTER_MAIN_PAGE_NAME = "主线白板";
 
@@ -129,9 +128,9 @@ export function createStarterWhiteboardData(
  * preventing partial orphaned starter files without ever overwriting existing data.
  */
 export function seedStarterWhiteboardIfEmpty(bookRoot: string): void {
-  const adapter = new VaultBookAdapter({ bookRoot });
-  const boardAbs = resolveBookConfigFile(adapter.bookRoot, BOARD_CONFIG_FILENAME);
-  const cardsAbs = resolveBookConfigFile(adapter.bookRoot, CARDS_CONFIG_FILENAME);
+  const realBookRoot = realpathSync(bookRoot);
+  const boardAbs = resolveBookConfigFile(realBookRoot, BOARD_CONFIG_FILENAME);
+  const cardsAbs = resolveBookConfigFile(realBookRoot, CARDS_CONFIG_FILENAME);
   if (existsSync(boardAbs) || existsSync(cardsAbs)) {
     return;
   }
@@ -145,9 +144,19 @@ export function seedStarterWhiteboardIfEmpty(bookRoot: string): void {
     cards
   });
 
-  adapter.writeCards(validatedCollection);
+  writeBookConfigJson(
+    realBookRoot,
+    CARDS_CONFIG_FILENAME,
+    `${BOOK_CONFIG_DIR}/${CARDS_CONFIG_FILENAME}`,
+    validatedCollection
+  );
   try {
-    adapter.writeBoard(validatedBoard);
+    writeBookConfigJson(
+      realBookRoot,
+      BOARD_CONFIG_FILENAME,
+      `${BOOK_CONFIG_DIR}/${BOARD_CONFIG_FILENAME}`,
+      validatedBoard
+    );
   } catch (err) {
     try {
       rmSync(cardsAbs, { force: true });

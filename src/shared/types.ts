@@ -231,9 +231,12 @@ export type {
 
 export {
   BUILTIN_PRESET_SKILL_IDS,
-  DEFAULT_ASSISTANT_MODE_ID
+  DEFAULT_ACP_TOOL_PERMISSION_MODE,
+  DEFAULT_ASSISTANT_MODE_ID,
+  normalizeAcpToolPermissionMode
 } from "./agent-types";
 export type {
+  AcpToolPermissionMode,
   ActiveHarnessConfig,
   AiChannelSlot,
   AiChannelTarget,

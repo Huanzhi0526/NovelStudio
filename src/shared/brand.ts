@@ -4,11 +4,12 @@ export const APP_ID = "com.novelstudio.app";
 export const APP_DATA_DIR_NAME = "novel-studio-app";
 /** Stable Electron userData folder name inherited from v0.1.0 / v0.2.0 ("Novel Studio") for zero-loss upgrades. */
 export const APP_USER_DATA_DIR_NAME = "Novel Studio";
-export const APP_VERSION_FALLBACK = "0.9.0";
+export const APP_VERSION_FALLBACK = "1.0.0";
 export const APP_REPO_OWNER = "Huanzhi0526";
 export const APP_REPO_NAME = "NovelStudio";
 export const APP_REPO_URL = `https://github.com/${APP_REPO_OWNER}/${APP_REPO_NAME}`;
 export const APP_RELEASES_URL = `${APP_REPO_URL}/releases`;
+export const APP_WEBSITE_URL = "https://huanzhi.me";
 export const APP_LATEST_RELEASE_API_URL = `https://api.github.com/repos/${APP_REPO_OWNER}/${APP_REPO_NAME}/releases/latest`;
 export const APP_LATEST_RELEASE_DOWNLOAD_BASE_URL = `${APP_RELEASES_URL}/latest/download`;
 /** Built-in official HTTPS static release base URL hosted on huanzhi.me (ECS). */

@@ -18,7 +18,8 @@ export interface ParsedMarkdownTable {
 }
 
 const DELIMITER_ROW_RE = /^\|?[\s:|-]+\|?$/;
-const INLINE_TOKEN_RE = /(`[^`\n]+`|\[\[[^\]\n]+\]\]|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*)/;
+const INLINE_TOKEN_RE =
+  /(\\([\\`*_~\[\]])|`[^`\n]+`|\[\[[^\]\n]+\]\]|\*\*(?:\\.|[^*\\\n])+\*\*|~~(?:\\.|[^~\\\n])+~~|\*(?:\\.|[^*\\\n])+\*)/;
 const WRAP_STYLES: ReadonlyArray<{ mark: string; tag: "strong" | "del" | "em"; cls: string }> = [
   { mark: "**", tag: "strong", cls: "ns-cm-strong" },
   { mark: "~~", tag: "del", cls: "ns-cm-strike" },
@@ -124,7 +125,9 @@ function appendInlineCellContent(parent: HTMLElement, rawText: string, depth = 0
     }
     if (match.index > 0) parent.appendChild(document.createTextNode(rest.slice(0, match.index)));
     const token = match[0];
-    if (token.startsWith("`") && token.endsWith("`")) {
+    if (match[2]) {
+      parent.appendChild(document.createTextNode(match[2]));
+    } else if (token.startsWith("`") && token.endsWith("`")) {
       const code = document.createElement("code");
       code.className = "ns-cm-inline-code";
       code.textContent = token.slice(1, -1);

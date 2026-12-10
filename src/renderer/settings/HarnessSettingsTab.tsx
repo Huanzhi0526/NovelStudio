@@ -10,13 +10,18 @@ import {
   Trash
 } from "@phosphor-icons/react";
 import {
+  ACP_TOOL_PERMISSION_OPTIONS,
+  ACP_TOOL_PERMISSION_SECTION_LABEL
+} from "../../shared/acp-permission-labels";
+import {
   CLI_DEFAULT_MODEL_ID,
   getChannelSafetyBadge,
+  normalizeAcpToolPermissionMode,
   type CliInstanceInfo,
   type CustomCliConfig
 } from "../../shared/types";
 import { ChannelTargetControls } from "../components/ChannelTargetControls";
-import { SwitchToggle } from "../components/ui";
+import { FlatSelect, SwitchToggle } from "../components/ui";
 import { useSettingsStore } from "../stores/settings-store";
 import { CustomCliEditor } from "./CustomCliEditor";
 
@@ -30,6 +35,7 @@ export function HarnessSettingsTab() {
   const saveCustomCli = useSettingsStore((s) => s.saveCustomCli);
   const deleteCustomCli = useSettingsStore((s) => s.deleteCustomCli);
   const setWebSearchEnabled = useSettingsStore((s) => s.setWebSearchEnabled);
+  const setAcpToolPermissionMode = useSettingsStore((s) => s.setAcpToolPermissionMode);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingCli, setEditingCli] = useState<CustomCliConfig | null>(null);
@@ -37,6 +43,7 @@ export function HarnessSettingsTab() {
   const assistantTarget = appSettings?.assistantTarget;
   const expansionTarget = appSettings?.expansionTarget;
   const webSearchEnabled = appSettings?.webSearchEnabled ?? true;
+  const acpToolPermissionMode = normalizeAcpToolPermissionMode(appSettings?.acpToolPermissionMode);
   const activeCliProtocol =
     assistantTarget?.kind === "external-cli"
       ? clis.find((c) => c.id === assistantTarget.cliInstanceId)?.protocol
@@ -256,6 +263,21 @@ export function HarnessSettingsTab() {
       </div>
 
       <div className="ns-settings-form-card" style={{ marginTop: 12 }}>
+        <div className="ns-field">
+          <span className="ns-field-label">{ACP_TOOL_PERMISSION_SECTION_LABEL}</span>
+          <FlatSelect
+            ariaLabel={ACP_TOOL_PERMISSION_SECTION_LABEL}
+            value={acpToolPermissionMode}
+            options={ACP_TOOL_PERMISSION_OPTIONS}
+            onChange={(val) =>
+              void setAcpToolPermissionMode(normalizeAcpToolPermissionMode(val))
+            }
+          />
+          <span className="ns-muted-text" style={{ fontSize: "var(--fs-xs)", lineHeight: 1.45 }}>
+            控制 Antigravity、Gemini 等外部 AI 工具调用知识库与本地能力时的确认方式（「正文」目录在所有档位均严格受控保护）。
+          </span>
+        </div>
+
         <SwitchToggle
           checked={webSearchEnabled}
           onChange={(checked) => void setWebSearchEnabled(checked)}

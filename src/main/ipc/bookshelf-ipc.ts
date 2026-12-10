@@ -260,11 +260,13 @@ export function registerBookshelfIpcHandlers(deps: BookshelfIpcDeps): void {
           mainWindow: deps.getMainWindow()
         });
         const deleteOpts = {
-          expectedTitle: payload?.expectedTitle,
-          requireTitleConfirmation: true,
+          ...(typeof payload?.expectedTitle === "string" && payload.expectedTitle.trim()
+            ? { expectedTitle: payload.expectedTitle }
+            : {}),
+          requireTitleConfirmation: false,
           protectedPaths: deps.getProtectedPaths?.()
         };
-        const { realBookRoot } = validateDeletableBookshelfBook(
+        const { realBookRoot, dirIdentity } = validateDeletableBookshelfBook(
           deps.settingsStore,
           payload?.bookRoot,
           deleteOpts
@@ -289,7 +291,11 @@ export function registerBookshelfIpcHandlers(deps: BookshelfIpcDeps): void {
               deps.settingsStore,
               realBookRoot,
               (targetPath) => shell.trashItem(targetPath),
-              deleteOpts
+              {
+                ...deleteOpts,
+                expectedRealBookRoot: realBookRoot,
+                expectedDirIdentity: dirIdentity
+              }
             );
             if (sameActive) {
               deps.setActiveRoot(null);

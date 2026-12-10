@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MANUSCRIPT_DIR_NAME } from "../../shared/brand";
+import { compareNaturalZhNames } from "../../shared/natural-zh-sort";
 import type {
   BookContextInfo,
   WorkspaceSearchCategory,
@@ -63,7 +64,7 @@ export function searchWorkspaceFiles(
   const searchDir = (dirAbs: string, book: BookContextInfo, bookRelPrefix: string): void => {
     if (results.length >= MAX_SEARCH_MATCHES) return;
     const entries = readdirSync(dirAbs, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name, "zh-CN", { numeric: true })
+      compareNaturalZhNames(a.name, b.name)
     );
 
     for (const entry of entries) {

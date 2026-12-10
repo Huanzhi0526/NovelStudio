@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   getDefaultModelForProvider,
+  normalizeAcpToolPermissionMode,
   type AiChannelSlot,
   type AiChannelTarget,
   type AppSettings,
@@ -121,6 +122,9 @@ export class AppSettingsStore {
     }
     if (patch.updateChannelMode !== undefined) {
       nextPatch.updateChannelMode = normalizeUpdateChannelMode(patch.updateChannelMode);
+    }
+    if (patch.acpToolPermissionMode !== undefined) {
+      nextPatch.acpToolPermissionMode = normalizeAcpToolPermissionMode(patch.acpToolPermissionMode);
     }
     return this.save({
       ...current,
