@@ -5,6 +5,7 @@
 ## 当前状态快照（2026-12-10）
 
 - **当前阶段**：**`v1.0.0` 正式版已全链路发布上线并验收闭环**——三平台 CI、四目标打包、GitHub Release 全部 11 项资产，以及阿里云 ECS 官网主源 `https://huanzhi.me` 同步、HTTP/2 `206 Range` 差分下载与动态首屏公告均已实测通过。 [CI #48470281325](https://github.com/Huanzhi0526/NovelStudio/actions/runs/48470281325) · [Release #48470286293](https://github.com/Huanzhi0526/NovelStudio/actions/runs/48470286293) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v1.0.0)
+- **开源主页与仓库整理（2026-12-10）**：重写 [`README.md`](README.md) 为面向作者的通俗图文主页并新增 5 张轻量展示图（`docs/assets/*.webp`，共 266 KB）；官网源码与 ECS 部署脚本已独立置于外层 `../huanzhi-website/`，宣传视频工程独立置于 `../promo-video/`，保证主仓库聚焦 MIT 开源桌面应用本身、零运维敏感信息入库。
 - **核心工程基线**：
   - 许可证合规：`npm run check-licenses`（700 包，0 违规）
   - 测试与类型：`npm run typecheck` 0 错；Vitest **66 套 / 349 项用例**全绿

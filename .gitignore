@@ -7,3 +7,9 @@ resources/bin/*
 .DS_Store
 *.log
 .env*
+*.bak
+*.bak.*
+*.orig
+*.swp
+*.mp4
+*.mov

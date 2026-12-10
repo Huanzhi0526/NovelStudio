@@ -1,92 +1,129 @@
-# 矢车菊（Centaurea）
+<div align="center">
 
-一款面向小说作者、采用 **MIT 开源协议** 的本地优先跨平台小说创作桌面工作台（原名 Novel Studio，基于 Electron 35 + React 19 + TypeScript 5.8 + CodeMirror 6 + Dockview + 原生 `node:sqlite` + 内置纯 TS Pi 引擎）。
+<img src="./build/icon.svg" alt="矢车菊 Centaurea 图标" width="84" height="84" />
 
----
+# 矢车菊 · Centaurea
 
-## 核心特性
+**和 AI 一起写长篇 —— 本地优先、开源免费的中文小说创作桌面工作台**
 
-- **零配置默认书库、书架主页与多书隔离工作台**：
-  - **独立书架主页（Bookshelf Home）**：统一聚合主书库多部作品与本地单书目录，内置 8 款现代海报风默认封面；未绑定主书库时支持直接一键新建作品或体验示例作品（自动惰性初始化 `<Documents>/矢车菊书库`）；提供「从书架移除（不删文件）」与一键确认「移入系统回收站」（带规范路径与目录身份防替换保护）；顶部集成折叠式自动更新横幅。
-  - **顶栏多书标签 & 专注手风琴目录树**：支持同时打开多部作品为顶栏标签页（`[书架] | [作品A] [作品B] ...`），顶栏除按钮外全部空白区域原生支持拖拽移动与双击最大化；写作区左侧目录树按 `正文 → 大纲 → 人物 → 设定 → 资料` 排布，采用全序中文数字自然排序（`第一卷 → 第二卷 → 第十卷`，跨目录树、搜索、大纲与导出一致），新建正文章节默认按分卷从 `第1章 新章节` 起算（无前导零、兼容老书前导零/下划线风格），支持递归文档计数、手风琴单展与无蓝线穿模的侧栏收起把手。
-  - **一体化桌面体验与 APCA 护眼色系**：40px 无框一体化顶栏与 6 套经 APCA 对比度校准的护眼主题（默认 **矢车菊蓝**，去除纯白刺眼反光与过重格线，暗夜主题控制抗光晕区间）；离线内置纯 `.woff2` **思源黑体（默认）/ 思源宋体 / 霞鹜文楷 / Inter** 四套 OFL 1.1 字体与 Phosphor 图标体系；核心重型面板按需懒加载，具备进程单例锁与稳定退出保护。
-- **区分文体的无源码感编辑器、GFM 表格渲染与单篇首现自动双链**：
-  - **区分文体排版、GFM 表格与 CJK 标点完整兼容**：`正文/` 自动应用小说稿纸格线与段首 `2em` 缩进；`大纲 / 人物 / 设定 / 资料 / AGENTS.md / 创作日志.md` 等结构化文档切换清爽排版；光标移出 GFM Markdown 表格、列表与分割线时自动渲染可视化排版块（支持转义符、加粗、代码与可点击 `[[双链]]`）；编辑器与创作助手双端完整兼容中文全角引号/书名号/括号紧邻 `**` 与 `~~` 语法，消除裸露星号与反相错配加粗。
-  - **独立标题栏与单篇首现自动双链**：顶部独立大标题栏同步修改 `.md` 文件名（防 IME 误提交，回车/下键直达正文），全程隐藏 `#` / YAML 与 `.md` 后缀；无需手打 `[[双链]]`，正文与设定首次提及角色/设定/别名时自动高亮并支持悬停卡片与跳转。
-  - **右侧多功能窄轨、伏笔与快捷原位扩写**：窄轨一键切换「创作助手 / 卡片盒 / 双栏对照 / 伏笔 / 参考书架」，副编辑器采用精简轻栏；右键弹出紧凑纵向菜单（净字数、6 色标记、四档字号、创建卡片、标记伏笔与 AI 扩写）；伏笔独立存于 `.novel-studio/foreshadows.json`（零正文污染）；编辑器顶栏提供「扩写」按钮与就近快捷下拉浮层（直调扩写通道/模型、默认字数、括号语法、开关与常驻扩写文风要求），支持无状态 `Alt+E` / `Alt+Shift+E` 原位流式扩写。
-- **一等公民卡片盒、悬浮便签与统一白板引擎**：
-  - **随书卡片盒（`.novel-studio/cards.json`）**：正文选区或整篇文档一键生成快照卡片并保留溯源跳转，支持 6 色便签、自由选择本书非正文资料目录（含新建子目录）导出 `.md`（严禁覆盖 `正文/`），以及最多 3 张卡片钉为编辑区置顶悬浮便签。
-  - **`Alt+B` 统一白板引擎**：卡片支持双击原位直编与一键展开大弹窗精修，支持单卡/框选多卡导出 `.md`、画框顶栏与加宽边带稳定拖拽、滚轮缩放/中键平移/左键框选，以及旧版 `白板/*.canvas` 无损自动迁入；另配轻量力导向人物与设定关系图谱。
-- **场景化创作模式、内置技能预设与可控正文改写护栏**：
-  - **5 大场景模式首轮输出契约 + v2 精品写作技能预设**：右侧创作助手内置「自由协作 / 选题立项 / 大纲构建 / 人设关系 / 剧情推演与卡文诊断」5 套模式（选题首轮直出五要素、大纲首轮展示 3–4 种结构速览并择优直出初稿、人设首轮直出四项档案、剧情推演锁定当前进度不剧透），配套 v2 脱敏方法论技能包与 `skill_read` 渐进式精读；改动 Diff 卡片默认紧凑折叠展示并清晰呈现重命名轨迹，对话线程列表干净清爽无条数噪点。
-  - **多通道 AI 引擎与专职 CodeBuddy 驱动**：主进程内置纯 TypeScript **Pi** 引擎，开箱即用流式思考、回复与 **33 个受控沙盒工具**（含支持自动同步全书双链、卡片、伏笔、排序与一键逆序撤回的 `book_rename_file`）；支持 OpenAI 兼容、Anthropic、Gemini、Ollama 实时拉取模型，内置适配 `Antigravity (agy)`、`Codex`、`Claude Code`、`Gemini CLI`、`OpenCode`、专职腾讯云 **`CodeBuddy CLI`** 驱动（修复 Windows 无后缀 `.cmd` 垫片解析、支持 `~/.codebuddy/models.json` 只读模型发现与 ACP 防御拦截）、`Qoder CLI` 及自定义 CLI；对话 `≥ 1` 轮切模型自动触发 `<handoff_context>` 即时交接。
-  - **默认只读 + 显式可选正文改写与三档外部工具权限**：`正文/` 默认严格只读；输入栏集成零膨胀「二合一权限胶囊浮层」，统一管理正文原稿保护（严格只读 / 本会话允许 / 本书允许）与外部 ACP 工具调用三档权限（创作省心默认 / 全自动免打扰 / 严格逐次确认），受控知识库检索与只读查阅免弹窗打扰，严守 `正文/` 及其父目录与系统凭据隔离；写前强制生成 `ai_before_write` 时光机快照与 HMAC 密封撤回账本，随时一键逆序撤回。
-- **全局知识库资源池、单书按需挂载与历史快照导出**：
-  - **双轨只读参考资料**：设置中心统一管理外部知识库连接器（`.sqlite`/`.db`、只读 MCP、HTTP API）与本地参考书架（TXT/EPUB/DOCX/MD，原生 `node:sqlite` FTS5 繁简检索），新接入资源默认不自动全局开启；四处工作台入口支持随手按书勾选挂载；支持拖拽导入开放 `SKILL.md` 技能包。
-  - **正文本地时光机与顺序感知导出**：`正文/**/*.md` SHA-256 去重本地历史快照（保留 200 版，字符级 Diff，恢复前自动备份）；导出前检测未保存章节、预览章序与字数、支持章标题智能去重，一键导出 UTF-8 `.txt`、EPUB 3 与 `.docx`。
+[![官方网站](https://img.shields.io/badge/官网直连下载-huanzhi.me-4c6ef5?style=flat-square)](https://huanzhi.me)
+[![最新版本](https://img.shields.io/github/v/release/Huanzhi0526/NovelStudio?style=flat-square&label=Release&color=748ffc)](https://github.com/Huanzhi0526/NovelStudio/releases)
+[![开源协议](https://img.shields.io/badge/License-MIT-51cf66?style=flat-square)](./LICENSE)
+[![全平台支持](https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-66d9e8?style=flat-square)](https://huanzhi.me/#download)
+
+[官网国内直连下载](https://huanzhi.me) · [GitHub Releases](https://github.com/Huanzhi0526/NovelStudio/releases) · [更新日志](./docs/releases/v1.0.0.md) · [问题反馈](https://github.com/Huanzhi0526/NovelStudio/issues)
+
+</div>
+
+![矢车菊工作台全景](./docs/assets/workbench-hero.webp)
 
 ---
 
-## 常用快捷键一览
+## 为什么做矢车菊？
+
+写几十万字长篇时，最打断思路的往往不是卡文，而是到处找设定、在网页和编辑器之间来回复制粘贴，以及换个对话 AI 就把前面的人设和伏笔忘得一干二净。
+
+**矢车菊（Centaurea）** 把写作环境与 AI 助手放进同一个本地桌面工作台里，只坚持三件事：
+
+1. **书稿永远在你自己的硬盘里**：正文、大纲、人物、设定全都是普通 `.md` 文件，不绑定云端、不锁格式。
+2. **用你已经拥有的 AI，或填一个 API Key 就能写**：支持通过官方 CLI 的 **ACP 标准协议**复用已有账号额度，也内置 **Pi 引擎**直接填 Key 开写，不赚差价、不额外收费。
+3. **AI 永远记得“这一本书”**：每本书都有独立的 `AGENTS.md` 与 `创作日志.md`，换模型、换会话、隔几个月回来续写，它依然懂你的世界观和文风。
+
+---
+
+## 核心功能一览
+
+### 1. 人机协作，一切皆 Markdown
+每部作品都是硬盘里的一个普通文件夹（`正文/`、`大纲/`、`人物/`、`设定/` 及根目录 `AGENTS.md`、`创作日志.md`），随书配置仅存放在 `.novel-studio/` 下的少量 JSON。
+
+- **无缝兼容与导出**：可直接用 Obsidian 打开或用 Git 备份；直接打开已有 Markdown 文件夹即可开写，全书一键导出 **TXT / DOCX / EPUB**。
+- **协作有边界，改错随时回退**：`正文/` 默认严格只读；仅在你显式授权后，内置 Pi、Claude Code 或 Codex 才可受控改写正文。任何写入前都会自动保存快照，改动清晰可见并支持**一键撤回**。
+
+![一切皆 Markdown 与透明 Diff](./docs/assets/markdown-diff.webp)
+
+### 2. 两种 AI 接入方式，怎么顺手怎么来
+
+| 接入方式 | 适合谁 | 支持范围与说明 |
+| :--- | :--- | :--- |
+| **复用已有 CLI 额度（推荐）** | 已登录 CodeBuddy、Antigravity、Gemini、Claude Code、Codex 等服务的用户 | 通过官方 CLI 公开的 **ACP（Agent Client Protocol）** 标准接口在本机直连 **CodeBuddy**（WorkBuddy 同属腾讯 CodeBuddy 账号体系，可通过 CodeBuddy CLI 复用额度）、**Antigravity**、**Gemini CLI**、**Qoder**、**OpenCode**，以及 **Claude Code / Codex / 自定义 CLI**。 |
+| **内置 Pi 引擎 · 填 Key 即用** | 不想折腾命令行、手头有 API Key 的作者 | 内置通用连接表单，支持 **OpenAI 兼容 / Anthropic / Google Gemini / 本地 Ollama** 四种协议，轻松接入 **DeepSeek、Kimi、智谱 GLM、通义千问** 等服务；密钥仅在本机加密保存，自带 **33 项受控作品工具**，中途切换模型自动交接上下文不断档。 |
+
+> **合规与安全承诺**：外部 CLI 通道仅在你的电脑上启动官方命令行程序并通过其公开标准接口通信——**不做反向代理、不抓包、不读取或转存登录凭据、不转售额度**。具体额度与使用范围请以各服务官方条款为准；CodeBuddy、Antigravity 等 ACP 通道始终对 `正文/` 保持只读，但可正常协作读写大纲、人物、设定、`AGENTS.md` 与 `创作日志.md`。
+
+![ACP 标准协议直连与合规说明](./docs/assets/ai-channels.webp)
+
+### 3. 内置写作技能 + `Alt+B` 统一故事线白板
+- **懂长篇的内置写作技能**：提供 **5 种创作模式**（自由协作、选题立项、大纲构建、人设关系、剧情推演与卡文诊断）与 **4 套内置写作方法论技能**，助手通过 `skill_read` 按需精读，不浪费上下文窗口；支持最多 **40 套**自定义模式，并可导入 `SKILL.md` / `.zip` 技能包。
+- **把整本书摊在一张白板上**：随时按 `Alt+B` 唤起多页无限画布，用分卷画框、情节卡片与连线梳理多线剧情，**双击卡片即可原位直编**；搭配随书卡片盒、最多 **3 张跨章置顶悬浮便签**、力导向人物关系图谱，以及旧版 `.canvas` 白板一键单向导入。
+
+![统一故事线白板](./docs/assets/whiteboard.webp)
+
+### 4. 每本书独立记忆，一直做这本书的助手
+每本书根目录自动维护专属的 **`AGENTS.md`**（世界观、文风与写作禁忌）和 **`创作日志.md`**（已定稿的关键剧情与设定变更）。每轮对话自动注入本书 `AGENTS.md`（前 4000 字）与 `创作日志.md` 最近 3 条，内置引擎与外部 CLI 共用同一份记忆；使用 `/clear` 或 `/compact` 也会自动把要点归档进创作日志，多本书并行写作互不串台。
+
+![每本书独立记忆与多书切换](./docs/assets/per-book-memory.webp)
+
+### 5. 为每天码字打磨的顺手体验
+- **无源码感双态编辑器**：写正文自动切换稿纸格线与段首缩进，隐藏 `#` 与 `.md`；看大纲、人物与设定自动切换清爽排版并实时渲染表格；首次提及角色/设定名自动高亮悬停查看，兼容中文标点紧邻加粗语法。
+- **`Alt+E` 原位括号扩写**：在行内写下 `((描写雨夜对峙的氛围))`，按 `Alt+E` 原地流式扩写，`Enter` 采纳、`Alt+R` 重写，不打断心流。
+- **伏笔、参考书架与时光机**：独立伏笔面板追踪「埋设 → 推进 → 回收」；本地参考书架支持导入 TXT / EPUB / DOCX / MD 并提供繁简互通全文检索；时光机每章自动保留最多 **200 个历史版本**，字符级 Diff 随时回退。
+- **多书标签与 6 套护眼主题**：像浏览器标签一样同时打开多本书，内置 **矢车菊蓝、竹青护眼、雾霭紫、温润纸墨、暖黄羊皮、暗夜矢车菊** 6 套对比度校准主题与 4 套离线开源中文字体。
+
+---
+
+## 3 分钟快速上手
+
+1. **下载安装**：推荐前往官网 **[https://huanzhi.me](https://huanzhi.me)** 国内主源直连下载（支持自动识别系统与校验），或前往 [GitHub Releases](https://github.com/Huanzhi0526/NovelStudio/releases) 获取对应平台安装包：
+   - **Windows x64**：下载 `.exe` 安装包双击安装（支持应用内 `.blockmap` 增量更新）。
+   - **macOS（Apple Silicon / Intel）**：下载 `.dmg` 拖入应用程序；首次打开如遇未公证提示，请在「系统设置 → 隐私与安全性」点击「仍要打开」。
+   - **Linux x64**：支持 `.AppImage`（首次运行前执行 `chmod +x Centaurea-*.AppImage`，支持增量更新）与 `.deb`。
+2. **创建或打开书稿**：首次打开即可一键新建作品、体验示例书，或直接选择你电脑上已有的 Markdown 小说文件夹。
+3. **接入 AI 助手**：进入「设置 → AI 引擎」，勾选本机已登录的官方 CLI，或填入任意兼容协议的 API Key 测试连接即可开写。
+
+---
+
+## 常用快捷键
 
 > macOS 用户请将 `Ctrl` 替换为 `Cmd`。
 
-| 快捷键 | 功能 | 说明 |
-| --- | --- | --- |
-| `Ctrl+P` | 全局命令与文件跳转面板 | 模糊搜索全书文件并执行常用工作台动作 |
-| `Ctrl+Shift+F` | 切换左侧全书搜索 | 按正文 / 大纲 / 设定分组实时检索 |
-| `Ctrl+Shift+K` | 切换右侧本地参考书架 | 繁简检索已挂载本地参考资料、只读精读与一键引用 |
-| `Alt+E` / `Alt+Shift+E` | 原位括号扩写 / 精细扩写弹窗 | 针对 `()` / `(())` / `(AI:...)` 流式扩写或勾选设定与篇幅 |
-| `F2` | 跳至下一处待扩写括号 | 快速定位本章中的下一处扩写括号标记 |
-| `Alt+L` | 投递选中正文至右侧助手 | 将选中段落或当前行作为引用胶囊发往右侧创作助手 |
-| `Alt+B` | 唤起 / 收起底部统一白板 | 切换多页白板（滚轮缩放、中键平移、左键框选与画框联动拖拽） |
-| `Ctrl+Shift+C` | 一键复制纯净正文 | 去除 Markdown 标记、双链括号与未采纳扩写提示后复制 |
-| `Ctrl+S` | 保存当前文件 | 将编辑器改动写回磁盘并记录历史快照 |
-| `F11` / `Ctrl+Shift+Enter` | 切换专注写作模式 | 收起周边面板，专注中央稿纸 |
+| 快捷键 | 功能 | 快捷键 | 功能 |
+| :--- | :--- | :--- | :--- |
+| `Alt+E` / `Alt+Shift+E` | 原位括号扩写 / 精细扩写 | `Alt+B` | 唤起或收起统一故事线白板 |
+| `Alt+L` | 引用选中段落发往右侧助手 | `F2` | 跳至本章下一处待扩写括号 |
+| `Ctrl+P` | 全局命令与全书文件跳转 | `Ctrl+Shift+F` | 按正文 / 大纲 / 设定全书检索 |
+| `Ctrl+Shift+K` | 打开本地参考书架（繁简检索） | `Ctrl+Shift+C` / `F11` | 复制纯净正文 / 沉浸专注模式 |
 
 ---
 
-## 环境要求与开发构建
+## 给开发者：本地构建与文档
 
-- **环境要求**：**Node.js >= 22**（依赖 Node 22 / Electron 35 内置 `node:sqlite`）与随附 `npm`。
+<details>
+<summary>展开查看开发环境、构建命令与工程文档导航</summary>
+
+- **环境要求**：Node.js `>= 22`（依赖内置 `node:sqlite`，零原生 C++ 编译依赖）。
 
 ```bash
-# 1. 安装依赖
-npm install
-
-# 2. 四项工程门禁（许可证合规、严格类型检查、Vitest 测试、生产构建）
-npm run check-licenses
-npm run typecheck
-npm test
-npm run build
-
-# 3. 本地开发与跨平台打包（纯 JS 打包，无需预拉外部二进制）
-npm run dev
-npm run package:dir     # 本地解压目录快速验证
-npm run package:linux   # Linux x64 AppImage + deb
-npm run package:win     # Windows x64 NSIS 安装包
-npm run package:mac     # macOS arm64 / x64 DMG 镜像
+npm install               # 安装依赖
+npm run dev               # 本地开发启动
+npm run check-licenses    # MIT 兼容依赖许可证门禁
+npm run typecheck         # TypeScript 严格类型检查
+npm test                  # 66 套 Vitest 自动化测试（含安全与卫生门禁）
+npm run build             # 生产构建
+npm run package:linux     # 打包安装包（另有 package:win / package:mac / package:dir）
 ```
 
-### 应用内自动更新与发版流程
-- **官网主源优先、低延迟短路检查 + `.blockmap` 块级差分增量更新**：内置 [`https://huanzhi.me/releases/latest`](https://huanzhi.me/) 作为第一顺位权威更新源，形成「官网主源（`huanzhi.me`）→ 国内镜像加速池 → GitHub 官方源」自动切源与低速熔断；「仅官网主源」模式零 GitHub 请求毫秒级返回，「智能加速」模式在官网已是最新版时仅以 `2.5s` 短超时探测 GitHub 新版；Windows NSIS 与 Linux AppImage 支持基于纯 Node Pinned-DNS 的 `.blockmap` HTTP `206 Range` 差分增量更新，所有静默安装均双次校验权威 SHA-512；设置页提供「访问官网」与 `GitHub Releases` 直达入口。
-- **发版触发**：更新 `package.json`、`package-lock.json`、`src/shared/brand.ts` 版本号并推送 `vX.Y.Z` 注解标签（如 `git tag -a v1.0.0 -m "Release v1.0.0 (Centaurea)" && git push origin v1.0.0`），GitHub Actions 自动完成三端门禁、四目标打包、`--strict` 资产与 `.blockmap` 清单核验并发布 GitHub Release，`huanzhi.me` 定时同步服务自动拉取镜像并动态更新首页公告。
-
----
-
-## 文档与贡献导航
-
-| 文档 | 内容说明 |
+| 文档 | 说明 |
 | :--- | :--- |
-| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | 三进程拓扑、模块分层、本地存储布局与核心数据流 |
-| [`docs/SECURITY.md`](./docs/SECURITY.md) | `正文/` 只读沙盒、三角色副窗隔离、防 SSRF 与权威更新安全模型 |
-| [`AGENTS.md`](./AGENTS.md) | 开发者与 AI Agent 工程红线、目录职责、文档瘦身规范与验证命令 |
-| [`HANDOFF.md`](./HANDOFF.md) | 当前版本状态快照、最近两版交付记录与下阶段接手入口 |
-| [`docs/README.md`](./docs/README.md) | 完整文档中心（含 `plans/`、`feedback/`、`adr/`、`releases/`、`history/`） |
-| [`docs/releases/v1.0.0.md`](./docs/releases/v1.0.0.md) | 最新版本更新日志与跨平台发布资产校验表 |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | 三进程架构、模块分层、本地存储布局与数据流 |
+| [`docs/SECURITY.md`](./docs/SECURITY.md) | `正文/` 只读沙盒、副窗隔离、密钥加密与安全更新模型 |
+| [`AGENTS.md`](./AGENTS.md) | 贡献者与 AI Agent 工程红线、目录职责与验证命令 |
+| [`HANDOFF.md`](./HANDOFF.md) | 当前版本状态快照与最近交付记录 |
+| [`docs/README.md`](./docs/README.md) | 完整文档中心（含 `adr/`、`plans/`、`feedback/`、`releases/`） |
+
+</details>
 
 ---
 
 ## 开源协议
 
-本项目基于 [MIT License](./LICENSE) 开源发布。所有引入的第三方依赖均通过 `npm run check-licenses` 门禁校验，确保兼容 MIT 及同类宽松开源协议。
+本项目基于 **[MIT License](./LICENSE)** 开源发布，软件免费使用、可自由审计与二次定制；全部第三方依赖均经 `npm run check-licenses` 门禁校验，确保宽松协议合规。
