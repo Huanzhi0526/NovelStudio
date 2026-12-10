@@ -4,7 +4,7 @@
 
 ## 当前状态快照（2026-12-10）
 
-- **当前阶段**：**`v1.0.0` 正式版 M1–M5 研发与跨模型双审阅（GPT Sol 四轮终审 `PASS` + Claude Opus 5.5 全界面审阅全清零）已全部本地闭环，版本号已升至 `1.0.0`，正进入 Stage 4 跨平台发版与 ECS `huanzhi.me` 线上核验**。
+- **当前阶段**：**`v1.0.0` 已完成 Stage 4，三平台 CI、四目标打包与 11 项 GitHub 发布资产验收全部通过，待 ECS `huanzhi.me` 同步与线上核验**。 [CI #48470281325](https://github.com/Huanzhi0526/NovelStudio/actions/runs/48470281325) · [Release #48470286293](https://github.com/Huanzhi0526/NovelStudio/actions/runs/48470286293)
 - **核心工程基线**：
   - 许可证合规：`npm run check-licenses`（700 包，0 违规）
   - 测试与类型：`npm run typecheck` 0 错；Vitest **66 套 / 349 项用例**全绿
@@ -17,6 +17,7 @@
 ## 最近交付：v1.0.0（2026-12-10，首个正式版：三档外部工具权限与二合一浮层、双端 CJK 加粗/删除线、章节统一命名与中文卷序、官网极速更新短路与全仓安全加固）
 
 - **关联文档**：[使用反馈](docs/feedback/v0.9.0.md) · [开发方案](docs/plans/v1.0.0.md) · [ADR 0011](docs/adr/0011-tiered-acp-permission-policy-cjk-markdown-and-official-update-short-circuit.md) · [发布记录](docs/releases/v1.0.0.md)
+- **Stage 4 验收**已核验 11 项发布资产的字节数和 SHA-256、五个安装包的 SHA-512、Windows 独立与 Linux 内嵌 blockmap。 [CI #48470281325](https://github.com/Huanzhi0526/NovelStudio/actions/runs/48470281325) · [Release #48470286293](https://github.com/Huanzhi0526/NovelStudio/actions/runs/48470286293) · [GitHub Release](https://github.com/Huanzhi0526/NovelStudio/releases/tag/v1.0.0)
 - **核心变更**：
   - **外部 ACP 三档工具权限与二合一权限胶囊（M1）**：新增 `acpToolPermissionMode`（`balanced` 默认 / `autonomous` / `strict`）与 `acp-permission-policy.ts` / `acp-mcp-schema-validator.ts` / `acp-sensitive-paths.ts`：全档位最先阻断触碰或包含 `正文/` 父目录与敏感凭据/目录的写/删/移/命令操作；`balanced` 对活跃 MCP 会话且通过完整递归 JSON Schema 校验的受控工具及允许根目录只读/联网查阅自动放行；`autonomous` 严守正文、敏感目录与非隔离原生终端边界；会话记忆严格绑定策略纪元与规范目标路径并向驱动侧恒降级发送 `allow_once`；输入栏零新增胶囊升级为键盘/ARIA 无障碍二合一浮层 `AssistantPermissionPopover`，与「设置 → AI 引擎」共享文案与双向同步，修复 `本书允许 → 本会话允许` 同步清权。
   - **双端 CJK 标点加粗/删除线兼容（M2）**：助手端引入 MIT `remark-cjk-friendly` + `remark-cjk-friendly-gfm-strikethrough`（仅 `devDependencies`，主进程仍 4 项依赖）与 O(N) 线性流式尾星柔化（豁免缩进代码块与 URL）；编辑器端 `cjk-emphasis-extension.ts` 复用 Lezer 原生 `EmphasisAsterisk`/`Strikethrough` 仅放宽 CJK 全角标点侧翼判定（零回归 `*italic **and bold***`），表格渲染支持转义符。
@@ -38,7 +39,7 @@
 
 ## 已知观察项与下一阶段入口
 
-- **当前收尾动作**：GPT Sol 终审已 `PASS` → 执行 Stage 4 三端发版与 11 项资产核验 → 触发 ECS `novelstudio-sync.service` 并实测 `https://huanzhi.me` 在线 `v1.0.0` 清单、`206 Range` 与动态公告。
+- **当前收尾动作**：触发 ECS `novelstudio-sync.service` 并实测 `https://huanzhi.me` 在线 `v1.0.0` 清单、`206 Range` 与动态公告。
 - **后续演进观察项**：
   1. `v0.9.0 → v1.0.0` 是首组跨主版本 `.blockmap` 增量升级，发布后将实测 Windows NSIS / Linux AppImage 块级差分命中率。
   2. CodeBuddy / Antigravity / Gemini 等外部 ACP 通道在缺乏进程级原生写/Shell 硬隔离前，维持「正文只读 + 非隔离原生终端仍询问」安全边界。
